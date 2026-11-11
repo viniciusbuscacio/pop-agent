@@ -34,6 +34,29 @@ schema authority and run transactionally before repositories serve traffic.
 Migration failure is fatal; code must not guess around a partially upgraded
 schema.
 
+## Offline conversation-history merge
+
+`tools/merge_conversations.py SOURCE DESTINATION` is an operator-only, Python
+stdlib recovery helper, not a restore endpoint. Its default is a read-only JSON
+preview against an existing destination. Quiesce affected conversations before
+applying with `--apply --backup NEW_PATH` (or stop Pop for offline recovery).
+Apply refuses affected chats with active or queued turns under its write lock.
+Clients must reload after external recovery; this helper emits no UI events and
+does not merge engine continuation state. Apply holds a SQLite write reservation, creates an
+exclusive owner-only pre-merge database backup, then commits all inserts together
+only after integrity and foreign-key checks. This backup is plaintext SQLite,
+not an encrypted `.popbackup`; protect it as carefully as the live database.
+
+The helper requires matching chat/message column schemas and refuses same-ID
+messages with differing chat, role, content, thinking, tools or attachments.
+It imports missing chats with no pi session locator, preserves existing chat
+metadata except advancing its update time for added messages, and uses normal
+message inserts so FTS triggers run. Matching title-history schemas merge by the
+natural history tuple. Other tables, engine sessions and attachment files are
+not imported. JSON output reports new-message attachment counts and affected
+chat IDs for separate operator-managed attachment recovery; it does not expose
+message content. This is history recovery, not engine-session continuation.
+
 ## Conversation history and search memory
 
 SQLite owns chats, ordered messages, queue items, run projections and archived

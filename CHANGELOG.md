@@ -34,6 +34,9 @@
 
 ## Unreleased
 
+- Add an offline conversation-history merge helper with read-only preview,
+  conflict refusal, transactional inserts and mandatory private pre-merge backup.
+
 - Fix flickering chat code blocks during streaming: keep current source and copy
   controls stable, then apply syntax highlighting after the answer settles.
 
