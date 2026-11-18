@@ -379,6 +379,27 @@ describe('background session recovery', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('recovers when a newer login wins before the old transport reports refusal', async () => {
+    vi.useFakeTimers();
+    try {
+      const profiles = new Profiles(new MemoryStore({ default: { url: 'https://pop.example', token: 'expired' } }));
+      let options: Parameters<Context['localAccess']>[0] | undefined;
+      const local = { connect: vi.fn(), close: vi.fn(), connectionId: undefined, rejectedCredential: 'expired' };
+      const ctx = contextWith(vi.fn() as never, profiles, (value) => { options = value; return local; });
+      let stop = (): void => undefined;
+      ctx.waitForShutdown = () => new Promise<void>((resolve) => { stop = resolve; });
+      const running = backgroundLocalAccess(ctx, { json: true });
+      profiles.save('default', { url: 'https://pop.example', token: 'already-renewed' });
+      options?.onEvent?.({ kind: 'authentication-required' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(local.connect).toHaveBeenCalledTimes(2);
+      expect(said()).not.toContain('expired');
+      expect(said()).not.toContain('already-renewed');
+      stop();
+      await running;
+    } finally { vi.useRealTimers(); }
+  });
+
   it('reconnects only after a login replaces a refused token for the same server', async () => {
     vi.useFakeTimers();
     try {

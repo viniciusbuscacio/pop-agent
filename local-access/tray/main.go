@@ -159,8 +159,10 @@ func (a *app) start() {
 	a.status = "Connecting"
 	a.mu.Unlock()
 	a.publish()
-	go a.scan(stdout, cmd)
+	scanDone := make(chan struct{})
+	go func() { a.scan(stdout, cmd); close(scanDone) }()
 	go func() {
+		<-scanDone
 		err := cmd.Wait()
 		a.mu.Lock()
 		owned := a.command == cmd
@@ -170,7 +172,7 @@ func (a *app) start() {
 			a.command = nil
 			a.commandInput = nil
 		}
-		shouldRestart := !a.quitting && owned
+		shouldRestart := !a.quitting && owned && a.status != "Sign-in required" && a.status != "Update required"
 		if shouldRestart {
 			a.status = "Disconnected — reconnecting"
 		}
@@ -229,7 +231,9 @@ func (a *app) scan(reader io.Reader, cmd *exec.Cmd) {
 		case "closed":
 			a.connected = false
 			a.accessKnown = false
-			a.status = "Disconnected — reconnecting"
+			if a.status != "Sign-in required" && a.status != "Update required" {
+				a.status = "Disconnected — reconnecting"
+			}
 		case "authentication-required":
 			a.connected = false
 			a.accessKnown = false

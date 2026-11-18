@@ -66,7 +66,7 @@ func runTray() {
 		bind(activeView.server, func(a *app) { a.openPop() })
 		bind(activeView.open, func(a *app) { a.openPop() })
 		bind(activeView.access, func(a *app) { a.toggleAccess() })
-		bind(activeView.reconnect, func(a *app) { a.reconnect() })
+		bind(activeView.reconnect, func(a *app) { a.activateStatus() })
 		bind(activeView.startAtLogin, func(a *app) { a.toggleStartAtLogin() })
 		bind(activeView.diagnostics, func(a *app) { a.diagnostics() })
 		bind(activeView.quit, func(a *app) { a.quit() })
@@ -108,8 +108,12 @@ func (v trayView) Update(state viewState) {
 	if state.Connected {
 		title = "Server connected"
 	}
-	v.status.SetTitle(title)
 	v.status.SetTooltip(state.Status + " — click to reconnect")
+	if state.Status == "Sign-in required" {
+		title = "Sign-in required…"
+		v.status.SetTooltip("Click to sign in again")
+	}
+	v.status.SetTitle(title)
 	if state.Server == "" {
 		v.server.SetTitle("Server not configured")
 		v.open.Disable()
@@ -117,7 +121,7 @@ func (v trayView) Update(state viewState) {
 		v.server.SetTitle(state.Server)
 		v.open.Enable()
 	}
-	if state.AccessEnabled {
+	if state.AccessKnown && state.AccessEnabled {
 		v.access.Check()
 	} else {
 		v.access.Uncheck()

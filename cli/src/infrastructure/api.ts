@@ -141,7 +141,7 @@ export class PopAgentApi {
     return response;
   }
 
-  async request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  async request<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
     const headers: Record<string, string> = {
       // Set here and nowhere else, so every call carries it -- including the
       // ones nobody has written yet (docs/specs/Spec-Pop-General.md §13).
@@ -159,11 +159,13 @@ export class PopAgentApi {
     const response = await this.http(`${this.options.url}/v1${path}`, {
       method: init.method ?? 'GET',
       headers,
+      ...(init.signal === undefined ? {} : { signal: init.signal }),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
 
     const renewed = response.headers.get(SESSION_TOKEN_HEADER);
-    if (response.ok && renewed !== null && renewed.length > 0) {
+    const currentToken = typeof this.options.token === 'function' ? this.options.token() : this.options.token;
+    if (response.ok && currentToken === token && renewed !== null && renewed.length > 0) {
       if (typeof this.options.token !== 'function') this.options.token = renewed;
       this.options.onToken?.(renewed);
     }

@@ -15,9 +15,11 @@ interface Fixture {
 
 const fixtures: Fixture[] = [];
 
-async function fixture(): Promise<Fixture> {
+async function fixture(rejectStatus?: number): Promise<Fixture> {
   const server = createServer();
-  const sockets = new WebSocketServer({ server, path: '/v1/local-tools' });
+  const sockets = new WebSocketServer({ server, path: '/v1/local-tools',
+    verifyClient: (_info, done) => { done(rejectStatus === undefined, rejectStatus); },
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
   const value = { server, sockets, url: `http://127.0.0.1:${String(address.port)}` };
@@ -162,6 +164,193 @@ describe('LocalAccess reconnection', () => {
       transport: 'https-long-poll',
     });
     localAccess.close();
+  });
+
+  it.each(['session_revoked', 'session_expired', 'close-code'])('stops on %s and reconnects with a replacement credential', async (reason) => {
+    const value = await fixture();
+    const events: LocalAccessEvent[] = [];
+    let connections = 0;
+    let token = 'revoked-token';
+    value.sockets.on('connection', (socket) => {
+      const number = ++connections;
+      socket.on('message', () => {
+        socket.send(JSON.stringify({ kind: 'attached', id: `local-${String(number)}` }));
+        if (number !== 1) return;
+        if (reason !== 'close-code') socket.send(JSON.stringify({ kind: 'closing', code: reason }));
+        socket.close(4004, reason);
+      });
+    });
+    const local = new LocalAccess({ url: value.url, token: () => token, version: '99.0.0',
+      reconnectDelayMs: 5, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(events.at(-1)?.kind).toBe('authentication-required'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(connections).toBe(1);
+    expect(local.connectionId).toBeUndefined();
+    expect(local.rejectedCredential).toBe('revoked-token');
+    expect(events.slice(-2).map((event) => event.kind)).toEqual(['closed', 'authentication-required']);
+    expect(JSON.stringify(events)).not.toContain(token);
+    local.connect(); // Even an explicit reconnect must not replay the rejected credential.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(connections).toBe(1);
+    token = 'replacement';
+    local.close();
+    local.connect();
+    await eventually(() => expect(local.connectionId).toBe('local-2'));
+    local.close();
+  });
+
+  it.each([401, 403])('stops immediately on WebSocket upgrade %s without fallback', async (status) => {
+    const value = await fixture(status);
+    const events: LocalAccessEvent[] = [];
+    let fallback = false;
+    const local = new LocalAccess({ url: value.url, token: 'rejected', version: '99.0.0', reconnectDelayMs: 5,
+      fetch: async () => { fallback = true; return new Response(null, { status: 204 }); },
+      onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(events.at(-1)?.kind).toBe('authentication-required'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(fallback).toBe(false);
+    expect(events.filter((event) => event.kind === 'authentication-required')).toHaveLength(1);
+    local.close();
+  });
+
+  it.each(['probe', 'attach', 'poll', 'events', 'closing'])('stops HTTPS fallback on authentication refusal at %s', async (stage) => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    const events: LocalAccessEvent[] = [];
+    let requests = 0;
+    const http: typeof fetch = async (input, init) => {
+      requests++;
+      const url = String(input);
+      if (url.endsWith('/session/refresh')) return new Response(null, { status: stage === 'probe' ? 401 : 204 });
+      if (url.endsWith('/connections')) return stage === 'attach' ? new Response(null, { status: 403 })
+        : Response.json({ connectionId: 'http', frames: [] });
+      if (url.endsWith('/events')) return new Response(null, { status: 403 });
+      if (stage === 'poll') return new Response(null, { status: 401 });
+      if (stage === 'closing') return Response.json({ frames: [{ seq: 1, frame: { kind: 'closing', code: 'session_revoked' } }] });
+      local.setAccessEnabled(true);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'rejected', version: '99.0.0', reconnectDelayMs: 5,
+      fetch: http, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(events.at(-1)?.kind).toBe('authentication-required'));
+    const refusedAt = requests;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(requests).toBe(refusedAt);
+    expect(local.connectionId).toBeUndefined();
+    expect(local.rejectedCredential).toBe('rejected');
+    local.close();
+  });
+
+  it('ignores a late HTTP refusal from the previous connection generation', async () => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    const events: LocalAccessEvent[] = [];
+    let release: ((response: Response) => void) | undefined;
+    let attaches = 0;
+    const http: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/connections')) return Response.json({ connectionId: `http-${String(++attaches)}` });
+      if (attaches === 1) return new Promise<Response>((resolve) => { release = resolve; });
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      fetch: http, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(release).toBeDefined());
+    local.close();
+    local.connect();
+    await eventually(() => expect(local.connectionId).toBe('http-2'));
+    release?.(new Response(null, { status: 401 }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(local.connectionId).toBe('http-2');
+    expect(events.some((event) => event.kind === 'authentication-required')).toBe(false);
+    local.close();
+  });
+
+  it('bounds a WebSocket that upgrades but never acknowledges attach', async () => {
+    const value = await fixture();
+    let connections = 0;
+    value.sockets.on('connection', () => { connections++; });
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0',
+      requestTimeoutMs: 30, reconnectDelayMs: 5 });
+    try {
+      local.connect();
+      await eventually(() => expect(connections).toBeGreaterThanOrEqual(2));
+    } finally { local.close(); }
+  });
+
+  it.each(['probe', 'attach', 'poll', 'events'])('bounds hung HTTPS %s and retains network retries', async (stage) => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    let hungRequests = 0;
+    let abortedRequests = 0;
+    const events: LocalAccessEvent[] = [];
+    const http: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const current = url.endsWith('/session/refresh') ? 'probe' : url.endsWith('/connections') ? 'attach'
+        : url.endsWith('/poll') ? 'poll' : 'events';
+      if (current === stage || current === 'poll') {
+        if (current === stage) hungRequests++;
+        if (stage === 'events' && current === 'poll') local.setAccessEnabled(true);
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => { abortedRequests++; reject(new Error('aborted')); }, { once: true });
+        });
+      }
+      return current === 'attach' ? Response.json({ connectionId: 'http' }) : new Response(null, { status: 204 });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0',
+      fetch: http, requestTimeoutMs: 30, reconnectDelayMs: 5, onEvent: (event) => events.push(event) });
+    try {
+      local.connect();
+      await eventually(() => expect(hungRequests).toBeGreaterThanOrEqual(2));
+      expect(abortedRequests).toBeGreaterThan(0);
+      expect(events.some((event) => event.kind === 'authentication-required')).toBe(false);
+    } finally { local.close(); }
+  });
+
+  it('bounds HTTP response bodies, not only response headers', async () => {
+    const value = await fixture(503);
+    let attaches = 0;
+    value.server.on('request', (request, response) => {
+      if (request.url?.endsWith('/session/refresh')) { response.writeHead(204).end(); return; }
+      if (request.url?.endsWith('/connections')) {
+        attaches++;
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{'); // Never finish this body.
+      }
+    });
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0',
+      requestTimeoutMs: 40, reconnectDelayMs: 5 });
+    try {
+      local.connect();
+      await eventually(() => expect(attaches).toBeGreaterThanOrEqual(2));
+    } finally { local.close(); value.server.closeAllConnections(); }
+  });
+
+  it('cancels an in-flight HTTPS probe on explicit close without retrying', async () => {
+    const value = await fixture(503);
+    let signal: AbortSignal | null | undefined;
+    let calls = 0;
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      fetch: async (_input, init) => {
+        calls++;
+        signal = init?.signal;
+        return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+      } });
+    local.connect();
+    await eventually(() => expect(signal).toBeDefined());
+    local.close();
+    expect(signal?.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(calls).toBe(1);
   });
 
   it('hides local tools while disabled and sends tray changes over the secure channel', async () => {

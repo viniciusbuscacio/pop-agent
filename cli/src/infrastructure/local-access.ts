@@ -22,6 +22,8 @@ export interface LocalAccessOptions {
   reconnectDelayMs?: number;
   /** Test override; production uses the protocol's 45-second local lease. */
   localLeaseMs?: number;
+  /** Test override; includes HTTP response bodies and WebSocket attachment. */
+  requestTimeoutMs?: number;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -52,6 +54,9 @@ export class LocalAccess {
   private id: string | undefined;
   private accessEnabled = false;
   private refused = false;
+  private generation = 0;
+  private rejectedToken: string | undefined;
+  private attachedCredential = '';
   private shouldConnect = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private socketLeaseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -60,6 +65,7 @@ export class LocalAccess {
   private preAttachFailures = 0;
   private transport: 'wss' | 'https-long-poll' = 'wss';
   private pollAbort: AbortController | undefined;
+  private attemptAbort = new AbortController();
   private lastHttpSuccess = 0;
   private readonly children = new Map<string, ChildProcess>();
   private readonly completedCalls = new Map<string, Record<string, unknown>>();
@@ -68,14 +74,18 @@ export class LocalAccess {
 
   constructor(private readonly options: LocalAccessOptions) {}
 
+  /** Internal credential state; never part of status events or logs. */
+  get rejectedCredential(): string | undefined { return this.rejectedToken; }
+
   get connectionId(): string | undefined {
     return this.accessEnabled ? this.id : undefined;
   }
 
   connect(): void {
-    if (this.shouldConnect) return;
+    if (this.shouldConnect || this.rejectedToken === this.token()) return;
     this.shouldConnect = true;
     this.refused = false;
+    this.rejectedToken = undefined;
     this.open();
   }
 
@@ -90,13 +100,15 @@ export class LocalAccess {
   }
 
   close(): void {
+    this.generation += 1;
     this.shouldConnect = false;
     if (this.reconnectTimer !== undefined) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     this.clearSocketLease();
+    this.attemptAbort.abort();
     this.pollAbort?.abort();
     this.pollAbort = undefined;
-    this.socket?.close();
+    this.socket?.terminate();
     this.socket = undefined;
     this.id = undefined;
     this.accessEnabled = false;
@@ -105,20 +117,36 @@ export class LocalAccess {
 
   private open(): void {
     if (!this.shouldConnect || this.refused) return;
+    this.generation += 1;
+    this.attemptAbort.abort();
+    this.attemptAbort = new AbortController();
+    this.httpEventChain = Promise.resolve();
     if (this.transport === 'https-long-poll') void this.openPolling();
     else this.openSocket();
   }
 
   private openSocket(): void {
     const url = `${this.options.url.replace(/^http/, 'ws')}/v1/local-tools`;
-    const socket = new WebSocket(url, { headers: this.authHeaders() });
+    const token = this.token();
+    const socket = new WebSocket(url, {
+      headers: { authorization: `Bearer ${token}` },
+      handshakeTimeout: this.options.requestTimeoutMs ?? LOCAL_LEASE_MS,
+    });
     this.socket = socket;
+    this.armSocketLease(socket, this.options.requestTimeoutMs ?? LOCAL_LEASE_MS);
     let attached = false;
 
-    socket.on('open', () => socket.send(JSON.stringify(this.attachFrame())));
+    socket.on('open', () => {
+      if (this.socket === socket) socket.send(JSON.stringify(this.attachFrame()));
+    });
     socket.on('message', (data: Buffer | string) => {
+      if (this.socket !== socket || this.refused) return;
       const frame = parseObject(String(data));
       if (frame === undefined) return;
+      if (frame['kind'] === 'closing' && (frame['code'] === 'session_revoked' || frame['code'] === 'session_expired')) {
+        this.authenticationRequired(token);
+        return;
+      }
       if (frame['kind'] === 'attached') {
         const connectionId = stringField(frame, 'connectionId') ?? stringField(frame, 'id');
         if (connectionId === undefined) return;
@@ -131,8 +159,18 @@ export class LocalAccess {
       if (attached) this.armSocketLease(socket);
       void this.handleServerFrame(frame, (event) => this.sendSocket(event, socket));
     });
-    socket.on('close', () => {
+    socket.on('unexpected-response', (_request, response) => {
       if (this.socket !== socket) return;
+      if (response.statusCode === 401 || response.statusCode === 403) this.authenticationRequired(token);
+      response.resume();
+      socket.terminate();
+    });
+    socket.on('close', (code) => {
+      if (this.socket !== socket) return;
+      if (code === 4004) {
+        this.authenticationRequired(token);
+        return;
+      }
       this.clearSocketLease();
       this.socket = undefined;
       this.id = undefined;
@@ -149,8 +187,9 @@ export class LocalAccess {
 
   private async tryHttpsFallback(): Promise<void> {
     if (!this.shouldConnect || this.refused) return;
+    const generation = this.generation;
     try {
-      const response = await this.http()(`${this.options.url}/v1/session/refresh`, {
+      const response = await this.request(`${this.options.url}/v1/session/refresh`, {
         method: 'POST',
         headers: this.authHeaders(),
       });
@@ -160,36 +199,28 @@ export class LocalAccess {
         await this.openPolling();
         return;
       }
-      if (response.status === 401 || response.status === 403) {
-        this.refused = true;
-        this.options.onEvent?.({ kind: 'authentication-required' });
-      }
     } catch {
       // General network failure: HTTPS is not a fallback when HTTPS is down too.
     }
-    this.disconnected();
+    if (generation === this.generation && !this.refused) this.disconnected();
   }
 
   private async openPolling(): Promise<void> {
     if (!this.shouldConnect || this.refused) return;
+    const generation = this.generation;
+    const token = this.token();
     const abort = new AbortController();
     this.pollAbort = abort;
     try {
-      const response = await this.http()(`${this.options.url}/v1/local-tools/connections`, {
+      const response = await this.request(`${this.options.url}/v1/local-tools/connections`, {
         method: 'POST',
         headers: { ...this.authHeaders(), 'content-type': 'application/json' },
         body: JSON.stringify(this.attachFrame()),
         signal: abort.signal,
-      });
-      if (response.status === 401 || response.status === 403) {
-        this.refused = true;
-        this.options.onEvent?.({ kind: 'authentication-required' });
-        this.disconnected(false);
-        return;
-      }
+      }, token);
       if (response.status === 426) {
         const body = (await response.json()) as { error?: Record<string, unknown> };
-        this.outdated(body.error ?? {});
+        if (generation === this.generation && !abort.signal.aborted) this.outdated(body.error ?? {});
         return;
       }
       if (!response.ok) throw new Error(`local connect: ${String(response.status)}`);
@@ -198,21 +229,28 @@ export class LocalAccess {
         accessEnabled?: boolean;
         frames?: Record<string, unknown>[];
       };
+      if (generation !== this.generation || abort.signal.aborted || this.refused) return;
+      this.attachedCredential = token;
       if (typeof body.connectionId !== 'string') throw new Error('local connect: missing id');
       this.lastHttpSuccess = Date.now();
       this.accessEnabled = body.accessEnabled !== false;
       this.attached(body.connectionId, 'https-long-poll');
-      for (const frame of body.frames ?? []) await this.handleServerFrame(frame, (event) => this.queueHttpEvents([event]));
+      for (const frame of body.frames ?? []) {
+        if (generation !== this.generation || abort.signal.aborted) return;
+        await this.handleServerFrame(frame, (event) => {
+          if (generation === this.generation && !abort.signal.aborted) return this.queueHttpEvents([event]);
+        });
+      }
       await this.pollLoop(body.connectionId, abort.signal);
     } catch {
-      if (!abort.signal.aborted && this.shouldConnect) this.disconnected();
+      if (generation === this.generation && !abort.signal.aborted && this.shouldConnect && !this.refused) this.disconnected();
     }
   }
 
   private async pollLoop(connectionId: string, signal: AbortSignal): Promise<void> {
     let ackSeq = 0;
     while (this.shouldConnect && !signal.aborted && this.id === connectionId) {
-      const response = await this.http()(
+      const response = await this.request(
         `${this.options.url}/v1/local-tools/connections/${encodeURIComponent(connectionId)}/poll`,
         {
           method: 'POST',
@@ -224,12 +262,16 @@ export class LocalAccess {
       if (!response.ok) throw new Error(`local poll: ${String(response.status)}`);
       this.lastHttpSuccess = Date.now();
       const body = (await response.json()) as { frames?: PollEnvelope[]; latestSeq?: number };
+      if (signal.aborted || this.id !== connectionId) return;
       const events: Record<string, unknown>[] = [];
       for (const envelope of body.frames ?? []) {
+        if (signal.aborted || this.id !== connectionId) return;
         if (envelope.frame['kind'] === 'call') {
           // Do not park the poll loop behind a long command: output and result
           // travel through their own authenticated event requests.
-          void this.handleServerFrame(envelope.frame, (event) => this.queueHttpEvents([event]));
+          void this.handleServerFrame(envelope.frame, (event) => {
+            if (!signal.aborted && this.id === connectionId) return this.queueHttpEvents([event]);
+          });
         } else {
           await this.handleServerFrame(envelope.frame, (event) => {
             events.push(event);
@@ -246,6 +288,11 @@ export class LocalAccess {
     frame: Record<string, unknown>,
     send: (frame: Record<string, unknown>) => void | Promise<void>,
   ): Promise<void> {
+    if (frame['kind'] === 'closing' && (frame['code'] === 'session_revoked' || frame['code'] === 'session_expired')) {
+      this.authenticationRequired(this.attachedCredential);
+      return;
+    }
+    if (this.refused) return;
     if (frame['kind'] === 'ping') {
       await send({ kind: 'pong', pingId: frame['pingId'] });
       return;
@@ -404,12 +451,12 @@ export class LocalAccess {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
   }
 
-  private armSocketLease(socket: WebSocket): void {
+  private armSocketLease(socket: WebSocket, timeoutMs = this.options.localLeaseMs ?? LOCAL_LEASE_MS): void {
     if (this.socket !== socket) return;
     this.clearSocketLease();
     this.socketLeaseTimer = setTimeout(() => {
       if (this.socket === socket && this.shouldConnect) socket.terminate();
-    }, this.options.localLeaseMs ?? LOCAL_LEASE_MS);
+    }, timeoutMs);
     this.socketLeaseTimer.unref?.();
   }
 
@@ -419,10 +466,12 @@ export class LocalAccess {
   }
 
   private queueHttpEvents(frames: Record<string, unknown>[]): Promise<void> {
+    const generation = this.generation;
     this.httpEventChain = this.httpEventChain
       .catch(() => undefined)
-      .then(() => this.sendHttpEvents(frames))
+      .then(() => generation === this.generation ? this.sendHttpEvents(frames) : undefined)
       .catch(() => {
+        if (generation !== this.generation || this.refused) return;
         this.pollAbort?.abort();
         if (this.shouldConnect) this.disconnected();
       });
@@ -432,7 +481,7 @@ export class LocalAccess {
   private async sendHttpEvents(frames: Record<string, unknown>[]): Promise<void> {
     if (this.id === undefined || frames.length === 0) return;
     const events = frames.map((frame) => ({ eventId: `event-${String(++this.eventCounter)}`, frame }));
-    const response = await this.http()(
+    const response = await this.request(
       `${this.options.url}/v1/local-tools/connections/${encodeURIComponent(this.id)}/events`,
       {
         method: 'POST',
@@ -455,7 +504,7 @@ export class LocalAccess {
 
   private outdated(frame: Record<string, unknown>): void {
     this.refused = true;
-    this.shouldConnect = false;
+    this.close();
     this.options.onEvent?.({
       kind: 'outdated',
       minimum: stringField(frame, 'minimum') ?? '',
@@ -465,6 +514,9 @@ export class LocalAccess {
   }
 
   private disconnected(schedule = true): void {
+    this.generation += 1;
+    this.attemptAbort.abort();
+    this.pollAbort?.abort();
     this.id = undefined;
     this.accessEnabled = false;
     this.killAll();
@@ -502,9 +554,40 @@ export class LocalAccess {
     for (const callId of [...this.children.keys()]) this.kill(callId);
   }
 
+  private token(): string {
+    return typeof this.options.token === 'function' ? this.options.token() : this.options.token;
+  }
+
   private authHeaders(): Record<string, string> {
-    const token = typeof this.options.token === 'function' ? this.options.token() : this.options.token;
-    return { authorization: `Bearer ${token}` };
+    return { authorization: `Bearer ${this.token()}` };
+  }
+
+  private authenticationRequired(token: string): void {
+    if (this.refused || !this.shouldConnect) return;
+    this.refused = true;
+    this.rejectedToken = token;
+    this.close();
+    // Closed precedes the actionable terminal state, never the reverse.
+    this.disconnected(false);
+    this.options.onEvent?.({ kind: 'authentication-required' });
+  }
+
+  private async request(url: string, init: RequestInit, token = this.token()): Promise<Response> {
+    const generation = this.generation;
+    const response = await (this.options.fetch ?? globalThis.fetch)(url, {
+      ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, redirect: 'error',
+      signal: AbortSignal.any([
+        this.attemptAbort.signal,
+        AbortSignal.timeout(this.options.requestTimeoutMs ?? LOCAL_LEASE_MS),
+        ...(init.signal ? [init.signal] : []),
+      ]),
+    });
+    if (generation !== this.generation || !this.shouldConnect || this.refused) throw new Error('Stale local request');
+    if (response.status === 401 || response.status === 403) {
+      this.authenticationRequired(token);
+      throw new Error('Local authentication required');
+    }
+    return response;
   }
 
   private attachFrame(): Record<string, unknown> {
@@ -521,10 +604,6 @@ export class LocalAccess {
         clientVersion: this.options.version,
       },
     };
-  }
-
-  private http(): typeof globalThis.fetch {
-    return this.options.fetch ?? globalThis.fetch;
   }
 }
 

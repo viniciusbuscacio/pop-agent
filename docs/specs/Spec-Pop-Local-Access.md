@@ -147,7 +147,7 @@ the authoritative `access_policy` frame before presenting permission state.
 
 ## Authentication and session lifecycle
 
-On macOS, the tray offers **Computer access → Sign in again…** and makes **Sign-in required** actionable.
+On macOS and Windows, the tray offers **Computer access → Sign in again…** and makes **Sign-in required** actionable.
 Sign-in uses a native secure password dialog naming the configured server,
 without Terminal, shell commands or a local listener. It calls the existing
 password-login endpoint over HTTPS (HTTP only for explicit loopback development),
@@ -157,8 +157,10 @@ owner-only default CLI profile and reconnects the supervised runtime, preserving
 the machine identity and server-authoritative file-access permission. A changed
 profile is not knowingly overwritten. Passwords never enter argv, logs or disk.
 Disconnected/authentication-required states clear the tray's live permission
-indicator. This native sign-in implementation is macOS-only; Windows parity is
-not implied.
+indicator. Windows uses a non-persistent native credential dialog with a masked
+password field and no Credential Manager storage. Saved profile files use an
+owner-only protected Windows ACL, including the temporary replacement file.
+Desktop web sign-in remains independent and never receives the tray token.
 
 WebSocket upgrade and every HTTPS fallback request use the ordinary Pop Agent
 bearer session. There is no second unauthenticated local-control secret and no
@@ -178,9 +180,18 @@ sliding token. The refreshed profile token is used on the next reconnect. The
 existing transport still obeys the expiration captured at attach and reconnects
 with the newer token when its lease ends.
 
-Authentication failure stops blind reconnect and tells the tray that sign-in is
-required. Tokens and passwords never appear in tray status JSON or diagnostic
-logs.
+Authentication failure (WebSocket upgrade, session-revocation/expiry close, or
+any HTTPS transport request) stops blind reconnect and tells the tray that sign-in
+is required. Subsequent closed events or child exit cannot replace that state
+with reconnecting. The status row and Reconnect action open native sign-in while
+refused. Network failures continue ordinary retries. Refusal is tied to the
+credential actually rejected, so a newer saved login or renewal can recover even
+if it arrived before the old request/transport reported its rejection. Late
+responses from a replaced transport cannot reject the new transport, and a late
+background renewal cannot replace a newer saved credential. While refused, the
+background runtime checks the local profile every five seconds without making
+network requests with the rejected token. Tokens and passwords never appear in
+tray status JSON or diagnostic logs.
 
 ## Attach and compatibility negotiation
 
@@ -230,7 +241,9 @@ PLA first opens authenticated WSS at `/v1/local-tools`, sends one attach and the
 uses bidirectional JSON frames. The server’s WebSocket parser has the same 12 MiB
 maximum payload as the HTTP fallback. An attached client arms a 45-second local
 lease; every valid server frame refreshes it. Silent proxy/socket death therefore
-causes termination and reconnect even if the OS never reports close.
+causes termination and reconnect even if the OS never reports close. Opening and
+attachment are bounded to 45 seconds too; a successful upgrade without an attach
+acknowledgement cannot leave the client stuck connecting.
 
 ### Authenticated HTTPS fallback
 
@@ -245,7 +258,10 @@ authenticated probe permits fallback to long polling:
 4. `DELETE .../:id` closes explicitly.
 
 Every request revalidates the bearer session and epoch. Polls wait for at most 25
-seconds. Calls are handled outside the polling loop so a long command does not
+seconds. Client HTTP attempts, including response bodies, have a 45-second
+deadline and are cancelled on shutdown or transport replacement; redirects are
+refused. The six-hour background renewal is also deadline-bound and cancelled
+on shutdown. Calls are handled outside the polling loop so a long command does not
 prevent pings, output or cancellation.
 
 Server frames remain queued until acknowledged. The queue is bounded by all of:
@@ -714,8 +730,9 @@ Troubleshooting contains **Reconnect**, **Open logs**, and the configured server
 The server address does not occupy a top-level row. Above the four actions,
 a connection indicator reads **Server connected** with a green dot after transport
 attachment, even when local access is disabled. It reads **Server disconnected**
-with a neutral dot before attachment, after disconnection, authentication failure,
-an unsupported version, or child shutdown. Its tooltip retains detailed state;
+with a neutral dot before attachment, after disconnection,
+an unsupported version, or child shutdown. Authentication failure instead reads
+**Sign-in required…** and opens native sign-in. Its tooltip retains detailed state;
 clicking retains reconnect/sign-in behavior. Permission is shown separately in
 the Computer access checkbox. While a newer installer
 is available, the parent reads **Settings · Update available**, including during

@@ -26,6 +26,7 @@ export interface LocalAccessClient {
   close(): void;
   setAccessEnabled?(enabled: boolean): void;
   readonly connectionId: string | undefined;
+  readonly rejectedCredential?: string | undefined;
 }
 
 export interface Context {
@@ -102,7 +103,7 @@ export async function backgroundLocalAccess(
       } else if (event.kind === 'access-policy') {
         report(event, event.enabled ? 'Local file access enabled.' : 'Local file access disabled.');
       } else if (event.kind === 'authentication-required') {
-        rejectedToken = context.profiles.get(context.profile)?.token;
+        rejectedToken = localAccess.rejectedCredential ?? context.profiles.get(context.profile)?.token ?? '';
         report(event, `Pop Local Access needs you to sign in again: pop login ${profile.url}`);
       } else if (event.kind === 'outdated') {
         report(event, `Pop Local Access requires Pop Agent ${event.minimum} or newer.`);
@@ -121,9 +122,12 @@ export async function backgroundLocalAccess(
       return saved?.url === profile.url ? saved.token : '';
     },
   });
+  const refreshAbort = new AbortController();
   const refreshTimer = setInterval(() => {
     if (rejectedToken !== undefined) return;
-    void refresh.request<void>('/session/refresh', { method: 'POST' }).catch(() => undefined);
+    void refresh.request<void>('/session/refresh', {
+      method: 'POST', signal: AbortSignal.any([refreshAbort.signal, AbortSignal.timeout(45_000)]),
+    }).catch(() => undefined);
   }, 6 * 60 * 60 * 1_000);
   refreshTimer.unref?.();
   // Check local credentials only while refused. Retry the network only after
@@ -148,6 +152,7 @@ export async function backgroundLocalAccess(
   } finally {
     stopWatching?.();
     clearInterval(refreshTimer);
+    refreshAbort.abort();
     clearInterval(loginTimer);
     localAccess.close();
   }

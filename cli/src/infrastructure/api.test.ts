@@ -98,6 +98,19 @@ describe('session and stream failures', () => {
     expect(http.mock.calls[1]?.[1]?.headers).toMatchObject({ authorization: 'Bearer second' });
   });
 
+  it.each(['new-login', ''])('ignores stale renewal after the saved credential changes to %s', async (replacement) => {
+    let token = 'old';
+    let resolve!: (response: Response) => void;
+    const onToken = vi.fn();
+    const api = new PopAgentApi({ url: 'https://pop.example', token: () => token, onToken,
+      fetch: () => new Promise<Response>((done) => { resolve = done; }) });
+    const pending = api.request('/session/refresh', { method: 'POST' });
+    token = replacement;
+    resolve(new Response(null, { status: 204, headers: { 'x-pop-agent-token': 'obsolete-renewal' } }));
+    await pending;
+    expect(onToken).not.toHaveBeenCalled();
+  });
+
   it('preserves a rejected event ticket as an authentication error', async () => {
     const api = new PopAgentApi({
       url: 'https://pop.example',

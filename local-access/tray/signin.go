@@ -91,6 +91,10 @@ func requestLogin(ctx context.Context, server, password string) (string, error) 
 }
 
 func saveLogin(path string, expected loginProfile, token string) error {
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return errors.New("Could not read the saved login.")
+	}
 	profiles, current, err := readProfiles(path)
 	if err != nil {
 		return err
@@ -103,7 +107,7 @@ func saveLogin(path string, expected loginProfile, token string) error {
 	if err != nil {
 		return errors.New("Could not save sign-in.")
 	}
-	if err = os.Chmod(filepath.Dir(path), 0700); err != nil {
+	if err = protectLoginPath(filepath.Dir(path), true); err != nil {
 		return errors.New("Could not protect the sign-in folder.")
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".profiles-*")
@@ -111,11 +115,19 @@ func saveLogin(path string, expected loginProfile, token string) error {
 		return errors.New("Could not save sign-in.")
 	}
 	defer os.Remove(file.Name())
+	if err := protectLoginPath(file.Name(), false); err != nil {
+		file.Close()
+		return errors.New("Could not protect the sign-in file.")
+	}
 	_, writeErr := file.Write(append(data, '\n'))
 	syncErr := file.Sync()
 	closeErr := file.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
 		return errors.New("Could not save sign-in.")
+	}
+	latest, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(original, latest) {
+		return errors.New("The saved login changed. Please sign in again.")
 	}
 	if os.Rename(file.Name(), path) != nil {
 		return errors.New("Could not save sign-in.")
@@ -124,6 +136,10 @@ func saveLogin(path string, expected loginProfile, token string) error {
 }
 
 func (a *app) signIn() {
+	a.signInWith(promptPassword, showSignInError)
+}
+
+func (a *app) signInWith(promptPassword func(string) (string, bool), showSignInError func(string)) {
 	a.mu.Lock()
 	if a.signingIn || a.quitting {
 		a.mu.Unlock()
@@ -153,13 +169,20 @@ func (a *app) signIn() {
 	a.publish()
 	token, err := requestLogin(a.ctx, profile.URL, password)
 	password = ""
+	a.mu.Lock()
+	if a.quitting || a.ctx.Err() != nil {
+		a.mu.Unlock()
+		return
+	}
 	if err == nil {
 		err = saveLogin(path, profile, token)
 	}
+	a.mu.Unlock()
 	if err != nil {
 		a.mu.Lock()
 		a.status = "Sign-in required"
 		a.accessKnown = false
+		a.connected = false
 		a.mu.Unlock()
 		a.publish()
 		showSignInError(err.Error())

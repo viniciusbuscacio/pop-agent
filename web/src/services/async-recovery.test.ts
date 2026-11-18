@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiDownload, apiUpload, apiRequest, setSessionLostHandler } from './api';
 import { session } from './session';
+import { authService } from './auth';
 import { filesService } from './artifacts';
 import { useFilesStore } from '../store/files';
 import { createEventStream } from './events';
@@ -13,6 +14,29 @@ const requests = [
     { name: 'download', run: () => apiDownload('/backup') },
     { name: 'upload', run: () => apiUpload('/files', new FormData()) },
 ];
+it.each(requests)('$name: revocation requires sign-in once and a new password login restores access', async ({ run }) => {
+    session.start('revoked-session', true);
+    const lost = vi.fn();
+    setSessionLostHandler(lost);
+    const http = vi.fn<typeof fetch>(async (_input, init) => {
+        const headers = init?.headers as Record<string, string>;
+        if (String(_input).endsWith('/login')) {
+            expect(headers['authorization']).toBeUndefined();
+            return Response.json({ token: 'new-session' });
+        }
+        return headers['authorization'] === 'Bearer new-session' ? Response.json({})
+            : Response.json({ error: { code: 'invalid_session' } }, { status: 401 });
+    });
+    vi.stubGlobal('fetch', http);
+    await expect(run()).rejects.toMatchObject({ code: 'invalid_session' });
+    expect(session.token()).toBeUndefined();
+    expect(lost).toHaveBeenCalledTimes(1);
+    const login = await authService.login('new-password');
+    session.start(login.token, true);
+    await run();
+    expect(session.token()).toBe('new-session');
+    expect(lost).toHaveBeenCalledTimes(1);
+});
 it.each(requests)('$name: ignores old rejection after a new login', async ({ run }) => {
     session.start('old-session', false);
     const reply = deferred<Response>();

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Desktop authentication recovery
+
+- Add Windows tray **Sign in again…** with a native secure password dialog, preserving the saved server, machine identity and access permission.
+- Keep authentication-required status actionable after password/session invalidation; stop retrying rejected credentials while retaining network-outage retries and recovery after a new login.
+- Bound stalled local-access HTTP/WebSocket attempts and ignore obsolete transport replies and credential renewals after reauthentication.
+
 ## 0.3.3 — 2026-11-09
 
 - Restore CLI Up/Down input recall (CLI 0.2.106), with complete macOS and Windows clients.

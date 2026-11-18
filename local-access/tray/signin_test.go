@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoginOriginPolicy(t *testing.T) {
@@ -94,7 +96,7 @@ func TestSaveLoginPreservesOtherProfilesAndPermissions(t *testing.T) {
 		t.Fatal("profiles not preserved")
 	}
 	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal("token file is not owner-only")
 	}
 	if err := saveLogin(path, previous, "stale"); err == nil {
@@ -135,5 +137,133 @@ func TestTrayInvalidatesAccessAndIgnoresOldChild(t *testing.T) {
 	a.scan(strings.NewReader("{\"kind\":\"closed\"}\n"), current)
 	if a.accessKnown {
 		t.Fatal("stale live permission after disconnect")
+	}
+}
+
+func TestTrayRefusalSurvivesClosedOrdering(t *testing.T) {
+	for _, refusal := range []struct{ kind, status string }{{"authentication-required", "Sign-in required"}, {"outdated", "Update required"}} {
+		for _, events := range []string{
+			`{"kind":"` + refusal.kind + `"}` + "\n" + `{"kind":"closed"}` + "\n",
+			`{"kind":"closed"}` + "\n" + `{"kind":"` + refusal.kind + `"}` + "\n",
+		} {
+			cmd := &exec.Cmd{}
+			a := &app{command: cmd, connected: true, accessKnown: true, accessEnabled: true}
+			a.scan(strings.NewReader(events), cmd)
+			if a.status != refusal.status || a.connected || a.accessKnown {
+				t.Fatalf("lost refusal: %+v", a)
+			}
+		}
+	}
+}
+
+func TestNativeSignInCancellationLeavesProfileUntouched(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _ := profilePath()
+	os.MkdirAll(filepath.Dir(path), 0700)
+	original := []byte(`{"default":{"url":"https://pop.example","token":"old"}}`)
+	os.WriteFile(path, original, 0600)
+	a := &app{ctx: context.Background(), status: "Sign-in required"}
+	a.signInWith(func(server string) (string, bool) {
+		if server != "https://pop.example" {
+			t.Fatal("wrong server shown")
+		}
+		return "", false
+	}, func(message string) { t.Fatal(message) })
+	saved, _ := os.ReadFile(path)
+	if string(saved) != string(original) || a.signingIn || a.status != "Sign-in required" {
+		t.Fatal("cancel changed login or status")
+	}
+}
+
+func TestNativeSignInDoesNotOverwriteConcurrentLogin(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _ := profilePath()
+	os.MkdirAll(filepath.Dir(path), 0700)
+	replacement := []byte(`{"default":{"url":"https://other.example","token":"concurrent"}}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		os.WriteFile(path, replacement, 0600)
+		_, _ = w.Write([]byte(`{"token":"late-login"}`))
+	}))
+	defer server.Close()
+	data, _ := json.Marshal(map[string]loginProfile{"default": {URL: server.URL, Token: "old"}})
+	os.WriteFile(path, data, 0600)
+	a := &app{ctx: context.Background()}
+	var message string
+	a.signInWith(func(string) (string, bool) { return "password", true }, func(value string) { message = value })
+	saved, _ := os.ReadFile(path)
+	if string(saved) != string(replacement) || !strings.Contains(message, "changed") {
+		t.Fatal("concurrent profile was not preserved")
+	}
+	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".profiles-*"))
+	if len(files) != 0 {
+		t.Fatal("temporary credential file leaked")
+	}
+}
+
+func TestNativeSignInQuitDoesNotSaveReturnedToken(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _ := profilePath()
+	os.MkdirAll(filepath.Dir(path), 0700)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := &app{ctx: ctx}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		a.quitting = true
+		a.mu.Unlock()
+		_, _ = w.Write([]byte(`{"token":"must-not-save"}`))
+	}))
+	defer server.Close()
+	original, _ := json.Marshal(map[string]loginProfile{"default": {URL: server.URL, Token: "old"}})
+	os.WriteFile(path, original, 0600)
+	a.signInWith(func(string) (string, bool) { return "password", true }, func(message string) { t.Fatal(message) })
+	saved, _ := os.ReadFile(path)
+	if string(saved) != string(original) || a.signingIn {
+		t.Fatal("quit persisted a late login")
+	}
+}
+
+func TestLoginCancellationIsSanitized(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if token, err := requestLogin(ctx, "https://pop.example", "private-password"); token != "" || err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatal("cancelled request leaked credentials or succeeded")
+	}
+}
+
+func TestTrayChildExitPreservesAuthenticationRequired(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fake launcher")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".local", "bin")
+	os.MkdirAll(dir, 0700)
+	os.WriteFile(filepath.Join(dir, "pop"), []byte("#!/bin/sh\nprintf '%s\\n' '{\"kind\":\"authentication-required\"}' '{\"kind\":\"closed\"}'\n"), 0700)
+	log, err := os.CreateTemp(t.TempDir(), "diagnostics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := &app{ctx: ctx, log: log}
+	a.start()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		a.mu.Lock()
+		stopped, status := a.command == nil, a.status
+		a.mu.Unlock()
+		if stopped {
+			if status != "Sign-in required" {
+				t.Fatalf("exit replaced refusal: %s", status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			a.stop()
+			t.Fatal("child did not exit")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
