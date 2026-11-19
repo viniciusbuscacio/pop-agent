@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, posix, relative } from 'node:path';
 
-export const RUNTIME_PATHS = ['node_modules', 'server/node_modules', 'shared/node_modules', 'cli/node_modules', 'web/node_modules', 'shared/dist', 'server/dist', 'web/dist', 'cli/pack'];
+export const RUNTIME_PATHS = ['vendor', 'node_modules', 'server/node_modules', 'shared/node_modules', 'cli/node_modules', 'web/node_modules', 'shared/dist', 'server/dist', 'web/dist', 'cli/pack'];
 
 export interface RuntimeManifest {
   schema: 1;

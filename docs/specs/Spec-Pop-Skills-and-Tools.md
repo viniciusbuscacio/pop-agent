@@ -311,3 +311,156 @@ Transport/channel metadata must not influence skill selection. Complete greeting
 MCP model tool definitions preserve the discovered input JSON Schema, including required and nested fields. Result projection may omit structuredContent only when a text block parses to the identical JSON value; distinct data and metadata remain intact. This avoids duplicating compatibility representations in model context without changing the MCP wire response.
 
 An explicit MCP result isError=true becomes a failed agent tool with its external-data envelope preserved. Freeform result text is not heuristically interpreted as a protocol error flag.
+
+## Independent router comparison experiment
+
+The independent router is **comparison-only**, opt-in and default off. The
+shared `SkillRouterService` remains the sole source of injected bodies and skill
+usage, including lexical degradation and the active-plus-archive dedup index.
+There is no canary mode, candidate injection, historical prompt reconstruction,
+new task authority or UI setting in this experiment. The candidate receives the
+same current-message text after the bridge's existing channel-note removal.
+
+Operator environment configuration (takes effect on a separately authorized
+server launch):
+
+- `POP_AGENT_SKILL_ROUTER_MODE=off|shadow`, default `off`;
+- `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
+  explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
+- `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
+  cache when shadow is enabled. Downloads are disabled. No owner path is built in.
+
+Invalid configuration makes the experiment unavailable, not chat unavailable.
+Off creates no candidate, projection, timer, model or cache. The fake engine
+also does not activate the experiment. Changing configuration does not itself
+restart or deploy a running service.
+
+Only enabled, unpinned active skills enter a private static128 version-2 projection under
+`dataDir/skill-router-shadow-static128-v2`; archived skills never enter it. Original vault
+files and legacy vectors are untouched. Each original slug maps deterministically
+to `p-` plus 40 hexadecimal SHA-256 characters. The official description is the
+complete `${name}. ${description}. ${whenToUse}` string, preserving original
+routing names even when they do not satisfy official name syntax. Original slug
+and source are metadata. Bodies remain byte-identical, but comparisons use the
+original snapshot bodies, never library front matter. A combined description
+exceeding 1,024 Unicode characters invalidates the **entire experiment revision**;
+there is no truncation, synthesized semantic tag or partial-vault comparison.
+
+Projection directories are 0700, files 0600; symlinks are rejected. Publishing a
+complete projection uses a same-parent atomic rename. Retention is one projection
+and one revision's vector cache, plus bounded temporary staging. The vector cache
+is outside the projection and separate from Pop's memory/dedup embeddings. The
+library pins `sentence-transformers/static-similarity-mrl-multilingual-v1`
+revision `b68f4122911bcffcd6e1f695f2d99cd6788972d8`, physical prefix128 int8
+(`prefix128-int8-v1`), using `@huggingface/tokenizers@0.2.0`, not E5/ONNX.
+The complete offline bundle is required at
+`MODEL_CACHE/sentence-transformers/static-similarity-mrl-multilingual-v1/b68f4122911bcffcd6e1f695f2d99cd6788972d8/prefix128-int8-v1/`:
+`tokenizer.json`, `table.i8`, `scales.f32`. The package verifies pinned sizes and
+SHA-256 before model use. There are no downloads, repair or conversion in Pop's
+shadow mode. Preseed a separately verified bundle; never reuse Pop's `models/`,
+skills, or either shadow projection tree as the model cache. Old E5 shadow caches
+are neither reused nor deleted automatically.
+Admission bounds are 2,000 eligible skills, 16 MiB aggregate projected input,
+512 KiB original body per skill and 32,768 input characters. Stat-only revision
+checks are bounded to 20,000 entries/32 levels and include in-process publication
+visibility changes; they do not hash large bodies on every chat turn. Revision
+checks surround snapshot capture, admission and inference. Edits, removal,
+pinning, disabling and archiving discard stale comparisons.
+
+One isolated fork owns candidate initialization, projection I/O, static128 tokenization
+and inference. It has no inherited provider credentials or library
+stdout/stderr. A stable revision reuses its candidate. Shadow submission never
+awaits initialization/inference from chat; busy/notready submissions are skipped,
+not queued. Startup initialization is background and limited to 60 seconds;
+queries are limited to 15 seconds. Timeout kills the process and waits for actual
+exit before replacement, rather than treating a rejected Promise as cancellation.
+Idle close attempts disposal for one second before SIGKILL. Teardown is bounded
+to five seconds; failure disables replacement. Failure cooldown is 60 seconds,
+with at most one subsequent attempt, admitted by a later turn; restart is needed
+after the second failure. Shutdown owns and closes the child. These limits are
+not a promise of a native-memory ceiling (the 256 MiB V8 heap does not bound total process RSS).
+
+Local diagnostics contain UTC timestamp, unique event ID, per-submission comparison ID,
+mode, K, revision, exact package version/tarball SHA-256 and model-fingerprint
+SHA-256 (manifest in `vendor/`), sanitized status/reason, timings, eligible and
+selected counts, original slug sets, intersection and both directional differences,
+overlap count, original routing-metadata UTF-8 bytes (sum of
+`${name}. ${description}. ${whenToUse}` for eligible/legacy/candidate sets),
+original body UTF-8 bytes and exact
+bridge-envelope UTF-8 bytes. They contain no prompts, bodies, paths or exception
+text. Candidate warnings invalidate the comparison, not chat. Diagnostic callbacks run on a later macrotask; thrown or rejected
+callbacks are swallowed. Divergence is **not** labeled false positive/negative or
+answer-quality evidence. No candidate usage is booked and no telemetry is sent.
+
+The unpublished library tarball, MIT license and exact commit/SHA-256/SRI manifest
+are tracked in `vendor/`, with a local dependency and lockfile integrity. Source
+bundles include it through Git; runtime packages explicitly retain `vendor/`.
+Do not copy research corpora, model artifacts or caches into Git.
+
+### Future canary (documentation only; not implemented or authorized)
+
+A separately approved canary must retain legacy fallback for initialization,
+routing, model, cache, mapping and stale-eligibility failures, including current
+lexical degradation. Waits and breakers must be bounded without abandoning native
+work. A legitimate empty selection is not an error; never fall back to all skills.
+Quality regressions require manual off rollback. Candidate injection requires a
+new review and explicit owner authorization; this experiment cannot enable it.
+
+
+Legacy `route()` records usage before returning bodies. A future canary MUST NOT
+race a speculative legacy `route()` and discard its result: that would count skills
+that were not injected. Either invoke legacy only when fallback is committed, or
+separately design pure selection and exactly-once accounting for the actual winner.
+No such refactor or canary injection is included in shadow.
+
+Shadow diagnostics use the existing console logging sink with prefix
+`pop skill shadow: ` followed by JSON. On the systemd server, stdout goes to the
+journal (use the actual server unit name on your installation). Inspect, for example:
+
+```sh
+journalctl -u pop-agent-service --since today -o cat | sed -n 's/^pop skill shadow: //p' | jq 'select(.status == "compared") | {timestamp,modelFingerprint,k,legacyOnlySlugs,candidateOnlySlugs,legacyMetadataBytes,candidateMetadataBytes,legacyEnvelopeBytes,candidateEnvelopeBytes,queryMs}'
+```
+
+Existing journald retention and rotation apply, not a separate infinite file.
+Check `systemd-analyze cat-config systemd/journald.conf` and
+`journalctl --disk-usage` for the host's configured limits and current usage.
+Set any owner-approved retention limit through the host's journald policy
+(e.g. `MaxRetentionSec=7day`); that setting affects other journal consumers too.
+No new log file, dashboard or service is introduced. Events without
+a completed comparison deliberately omit selected sets and byte/duration fields
+that were not measured. Busy/notready/stale/error reasons are not false negatives.
+Only enabled shadow on an installed reviewed build produces real comparison logs;
+staging/test evidence must not be presented as production observations.
+
+
+### Configuration and rollback runbook (not activation authorization)
+
+On a reviewed build and **only after separate owner approval**, configure the
+server's existing environment file or service override, with an independently
+prepared model-cache directory readable by the service account:
+
+```ini
+POP_AGENT_SKILL_ROUTER_MODE=shadow
+POP_AGENT_SKILL_ROUTER_K=20
+POP_AGENT_SKILL_ROUTER_MODEL_CACHE=/absolute/private/static128-model-cache
+```
+
+For systemd `Environment=` overrides, prefix each assignment accordingly. Use
+`systemctl cat <server-unit>` to locate the actual environment source. A later
+owner-authorized restart applies changes; this patch performs no service changes.
+Confirm a `ready` event and matching version/fingerprint, then inspect `compared`
+events. `busy`, `notready`, `stale`, `warning`, `input-limit`, `invalidprojection`,
+`model-unavailable`, `mapping`, `init-timeout`, `query-timeout`, `init-error`,
+`query-error`, `close-error`, `error` and `invalid-config` are sanitized statuses,
+not relevance verdicts. Missing/corrupt models and failure cooldown require no
+chat fallback because legacy routing never stopped.
+
+Rollback: set `POP_AGENT_SKILL_ROUTER_MODE=off` (or remove the shadow variables)
+and use the normal owner-authorized restart. Legacy injection/accounting is
+unchanged in either mode. While the server is stopped, the owner may remove
+only `dataDir/skill-router-shadow-static128-v2` to clear projections/vectors;
+this contains private skill copies. The separately prepared model cache may be
+retained or removed independently. Do not remove the original vault, `models/`,
+legacy database vectors, or another process's live cache. Off does not read,
+clean up or download any shadow artifacts. Journal entries expire under the
+host retention policy, not by deleting the projection.

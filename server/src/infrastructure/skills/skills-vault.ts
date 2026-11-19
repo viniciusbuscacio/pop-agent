@@ -68,6 +68,8 @@ const PINNED_DEFAULTS = new Set(
 );
 
 export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
+  /** Shadow-only invalidation also covers prepared visibility transitions without file edits. */
+  shadowMutation = 0;
   private readonly preparedSlugs = new Set<string>();
 
   constructor(
@@ -110,6 +112,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
    * `auto/<slug>/SKILL.md`; anything else stays a flat file at the root.
    */
   write(input: SkillInput): Skill {
+    this.shadowMutation += 1;
     if (!SLUG.test(input.slug)) {
       throw new SkillsError('A skill id must be lowercase letters, numbers and dashes.');
     }
@@ -172,6 +175,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
     input: SkillInput,
     review: { reviewHash: string; action: 'new' | 'revision'; at: string },
   ): { skill: Skill; operationId: string } {
+    this.shadowMutation += 1;
     if (this.publications === undefined) return { skill: this.write(input), operationId: '' };
     if (!SLUG.test(input.slug) || input.source !== 'auto') throw new SkillsError('Invalid reviewed Auto-Skill publication.');
 
@@ -211,6 +215,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
   }
 
   commitReviewed(operationId: string, at: string): void {
+    this.shadowMutation += 1;
     if (this.publications === undefined || operationId.length === 0) return;
     const operation = this.publications.open().find((entry) => entry.id === operationId);
     if (operation === undefined) throw new SkillsError('The reviewed publication journal is missing.');
@@ -222,6 +227,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
   }
 
   abortReviewed(operationId: string): void {
+    this.shadowMutation += 1;
     if (this.publications === undefined || operationId.length === 0) return;
     const operation = this.publications.open().find((entry) => entry.id === operationId);
     if (operation === undefined) return;
@@ -237,6 +243,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
   }
 
   delete(slug: string): boolean {
+    this.shadowMutation += 1;
     const skill = this.get(slug);
     if (skill === undefined) return false;
     if (skill.source === 'builtin') throw new SkillsError('Built-in skills cannot be deleted.');
@@ -276,6 +283,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
    * belong to the app, and the next boot would seed them straight back.
    */
   archive(slug: string): boolean {
+    this.shadowMutation += 1;
     const skill = this.get(slug);
     if (skill === undefined) return false;
     if (skill.source === 'builtin') throw new SkillsError('Built-in skills cannot be archived.');

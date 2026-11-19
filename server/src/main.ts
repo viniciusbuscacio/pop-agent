@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { SHADOW_DIRECTORY, SHADOW_IDENTITY } from './infrastructure/skills/shadow-identity.js';
+import { SkillShadowService } from './application/skills/skill-shadow-service.js';
+import { VaultShadowSource } from './infrastructure/skills/shadow-source.js';
+import { ProcessShadowCandidate } from './infrastructure/skills/shadow-process.js';
+import { shadowConfig } from './infrastructure/skills/shadow-config.js';
 import { AttachmentArchive } from './application/files/attachment-archive.js';
 import { A2aSettingsService } from './application/a2a/a2a-settings.js';
 import { A2aInboundService } from './application/a2a/a2a-inbound-service.js';
@@ -257,7 +263,25 @@ const hybridMemory = new HybridMemory({
 });
 // Selections are logged so router thresholds are tuned from data, not guessed
 // (docs/specs/Spec-Pop-General.md §8). Slugs and scores only -- message content stays out of logs.
+const skillShadow = (() => {
+  try {
+    const config = shadowConfig(process.env, ['skills', 'models', 'skill-router-shadow-v1', SHADOW_DIRECTORY].map((name) => join(context.dataDir, name)));
+    if (!config || agent !== 'pi') return undefined;
+    return new SkillShadowService({
+      source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
+      create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills') }),
+      k: config.k, identity: SHADOW_IDENTITY,
+      diagnostic: (event) => console.log(`pop skill shadow: ${JSON.stringify(event)}`),
+    });
+  } catch {
+    try {
+      void Promise.resolve(console.log(`pop skill shadow: ${JSON.stringify({ ...SHADOW_IDENTITY, timestamp: new Date().toISOString(), eventId: randomUUID(), mode: 'shadow', status: 'invalid-config', reason: 'invalid-config' })}`)).catch(() => undefined);
+    } catch { /* Logging cannot break startup. */ }
+    return undefined;
+  }
+})();
 const skillRouter = new SkillRouterService({
+  ...(skillShadow ? { comparison: skillShadow } : {}),
   archive: skillsVault,
   skills: skillsVault,
   ...(embedder === undefined ? {} : { embedder }),
@@ -900,7 +924,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {
     runs.flushInterrupted();
     filesIndex.close();
-    process.exit(0);
+    void (skillShadow?.close() ?? Promise.resolve()).finally(() => process.exit(0));
   });
 }
 
@@ -925,6 +949,7 @@ serve(
   (info) => {
   console.log(`Pop Agent server listening on http://${info.address}:${info.port}`);
   console.log(`Pop Agent data dir ${context.dataDir}`);
+  skillShadow?.start();
   console.log(
     agent === 'pi'
       ? `Pop Agent bridge: pi (real models, workspace ${workspace})`

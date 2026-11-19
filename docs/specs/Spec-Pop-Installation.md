@@ -831,6 +831,21 @@ availability. Published assets are immutable, so macOS artifacts cannot be
 added to that version later: restoring macOS distribution requires a new
 version built from its own exact clean commit. Ordinary `build` remains strict.
 
+### Prepared Windows-first 0.3.4 baseline
+
+The authorized 0.3.4 candidate advances CLI and native Desktop/setup to 0.2.107
+through the full `build-windows` path, not pinned-client reuse. It preserves the
+installed server's optional static128 shadow comparison alongside current fixes;
+preparation must not disable that capability or change the owner's runtime
+configuration. The experiment remains default off for unconfigured installations,
+comparison-only and offline as specified in Skills and Tools.
+
+This is an unpublished source baseline, not activation or publication authorization.
+Keep the previously published `release/clients.json` snapshot unchanged until a new
+verified published release can be pinned normally. Generate new client manifests,
+download catalogs and checksum proofs through the full builder. Do not fabricate
+hashes, weaken fingerprint checks, or claim macOS native availability for this batch.
+
 ## Owner-managed local release builder
 
 For server/web-only changes, prefer `./deploy/local-release.sh build-server`.

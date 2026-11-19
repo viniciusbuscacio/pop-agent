@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — Desktop authentication recovery
+## 0.3.4 — 2026-11-19
+
+Unpublished Windows-first candidate; build and device acceptance are pending.
+
+- Prepare server/web 0.3.4 and CLI/Desktop/setup 0.2.107 for an explicitly authorized Windows-first build; nothing is published or activated by this preparation. macOS Desktop/Local Access artifacts are omitted; restoring them requires a later version.
+- Preserve the active server's opt-in, default-off static128 skill-router shadow comparison, offline vendored package and lifecycle wiring alongside the current server fixes. Legacy routing, prompt injection and usage accounting remain authoritative; runtime settings are unchanged.
+- Include the offline conversation-history merge helper added since 0.3.3, with read-only preview, conflict refusal, transactional inserts and a mandatory private pre-merge backup.
 
 - Add Windows tray **Sign in again…** with a native secure password dialog, preserving the saved server, machine identity and access permission.
 - Keep authentication-required status actionable after password/session invalidation; stop retrying rejected credentials while retaining network-outage retries and recovery after a new login.

@@ -1,3 +1,4 @@
+import type { SkillRouteComparison } from '../ports/skill-shadow.js';
 import { selectSkills } from '../../domain/skills/skill-router.js';
 import type { SelectedSkill, Skill } from '../../domain/skills/skill.js';
 import type { Embedder } from '../ports/embedder.js';
@@ -32,6 +33,7 @@ export interface RoutedSkill {
 
 export interface SkillRouterDeps {
   skills: SkillsRepo;
+  comparison?: SkillRouteComparison;
   archive?: Pick<SkillArchiveRepo, 'archived'>;
   embedder?: Embedder;
   /** Where vectors survive a restart. Without it the cache is per-process. */
@@ -64,8 +66,13 @@ export class SkillRouterService {
     // per-turn slot because they are already in the session system prompt.
     // The index still covers every active vault entry so dedup sees the same
     // knowledge the router can use.
+    let revision: string | undefined;
+    try { revision = this.deps.comparison?.capture(); } catch { /* Comparison cannot affect routing. */ }
     const vault = this.deps.skills.all();
-    if (vault.length === 0) return [];
+    if (vault.length === 0) {
+      this.compare(message, revision, []);
+      return [];
+    }
 
     const embedder = this.deps.embedder;
     let selected: SelectedSkill[];
@@ -96,7 +103,12 @@ export class SkillRouterService {
         ...(entry.similarity === undefined ? {} : { similarity: entry.similarity }),
       })),
     );
+    this.compare(message, revision, selected.map((entry) => entry.skill));
     return selected.map((entry) => entry.skill.body);
+  }
+
+  private compare(message: string, revision: string | undefined, selected: Skill[]): void {
+    try { void Promise.resolve(this.deps.comparison?.submit({ message, revision, selected })).catch(() => undefined); } catch { /* Best effort only. */ }
   }
 
   /** A vector per skill in the vault, computed once and reused until its text changes. */

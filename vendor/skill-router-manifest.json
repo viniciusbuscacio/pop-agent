@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "package": "@viniciusbuscacio/skill-router",
+  "version": "0.1.0-dev.0",
+  "commit": "b1f19b30a38a74c11d5225794cb9067923553a03",
+  "file": "viniciusbuscacio-skill-router-0.1.0-dev.0.tgz",
+  "sha256": "fb6a170f6a1881f8806dffc8e578afd22ef2a5cc0ec336e8d001790dbfbf6031",
+  "integrity": "sha512-A1F7D6DqHLSPO5KNkzjyjze0D5orxuUVmBlHEji6zyn6+NrTzU98wDb7dzvxiJIq+mpY+2KOYubw4FmjotHPjQ==",
+  "build": "git archive exact commit; npm ci --include=dev --ignore-scripts; npm run build; npm pack --json",
+  "license": "MIT",
+  "model": {
+    "model": "sentence-transformers/static-similarity-mrl-multilingual-v1",
+    "revision": "b68f4122911bcffcd6e1f695f2d99cd6788972d8",
+    "backend": "prefix128-int8-v1",
+    "dtype": "symmetric-row-int8/f32-le-scale",
+    "dimensions": 128,
+    "quantization": "prefix128/maxabs127/f32-scale/Math.round/clamp[-127,127]/zero-scale1",
+    "pooling": "mean-f64/l2-number-array",
+    "normalize": true,
+    "prefixes": false,
+    "tokenizer": "@huggingface/tokenizers@0.2.0",
+    "addSpecialTokens": false,
+    "truncation": false,
+    "artifacts": {
+      "tokenizer.json": {
+        "bytes": 2563370,
+        "sha256": "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216"
+      },
+      "table.i8": {
+        "bytes": 13552512,
+        "sha256": "be669db9459cc22735adb94e6b594eba51abae2f79a802046d6f3637d165ba1c"
+      },
+      "scales.f32": {
+        "bytes": 423516,
+        "sha256": "470c200e0d3dbe7772040dc5a03cbb37a28b4702ee630f10da8ab4778dd184cd"
+      }
+    }
+  },
+  "modelFingerprint": "1369abc4733c59bdb844089cf3ffa9c0fea7605346a56863b62a43c704114c0e"
+}
