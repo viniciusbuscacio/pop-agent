@@ -337,18 +337,39 @@ server launch):
 - `POP_AGENT_SKILL_ROUTER_MODE=off|shadow|active`, default `off`;
 - `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
   explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **5**; active
-  always passes explicit `strategy: { type: 'relevant-top-k', limit }`;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **5**: the most
+  skills active injects in one turn;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **5**),
+  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **4**, never above the
+  strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **1**,
+  −10 to 10): the active cut described below. Decimals are accepted;
 - `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
   cache when either mode is enabled. Downloads are disabled. No owner path is built in.
 
 ### Active mode
 
-Active injects what the library's relevance policy returns: at most the active
-limit, only skills that clear its lexical or semantic eligibility gates, and
-none for an entirely social message. The gates are the library defaults; they
-are not calibrated against this vault. An empty selection is a legitimate
-answer and is never replaced by the shared router's or by all skills.
+Active asks the library for every skill it considers relevant (explicit
+`strategy: { type: 'relevant' }` with diagnostics), which also keeps its rule
+that an entirely social message selects nothing. Pop then applies its own cut
+to each candidate's signals, in the library's ranked order, and injects at
+most the active limit. A candidate passes when either:
+
+- its lexical score is at least the strong keyword bar (about two shared
+  keywords); or
+- its lexical score is at least the minimum keyword bar (about one shared,
+  uncommon keyword) **and** its similarity z-score is at least the semantic bar.
+
+Meaning alone never selects, and the library's own semantic gate (0.75) is
+irrelevant here: static128 similarities for short messages sit between 0 and
+0.3. Setting both keyword bars to the same value turns the semantic leg off.
+The defaults were calibrated on 2026-11-27 against 574 real messages and 57
+skills: 64% of turns inject nothing, the average is 0.72 skills and 3.6 KiB per
+turn, and in the single-keyword band the semantic test keeps a third of the
+candidates. Read by hand, about nine in ten of those it drops are noise and
+about half of those it keeps are useful. It is a filter, not a relevance
+guarantee, and it does not find a skill that shares no keyword with the
+message. An empty selection is a legitimate answer and is never replaced by
+the shared router's or by all skills.
 
 The shared router takes the turn (`fallback: "legacy"` in the diagnostic)
 whenever the candidate is not ready, busy, stale against the vault revision
@@ -365,8 +386,8 @@ The shared selection runs only once that fallback is committed; it is never
 raced speculatively. Usage is counted exactly once, for the skills actually
 injected, whichever router chose them. The shared service keeps the vector
 index current off the reply path, because the distiller dedups against it.
-An injected turn emits `routed` with the candidate slugs, counts, byte sizes
-and query time; active mode emits no `compared` events and does not log the
+Every active event carries the cut in force. An injected turn emits `routed`
+with the candidate slugs, counts, byte sizes and query time; active mode emits no `compared` events and does not log the
 shared router's selection. Rollback is `shadow` or `off` plus a restart.
 
 Invalid configuration makes the experiment unavailable, not chat unavailable.

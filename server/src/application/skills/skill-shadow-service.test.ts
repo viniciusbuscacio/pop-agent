@@ -166,15 +166,31 @@ describe('active selection', () => {
     const s = active({ query: vi.fn(async () => ({ slugs: ['deploy', 'git'], warnings: 0 })) });
     s.service.start(); await settle();
     expect(await s.service.select('how do I deploy with git?')).toEqual([other, skill]);
-    expect(s.candidate.query).toHaveBeenCalledWith('how do I deploy with git?', 5, 'relevant-top-k');
+    expect(s.candidate.query).toHaveBeenCalledWith('how do I deploy with git?', 5, { type: 'hybrid', cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 } });
     await settle();
     const event = s.events.find((entry) => entry.status === 'routed')!;
-    expect(event).toMatchObject({ ...identity, mode: 'active', k: 5, candidateCount: 2, candidateSlugs: ['deploy', 'git'], eligible: 2 });
+    expect(event).toMatchObject({ ...identity, mode: 'active', k: 5, candidateCount: 2, candidateSlugs: ['deploy', 'git'], eligible: 2, cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 } });
     expect(event.candidateEnvelopeBytes).toBe(Buffer.byteLength(skillEnvelope([other.body, skill.body])));
     expect(event.reason).toBeUndefined();
     expect(event.fallback).toBeUndefined();
     for (const text of [skill.body, other.body, 'how do I deploy']) expect(JSON.stringify(s.events)).not.toContain(text);
     await s.service.close();
+  });
+
+  it('passes the configured cut to the candidate and never reports one in shadow mode', async () => {
+    const cut = { keywordStrong: 8, keywordMin: 2, semanticZ: 2.5 };
+    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined) };
+    const events: ShadowDiagnostic[] = [];
+    const service = new SkillShadowService({ identity, mode: 'active', k: 3, cut, source: { revision: () => 'a', snapshot: () => ({ revision: 'a', skills: [skill] }) }, create: () => candidate, diagnostic: (event) => { events.push(event); } });
+    service.start(); await settle();
+    expect(await service.select('git')).toEqual([skill]);
+    expect(candidate.query).toHaveBeenCalledWith('git', 3, { type: 'hybrid', cut });
+    await settle(); expect(events.every((event) => event.cut === cut)).toBe(true);
+    await service.close();
+    const shadow = setup(); shadow.service.start(); await settle(); shadow.service.submit(input); await settle();
+    expect(shadow.candidate.query).toHaveBeenCalledWith(input.message, 20);
+    expect(shadow.events.some((event) => event.cut !== undefined)).toBe(false);
+    await shadow.service.close();
   });
 
   it('treats an empty selection as an answer, not as a failure', async () => {

@@ -273,7 +273,7 @@ const skillShadow = (() => {
     return new SkillShadowService({
       source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
       create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills') }),
-      k: config.mode === 'active' ? config.limit : config.k, mode: config.mode, identity: SHADOW_IDENTITY,
+      k: config.mode === 'active' ? config.limit : config.k, mode: config.mode, cut: config.cut, identity: SHADOW_IDENTITY,
       diagnostic: (event) => console.log(`pop skill shadow: ${JSON.stringify(event)}`),
     });
   } catch {

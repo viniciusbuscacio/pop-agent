@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.7 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Give the active skill router its own cut, reading keywords and meaning together: strong keyword overlap selects alone, a single shared keyword selects only when the similarity z-score agrees, and meaning alone never selects. The three bars are configurable (`POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG`, `…_KEYWORD_MIN`, `…_SEMANTIC_Z`; defaults 5, 4, 1). 0.3.6 used the library's default gates, where any shared word qualified and the semantic gate never fired on this model.
+
 ## 0.3.6 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

@@ -35,10 +35,13 @@ describe('shadow projection and configuration', () => {
     for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
     expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 5 });
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 5, model: '/explicit' });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 5, cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 }, model: '/explicit' });
     for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
     for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
+    const active = { POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' };
+    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5 });
+    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: 'high' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '-1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '11' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '1e1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '4' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/data/models' }, ['/data/models'])).toThrow();
   });
   it('retains original name, description, whenToUse, source and body with stable safe mapping', () => {
@@ -184,8 +187,11 @@ it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('routes with the
     await restarted.initialize(snapshot);
     expect(await restarted.query('hello', 1)).toEqual({ slugs: [skill.slug], warnings: 0 }); // Explicit top-k, not relevance policy.
     // The relevance policy active mode injects from: a greeting selects nothing, a matching request selects the skill.
-    expect(await restarted.query('hello', 5, 'relevant-top-k')).toEqual({ slugs: [], warnings: 0 });
-    expect(await restarted.query('whenToUse unique', 5, 'relevant-top-k')).toEqual({ slugs: [skill.slug], warnings: 0 });
+    const open = { keywordStrong: 0.01, keywordMin: 0.01, semanticZ: 0 };
+    expect(await restarted.query('hello', 5, { type: 'hybrid', cut: open })).toEqual({ slugs: [], warnings: 0 });
+    expect(await restarted.query('whenToUse unique', 5, { type: 'hybrid', cut: open })).toEqual({ slugs: [skill.slug], warnings: 0 });
+    // The same match, judged by a cut it cannot clear: Pop's bar decides, not the library's.
+    expect(await restarted.query('whenToUse unique', 5, { type: 'hybrid', cut: { keywordStrong: 999, keywordMin: 999, semanticZ: 0 } })).toEqual({ slugs: [], warnings: 0 });
   } finally { await restarted.close(); }
   expect(hashes()).toEqual(before);
 }, 30_000);

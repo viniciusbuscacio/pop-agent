@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_HYBRID_CUT, type HybridCut } from '../../domain/skills/hybrid-cut.js';
 import { skillEnvelope } from '../../domain/skills/skill-envelope.js';
 import type { Skill } from '../../domain/skills/skill.js';
 import type { SkillRouteComparison, SkillRouteSelector, ShadowCandidate, ShadowDiagnostic, ShadowIdentity, ShadowSnapshot, ShadowSource } from '../ports/skill-shadow.js';
@@ -31,11 +32,13 @@ export class SkillShadowService implements SkillRouteComparison, SkillRouteSelec
     now?: () => number;
     mode?: 'shadow' | 'active';
     waitMs?: number;
+    cut?: HybridCut;
   }) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
+  private cut(): HybridCut { return this.deps.cut ?? DEFAULT_HYBRID_CUT; }
   private emit(status: string, extra: Partial<ShadowDiagnostic> = {}): void {
-    const event: ShadowDiagnostic = { ...this.deps.identity, mode: this.deps.mode ?? 'shadow', k: this.deps.k, timestamp: new Date(this.now()).toISOString(), eventId: randomUUID(), status, ...(status === 'compared' || status === 'ready' || status === 'routed' ? {} : { reason: status }), ...extra };
+    const event: ShadowDiagnostic = { ...this.deps.identity, mode: this.deps.mode ?? 'shadow', k: this.deps.k, timestamp: new Date(this.now()).toISOString(), eventId: randomUUID(), status, ...(status === 'compared' || status === 'ready' || status === 'routed' ? {} : { reason: status }), ...(this.deps.mode === 'active' ? { cut: this.cut() } : {}), ...extra };
     setImmediate(() => {
       try { void Promise.resolve(this.deps.diagnostic(event)).catch(() => undefined); }
       catch { /* Diagnostic observers are never on the chat failure path. */ }
@@ -151,7 +154,7 @@ export class SkillShadowService implements SkillRouteComparison, SkillRouteSelec
     const work = (async (): Promise<Skill[] | undefined> => {
       let refresh = false;
       try {
-        const result = await candidate.query(message, this.deps.k, 'relevant-top-k');
+        const result = await candidate.query(message, this.deps.k, { type: 'hybrid', cut: this.cut() });
         if (this.stopped) return undefined;
         if (this.capture() !== snapshot.revision) { refresh = true; emit('stale', { revision: snapshot.revision, ...fallback() }); return undefined; }
         if (result.warnings) { emit('warning', { revision: snapshot.revision, ...fallback() }); return undefined; }

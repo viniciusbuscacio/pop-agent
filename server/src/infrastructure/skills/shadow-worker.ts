@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { createSkillRouter, SkillRouterError, type SkillRouter } from '@viniciusbuscacio/skill-router';
-import type { ShadowSnapshot } from '../../application/ports/skill-shadow.js';
+import type { CandidatePolicy, ShadowSnapshot } from '../../application/ports/skill-shadow.js';
+import { passesHybridCut } from '../../domain/skills/hybrid-cut.js';
 import { prepareProjection } from './shadow-projection.js';
 
 // Dedicated fork: no provider credentials inherited, no library text on stdout/stderr.
@@ -12,7 +13,7 @@ let busy = false;
 function send(message: object): void {
   try { if (process.connected) process.send?.(message, () => undefined); } catch { /* Parent already closed. */ }
 }
-process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; prompt?: string; k?: number; strategy?: string }) => {
+process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; prompt?: string; k?: number; policy?: CandidatePolicy }) => {
   if (busy) { send({ id: message.id, ok: false }); return; }
   busy = true;
   void (async () => {
@@ -22,9 +23,21 @@ process.on('message', (message: { id: number; type: string; snapshot?: ShadowSna
       router = await createSkillRouter({ skillsDirectory: projection.directory, cache: { directory: projection.cache }, watch: false, model: { allowDownloads: false, cacheDirectory: message.model } });
       send({ id: message.id, ok: true });
     } else if (message.type === 'query' && router && typeof message.prompt === 'string' && Number.isInteger(message.k)) {
-      const result = await router.route({ prompt: message.prompt, strategy: { type: message.strategy === 'relevant-top-k' ? 'relevant-top-k' : 'top-k', limit: message.k! }, output: 'paths' });
+      const hybrid = message.policy?.type === 'hybrid' ? message.policy.cut : undefined;
+      // Hybrid asks the library for everything it considers relevant -- which also
+      // applies its rule that a purely social message selects nothing -- and then
+      // applies Pop's cut to each candidate's own signals before the limit.
+      const result = hybrid === undefined
+        ? await router.route({ prompt: message.prompt, strategy: { type: 'top-k', limit: message.k! }, output: 'paths' })
+        : await router.route({ prompt: message.prompt, strategy: { type: 'relevant' }, output: 'paths', diagnostics: true });
       if (!result.ok) { send({ id: message.id, ok: false, code: result.error.code === 'MODEL_UNAVAILABLE' ? 'model-unavailable' : 'candidate-unavailable' }); return; }
-      const slugs = result.results.map((path) => mapping.get(path));
+      let paths = result.results;
+      if (hybrid !== undefined) {
+        const signals = new Map((result.diagnostics ?? []).map((entry) => [entry.path, entry]));
+        if (paths.some((path) => !signals.has(path))) throw new Error('mapping');
+        paths = paths.filter((path) => passesHybridCut(signals.get(path)!, hybrid)).slice(0, message.k!);
+      }
+      const slugs = paths.map((path) => mapping.get(path));
       if (slugs.some((slug) => !slug)) throw new Error('mapping');
       send({ id: message.id, ok: true, slugs, warnings: result.warnings.length });
     } else if (message.type === 'close') {
