@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5 — 2026-11-27
+
+Server/web fixes on top of the 0.3.4 Windows-first batch; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Stop tainting a turn, and skipping its conversation for automatic learning, over ordinary page layout: joined emoji, isolated direction marks and direction embeddings around numbers are stripped and reported but no longer raise risk. Unicode tag characters, bidi overrides and invisible marks in bulk still do. A long Base64 run inside a URL or a JWT-shaped token is no longer a long-payload signal; both are still decoded and read for instructions.
+- Keep only the three newest server generations after a successful prebuilt installation, with the cached archives they use. Earlier generations were never deleted.
+- Close Auto-Skill attempts a restart left `running` as `interrupted` at boot, and bound each creator/reviewer completion to fifteen minutes so a provider that never answers cannot hold the distiller.
+
 ## 0.3.4 — 2026-11-19
 
 Unpublished Windows-first candidate; build and device acceptance are pending.
@@ -7,10 +15,6 @@ Unpublished Windows-first candidate; build and device acceptance are pending.
 - Prepare server/web 0.3.4 and CLI/Desktop/setup 0.2.107 for an explicitly authorized Windows-first build; nothing is published or activated by this preparation. macOS Desktop/Local Access artifacts are omitted; restoring them requires a later version.
 - Preserve the active server's opt-in, default-off static128 skill-router shadow comparison, offline vendored package and lifecycle wiring alongside the current server fixes. Legacy routing, prompt injection and usage accounting remain authoritative; runtime settings are unchanged.
 - Include the offline conversation-history merge helper added since 0.3.3, with read-only preview, conflict refusal, transactional inserts and a mandatory private pre-merge backup.
-
-- Stop tainting a turn, and skipping its conversation for automatic learning, over ordinary page layout: joined emoji, isolated direction marks and direction embeddings around numbers are stripped and reported but no longer raise risk. Unicode tag characters, bidi overrides and invisible marks in bulk still do. A long Base64 run inside a URL or a JWT-shaped token is no longer a long-payload signal; both are still decoded and read for instructions.
-- Keep only the three newest server generations after a successful prebuilt installation, with the cached archives they use. Earlier generations were never deleted.
-- Close Auto-Skill attempts a restart left `running` as `interrupted` at boot, and bound each creator/reviewer completion to fifteen minutes so a provider that never answers cannot hold the distiller.
 
 - Add Windows tray **Sign in again…** with a native secure password dialog, preserving the saved server, machine identity and access permission.
 - Keep authentication-required status actionable after password/session invalidation; stop retrying rejected credentials while retaining network-outage retries and recovery after a new login.
