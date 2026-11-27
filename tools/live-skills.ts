@@ -34,7 +34,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { SkillDistiller } from '../server/src/application/skills/skill-distiller.js';
-import { SkillRouterService } from '../server/src/application/skills/skill-router-service.js';
+import { selectSkills } from '../server/src/domain/skills/skill-router.js';
 import { SkillCollector } from '../server/src/application/skills/skill-collector.js';
 import type { Message } from '../server/src/domain/chat/chat.js';
 import { migrate } from '../server/src/infrastructure/db/migrate.js';
@@ -233,22 +233,13 @@ async function main(): Promise<void> {
   }
 
   console.log('\n--- reviewed publication + router: ask a different question ---');
-  const routed = new SkillRouterService({
-    skills: vault,
-    embedder,
-    vectors,
-    usage,
-    clock: { now: () => Date.now() },
-    onRoute: (selection) => {
-      for (const entry of selection) {
-        const cosine = entry.similarity === undefined ? '' : ` cos=${entry.similarity.toFixed(2)}`;
-        console.log(`  ${entry.slug} (rrf=${entry.score.toFixed(4)} lex=${entry.lexical.toFixed(2)}${cosine})`);
-      }
-    },
-  });
+  // This tool exercises the distiller. Chat's router runs in its own process
+  // from the bundled model; here the same keyword measure is applied directly,
+  // which is enough to show that a published skill is reachable by its words.
   console.log(`  question: "${FUTURE_QUESTION}"`);
-  const bodies = await routed.route(FUTURE_QUESTION);
-  const hit = learned.some((skill) => bodies.includes(skill.body));
+  const selection = selectSkills(FUTURE_QUESTION, vault.all());
+  for (const entry of selection) console.log(`  ${entry.skill.slug} (lex=${entry.lexical.toFixed(2)})`);
+  const hit = learned.some((skill) => selection.some((entry) => entry.skill.slug === skill.slug));
   console.log(`\n  the learned skill was ${hit ? 'SELECTED' : 'NOT selected'}`);
   console.log(`  use counts: ${JSON.stringify(usage.all())}`);
 

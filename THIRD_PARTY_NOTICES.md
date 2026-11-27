@@ -1,5 +1,17 @@
 # Third-party notices
 
+## Skill Router model
+
+The repository and every server release contain a prepared copy of the
+`sentence-transformers/static-similarity-mrl-multilingual-v1` model (revision
+`b68f4122911bcffcd6e1f695f2d99cd6788972d8`) under `vendor/static128-model/`, by
+the Sentence Transformers authors, licensed Apache-2.0. `tokenizer.json` is the
+unmodified upstream file. `table.i8` and `scales.f32` are derived artifacts, not
+upstream releases: the first 128 columns of the upstream float32 embedding
+table, converted row by row to symmetric int8 with a float32 scale. The
+Apache-2.0 license text and the full notice accompany the files in that
+directory. No endorsement by the upstream authors is implied.
+
 ## FFmpeg
 
 Prebuilt server releases contain an audio-only FFmpeg 9.0.1 executable under

@@ -8,7 +8,7 @@ import type { Skill } from '../../domain/skills/skill.js';
 import { skillEnvelope } from '../../domain/skills/skill-envelope.js';
 import { project, prepareProjection } from './shadow-projection.js';
 import { SHADOW_MODEL_DIRECTORY } from './shadow-identity.js';
-import { shadowConfig } from './shadow-config.js';
+import { BUNDLED_MODEL, routerConfig } from './shadow-config.js';
 import { ProcessShadowCandidate } from './shadow-process.js';
 import { SkillsVault } from './skills-vault.js';
 import { VaultShadowSource } from './shadow-source.js';
@@ -27,26 +27,28 @@ function model(root: string) {
 }
 
 describe('shadow projection and configuration', () => {
-  it('defaults off without requiring or touching a model and bounds explicit K', () => {
-    expect(shadowConfig({})).toBeUndefined();
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'off', POP_AGENT_SKILL_ROUTER_K: 'bad' })).toBeUndefined();
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })?.k).toBe(20);
-    for (const k of ['1', '100', '37']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })?.k).toBe(Number(k));
-    for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
-    expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 20 });
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 20, cut: { keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.15, z: 1 } }, model: '/explicit' });
-    for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
-    for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
-    expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
-    const active = { POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' };
-    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5, semanticAlone: { similarity: 0.15, z: 1 } });
-    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '0.2', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '2.5' })?.cut.semanticAlone).toEqual({ similarity: 0.2, z: 2.5 });
-    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'off' })?.cut.semanticAlone).toBeUndefined();
-    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '1.5' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'none' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '-1' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
-    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: 'high' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '-1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '11' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '1e1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '4' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '4' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
-    expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/data/models' }, ['/data/models'])).toThrow();
+  it('needs nothing from the operator: the bundled model and the calibrated cut', () => {
+    const checkout = temp();
+    // No bundle in this tree: the router stays off rather than guessing a path.
+    expect(routerConfig(checkout)).toBeUndefined();
+    const bundle = join(checkout, BUNDLED_MODEL, SHADOW_MODEL_DIRECTORY);
+    mkdirSync(bundle, { recursive: true });
+    writeFileSync(join(bundle, 'table.i8'), 'synthetic');
+    expect(routerConfig(checkout)).toEqual({ limit: 20, cut: { keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.15, z: 1 } }, model: join(checkout, BUNDLED_MODEL) });
   });
+
+  it('ships the model this build was verified against', () => {
+    const config = routerConfig(join(import.meta.dirname, '../../../..'));
+    expect(config).toBeDefined();
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../vendor/skill-router-manifest.json'), 'utf8')) as { model: { artifacts: Record<string, { bytes: number; sha256: string }> } };
+    for (const [file, expected] of Object.entries(manifest.model.artifacts)) {
+      const bytes = readFileSync(join(config!.model, SHADOW_MODEL_DIRECTORY, file));
+      expect(bytes.length, file).toBe(expected.bytes);
+      expect(createHash('sha256').update(bytes).digest('hex'), file).toBe(expected.sha256);
+    }
+    for (const notice of ['THIRD_PARTY_NOTICES.md', 'Apache-2.0.txt']) expect(readFileSync(join(config!.model, notice), 'utf8').length).toBeGreaterThan(1_000);
+  });
+
   it('retains original name, description, whenToUse, source and body with stable safe mapping', () => {
     const entry = project(snapshot)[0]!;
     expect(entry.name).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);

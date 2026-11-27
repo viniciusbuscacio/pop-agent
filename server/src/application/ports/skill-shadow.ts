@@ -1,23 +1,19 @@
 import type { HybridCut } from '../../domain/skills/hybrid-cut.js';
 import type { Skill } from '../../domain/skills/skill.js';
 
-export interface SkillRouteComparison {
-  capture(): string | undefined;
-  submit(input: { message: string; revision: string | undefined; selected: readonly Skill[] }): void | Promise<void>;
-}
 /**
- * The independent router as the source of this turn's skills (active mode).
+ * The router as the source of the skills a turn announces.
  * `undefined` is not "nothing relevant" -- that is an empty array, and it is a
  * legitimate answer. `undefined` means the candidate could not answer in time
- * or cannot be trusted this turn, and the shared router must route instead.
+ * or cannot be trusted this turn, and the turn announces nothing.
  * Never rejects.
  */
 export interface SkillRouteSelector {
   select(message: string): Promise<Skill[] | undefined>;
 }
 /**
- * How the candidate chooses. `top-k` always fills its slots and is what shadow
- * compares. `hybrid` is what active injects: the library's relevant candidates,
+ * How the candidate chooses. `top-k` always fills its slots, for measurement
+ * tools. `hybrid` is what chat announces from: the library's relevant candidates,
  * then Pop's own keyword-and-meaning cut, then the limit. It may return none.
  */
 export type CandidatePolicy = { type: 'top-k' } | { type: 'hybrid'; cut: HybridCut };
@@ -36,9 +32,9 @@ export interface ShadowIdentity {
   packageVersion: string; packageSha256: string; modelFingerprint: string;
 }
 export interface ShadowDiagnostic extends ShadowIdentity {
-  mode: 'shadow' | 'active'; k: number; revision?: string; status: string;
-  /** Present when an active-mode turn was routed by the shared router instead. */
-  fallback?: 'legacy';
+  mode: 'active'; k: number; revision?: string; status: string;
+  /** Present when the router could not answer and the turn announced nothing. */
+  fallback?: 'none';
   /** Active mode: the cut this process applies, so a log line says what it was judged by. */
   cut?: HybridCut;
   timestamp: string; eventId: string; comparisonId?: string; reason?: string;

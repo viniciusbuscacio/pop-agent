@@ -3,7 +3,7 @@ import { SHADOW_DIRECTORY, SHADOW_IDENTITY } from './infrastructure/skills/shado
 import { SkillShadowService } from './application/skills/skill-shadow-service.js';
 import { VaultShadowSource } from './infrastructure/skills/shadow-source.js';
 import { ProcessShadowCandidate } from './infrastructure/skills/shadow-process.js';
-import { shadowConfig } from './infrastructure/skills/shadow-config.js';
+import { routerConfig } from './infrastructure/skills/shadow-config.js';
 import { AttachmentArchive } from './application/files/attachment-archive.js';
 import { A2aSettingsService } from './application/a2a/a2a-settings.js';
 import { A2aInboundService } from './application/a2a/a2a-inbound-service.js';
@@ -16,7 +16,7 @@ import { ScreenedRestGateway } from './infrastructure/integrations/screened-rest
 import { buildRestTools } from './infrastructure/agent/rest-tools.js';
 import { IntegrationService } from './application/integrations/integration-service.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve, type WebSocketServerLike } from '@hono/node-server';
 import { WebSocketServer } from 'ws';
@@ -262,27 +262,22 @@ const hybridMemory = new HybridMemory({
   embeddings: context.embeddings,
   ...(embedder === undefined ? {} : { embedder }),
 });
-// Selections are logged so router thresholds are tuned from data, not guessed
-// (docs/specs/Spec-Pop-General.md §8). Slugs and scores only -- message content stays out of logs.
-// Which side of the independent router this process runs: comparing, or choosing.
-let skillRouterActive = false;
+// The Skill Router (docs/specs/Spec-Pop-Skills-and-Tools.md): always on with the real engine,
+// from the model bundled in this checkout. Nothing here is operator configuration.
 const skillShadow = (() => {
-  try {
-    const config = shadowConfig(process.env, ['skills', 'models', 'skill-router-shadow-v1', SHADOW_DIRECTORY].map((name) => join(context.dataDir, name)));
-    if (!config || agent !== 'pi') return undefined;
-    skillRouterActive = config.mode === 'active';
-    return new SkillShadowService({
-      source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
-      create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills'), ...(config.mode === 'active' ? { cut: config.cut } : {}) }),
-      k: config.mode === 'active' ? config.limit : config.k, mode: config.mode, cut: config.cut, identity: SHADOW_IDENTITY,
-      diagnostic: (event) => console.log(`pop skill shadow: ${JSON.stringify(event)}`),
-    });
-  } catch {
-    try {
-      void Promise.resolve(console.log(`pop skill shadow: ${JSON.stringify({ ...SHADOW_IDENTITY, timestamp: new Date().toISOString(), eventId: randomUUID(), mode: 'shadow', status: 'invalid-config', reason: 'invalid-config' })}`)).catch(() => undefined);
-    } catch { /* Logging cannot break startup. */ }
+  if (agent !== 'pi') return undefined;
+  const diagnostic = (event: object): void => console.log(`pop skill shadow: ${JSON.stringify(event)}`);
+  const config = routerConfig(resolve(import.meta.dirname, '../..'));
+  if (config === undefined) {
+    diagnostic({ ...SHADOW_IDENTITY, timestamp: new Date().toISOString(), eventId: randomUUID(), mode: 'active', status: 'model-unavailable', reason: 'model-unavailable' });
     return undefined;
   }
+  return new SkillShadowService({
+    source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
+    create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills'), cut: config.cut }),
+    k: config.limit, cut: config.cut, identity: SHADOW_IDENTITY,
+    diagnostic,
+  });
 })();
 /**
  * The owner's messages before this one, most recent first, for the router to
@@ -299,28 +294,11 @@ function previousOwnerMessages(chatId: string, message: string): string[] {
   return own.slice(-ROUTING_CONTEXT_MESSAGES).reverse();
 }
 const skillRouter = new SkillRouterService({
-  ...(skillShadow === undefined ? {} : skillRouterActive ? { selector: skillShadow } : { comparison: skillShadow }),
+  ...(skillShadow === undefined ? {} : { selector: skillShadow }),
   archive: skillsVault,
   skills: skillsVault,
   ...(embedder === undefined ? {} : { embedder }),
   vectors: context.skillVectors,
-  usage: context.skillUsage,
-  clock: systemClock,
-  onRoute: (selection) => {
-    // Both components, not just the fused score: `minScore` lives on the
-    // lexical scale and `minSimilarity` on the cosine one, so a log of RRF
-    // alone could not tune either.
-    const picked =
-      selection.length === 0
-        ? 'none'
-        : selection
-            .map((entry) => {
-              const cosine = entry.similarity === undefined ? '' : ` cos=${entry.similarity.toFixed(2)}`;
-              return `${entry.slug}(rrf=${entry.score.toFixed(4)} lex=${entry.lexical.toFixed(2)}${cosine})`;
-            })
-            .join(' ');
-    console.log(`pop skills: ${picked}`);
-  },
 });
 const indexer =
   embedder === undefined

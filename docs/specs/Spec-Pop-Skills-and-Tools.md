@@ -362,90 +362,81 @@ announcing record nothing, so a skill offered on every turn no longer looks
 used. A failing usage write never fails the read. Each turn logs
 `pop skills announced: chat=… routed=N new=M <slugs>`.
 
-## Independent router: comparison and active modes
+## The Skill Router
 
-The independent router is opt-in and default off. It has two modes. In
-**shadow** it is comparison-only: the shared `SkillRouterService` remains the
-sole source of injected bodies and skill usage. In **active** (owner-authorized
-2026-11-27) it chooses the turn's skills, and the shared router routes only the
-turns it hands back. Both modes keep lexical degradation and the
-active-plus-archive dedup index in the shared service. There is no historical
-prompt reconstruction, new task authority or UI setting. The candidate receives
-the same current-message text after the bridge's existing channel-note removal.
+There is **one** router: the vendored `@viniciusbuscacio/skill-router` library
+with its static128 model, run in an isolated child process. It is on wherever
+the real engine runs. The scripted engine does not start it. The selection the
+server used to compute itself (keyword overlap fused with E5 similarity) and
+the comparison ("shadow") mode that ran the two side by side are removed; the
+router is the sole source of the skills a turn announces.
 
-Operator environment configuration (takes effect on a separately authorized
-server launch):
+Nothing is operator configuration. There are no environment variables for
+mode, limit, cut or model path, and no setting in the UI: the owner's rule is
+that the router has to be good as shipped. The model ships in the repository
+at `vendor/static128-model`, with its Apache-2.0 license and modification
+notice, so every checkout, source bundle and runtime archive carries it and
+nothing is downloaded. A checkout without the bundle leaves the router off,
+logs `model-unavailable` once, and chat is unaffected. The library verifies
+each file's size and SHA-256 before use, and a test checks the bundle against
+the manifest in `vendor/`.
 
-- `POP_AGENT_SKILL_ROUTER_MODE=off|shadow|active`, default `off`;
-- `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
-  explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **20**: the most
-  skills one turn announces;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **3**),
-  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **3**, never above the
-  strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **0**,
-  −10 to 10): the keyword legs of the active cut described below;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY` (default **0.15**,
-  −1 to 1, or `off`) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z`
-  (default **1**, 0 to 10): the meaning-alone leg. Decimals are accepted;
-- `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
-  cache when either mode is enabled. Downloads are disabled. No owner path is built in.
+### Selection
 
-### Active mode
-
-The owner's rule for the cut (2026-11-27) is **recall first**: a needed skill
-that does not arrive costs more than an unneeded one that does. The baseline
-is not a perfect selection but every skill on every turn.
-
-Active asks the library for every skill it considers relevant (explicit
-`strategy: { type: 'relevant' }` with diagnostics), which also keeps its rule
-that an entirely social message selects nothing. The library's own gates are
-opened at initialization exactly as far as Pop's cut can reach, so no
+The router asks the library for every skill it considers relevant (explicit
+`strategy: { type: 'relevant' }` with diagnostics), which keeps the library's
+rule that an entirely social message selects nothing. The library's own gates
+are opened at initialization exactly as far as Pop's cut can reach, so no
 candidate is discarded before Pop judges it. Pop then applies its cut to each
-candidate's signals, in the library's ranked order, and injects at most the
-active limit. A candidate passes on any of:
+candidate's signals, in the library's ranked order, and returns at most the
+limit. A candidate passes on any of:
 
 - a lexical score at or above the strong keyword bar;
 - a lexical score at or above the minimum keyword bar **and** a similarity
-  z-score at or above the semantic bar. With the default equal keyword bars
-  this leg is inert; raising the strong bar above the minimum turns it into
-  "a weak keyword match needs the meaning to agree";
-- unless the meaning-alone leg is `off`, a similarity and a z-score at or
-  above its two bars, with no shared keyword required.
+  z-score at or above the semantic bar (inert while the two keyword bars are
+  equal, as shipped);
+- a similarity and a z-score at or above the two meaning-alone bars, with no
+  shared keyword required.
 
-The defaults are one uncommon shared keyword (lexical 3), or meaning alone at
-similarity 0.15 and z 1, with a limit of twenty. Recall first does not mean any
-shared word: with triggers in the owner's language in the vault, candidates
-sharing only a common word (lexical 1 to 3) were noise throughout when read by
-hand. The meaning-alone bars are deliberately low, because a candidate now
-costs a few hundred bytes once. Measured on the gold pairs with the ten
-previous messages as context, this cut finds the right skill 91% of the time
-and 87% on a conversation's first message; without any cut the ceiling at
-twenty is 95%. An empty selection is a legitimate answer and is never
-replaced by the shared router's or by all skills.
+Shipped values, fixed in `domain/skills/hybrid-cut.ts` with their
+measurements: keyword bars 3 and 3 (one uncommon shared word), meaning alone
+at similarity 0.15 and z 1, limit 20. The owner's rule is **recall first**: a
+needed skill that does not arrive costs more than an unneeded one that does,
+and the alternative is every skill on every turn. Recall first does not mean
+any shared word: with triggers in the owner's language in the vault,
+candidates sharing only a common word (lexical 1 to 3) were noise throughout
+when read by hand. On 275 real message-to-skill pairs, read with the ten
+previous messages, this cut finds the right skill 91% of the time and 87% on a
+conversation's first message; with no cut the ceiling at twenty is 95%. An
+empty selection is a legitimate answer.
 
-The shared router takes the turn (`fallback: "legacy"` in the diagnostic)
-whenever the candidate is not ready, busy, stale against the vault revision
-before or after the query, over the input limit, returned a warning, named an
-unknown, duplicate, pinned or disabled skill or more than the limit, failed, or
-did not answer within **two seconds**. The wait is bounded without abandoning
-the child: it stays owned until it actually finishes, turns arriving meanwhile
-fall back as `busy`, and an answer that arrives after chat stopped waiting is
-neither injected nor reported as routed. The failure breaker is the shadow
-one: a 60-second cooldown, one further attempt, then the shared router until
-restart.
+### When the router cannot answer
 
-The shared selection runs only once that fallback is committed; it is never
-raced speculatively. Usage is not counted by routing at all; see *Announcing skills to the model*. The shared service keeps the vector
-index current off the reply path, because the distiller dedups against it.
-Every active event carries the cut in force. An injected turn emits `routed`
-with the candidate slugs, counts, byte sizes and query time; active mode emits no `compared` events and does not log the
-shared router's selection. Rollback is `shadow` or `off` plus a restart.
+A turn announces nothing, and logs why with `fallback: "none"`, when the
+router is still unavailable after the wait, the vault changed during the
+query, the input exceeds the limit, the library returned a warning, it named
+an unknown, duplicate, pinned or disabled skill or more than the limit, it
+failed, or it did not answer within **two seconds**. The skills remain
+reachable through `skills_list` and `skill_read`.
 
-Invalid configuration makes the experiment unavailable, not chat unavailable.
-Off creates no candidate, projection, timer, model or cache. The fake engine
-also does not activate the experiment. Changing configuration does not itself
-restart or deploy a running service.
+Because nothing stands behind the router, it does not give up cheaply:
+
+- a router that is starting, restarting on a changed vault, or answering
+  another conversation is waited for, up to the same two seconds, instead of
+  costing the turn. A query takes milliseconds and a start about a second;
+- a failure starts a cooldown and does not end the router. The cooldown
+  doubles from one minute to five and a successful start resets it;
+- only a child whose exit could not be confirmed is never replaced, since two
+  must not run at once; that state lasts until restart;
+- the wait is bounded without abandoning the child: it stays owned until it
+  actually finishes, and an answer that arrives after chat stopped waiting is
+  neither announced nor reported.
+
+The server also keeps an E5 vector per skill (active and archived) current off
+the reply path. That index is not used for routing; the distiller dedups
+against it.
+
+### Projection, process and diagnostics
 
 Only enabled, unpinned active skills enter a private static128 version-2 projection under
 `dataDir/skill-router-shadow-static128-v2`; archived skills never enter it. Original vault
@@ -465,13 +456,11 @@ is outside the projection and separate from Pop's memory/dedup embeddings. The
 library pins `sentence-transformers/static-similarity-mrl-multilingual-v1`
 revision `b68f4122911bcffcd6e1f695f2d99cd6788972d8`, physical prefix128 int8
 (`prefix128-int8-v1`), using `@huggingface/tokenizers@0.2.0`, not E5/ONNX.
-The complete offline bundle is required at
-`MODEL_CACHE/sentence-transformers/static-similarity-mrl-multilingual-v1/b68f4122911bcffcd6e1f695f2d99cd6788972d8/prefix128-int8-v1/`:
+The complete bundle ships at
+`vendor/static128-model/sentence-transformers/static-similarity-mrl-multilingual-v1/b68f4122911bcffcd6e1f695f2d99cd6788972d8/prefix128-int8-v1/`:
 `tokenizer.json`, `table.i8`, `scales.f32`. The package verifies pinned sizes and
-SHA-256 before model use. There are no downloads, repair or conversion in Pop's
-shadow mode. Preseed a separately verified bundle; never reuse Pop's `models/`,
-skills, or either shadow projection tree as the model cache. Old E5 shadow caches
-are neither reused nor deleted automatically.
+SHA-256 before model use. There are no downloads, repair or conversion at
+runtime. The bundle is read in place and never written to.
 Admission bounds are 2,000 eligible skills, 16 MiB aggregate projected input,
 512 KiB original body per skill and 32,768 input characters. Stat-only revision
 checks are bounded to 20,000 entries/32 levels and include in-process publication
@@ -479,7 +468,7 @@ visibility changes; they do not hash large bodies on every chat turn. Revision
 checks surround snapshot capture, admission and inference. Edits, removal,
 pinning, disabling and archiving discard stale comparisons.
 
-One isolated fork owns candidate initialization, projection I/O, static128 tokenization
+One isolated fork owns initialization, projection I/O, static128 tokenization
 and inference. It has no inherited provider credentials or library
 stdout/stderr. A stable revision reuses its candidate. Shadow submission never
 awaits initialization/inference from chat; busy/notready submissions are skipped,
@@ -492,35 +481,27 @@ with at most one subsequent attempt, admitted by a later turn; restart is needed
 after the second failure. Shutdown owns and closes the child. These limits are
 not a promise of a native-memory ceiling (the 256 MiB V8 heap does not bound total process RSS).
 
-Local diagnostics contain UTC timestamp, unique event ID, per-submission comparison ID,
-mode, K, revision, exact package version/tarball SHA-256 and model-fingerprint
-SHA-256 (manifest in `vendor/`), sanitized status/reason, timings, eligible and
-selected counts, original slug sets, intersection and both directional differences,
-overlap count, original routing-metadata UTF-8 bytes (sum of
-`${name}. ${description}. ${whenToUse}` for eligible/legacy/candidate sets),
-original body UTF-8 bytes and exact
-bridge-envelope UTF-8 bytes. They contain no prompts, bodies, paths or exception
-text. Candidate warnings invalidate the comparison, not chat. Diagnostic callbacks run on a later macrotask; thrown or rejected
-callbacks are swallowed. Divergence is **not** labeled false positive/negative or
-answer-quality evidence. No candidate usage is booked and no telemetry is sent.
+Local diagnostics contain UTC timestamp, unique event ID, per-turn ID, mode,
+limit, the cut in force, revision, exact package version/tarball SHA-256 and
+model-fingerprint SHA-256 (manifest in `vendor/`), sanitized status/reason and
+timings. A `routed` event adds the eligible count, the selected slugs and
+count, their routing-metadata and body UTF-8 bytes, and the query time. They
+contain no prompts, bodies, paths or exception text. Diagnostic callbacks run
+on a later macrotask; thrown or rejected callbacks are swallowed. No telemetry
+is sent.
 
 The unpublished library tarball, MIT license and exact commit/SHA-256/SRI manifest
-are tracked in `vendor/`, with a local dependency and lockfile integrity. Source
-bundles include it through Git; runtime packages explicitly retain `vendor/`.
-Do not copy research corpora, model artifacts or caches into Git.
+are tracked in `vendor/`, with a local dependency and lockfile integrity, beside
+the prepared model bundle and its license notices. Source bundles include them
+through Git; runtime packages explicitly retain `vendor/`. Do not copy research
+corpora, upstream full-size model tensors or caches into Git.
 
-### Shadow never injects
-
-Shadow mode cannot enable candidate injection: it has no code path from a
-candidate result to the bridge. Quality regressions in active mode are not
-detected automatically and require the manual rollback above.
-
-Diagnostics in both modes use the existing console logging sink with prefix
+Diagnostics use the existing console logging sink with prefix
 `pop skill shadow: ` followed by JSON. On the systemd server, stdout goes to the
 journal (use the actual server unit name on your installation). Inspect, for example:
 
 ```sh
-journalctl -u pop-agent-service --since today -o cat | sed -n 's/^pop skill shadow: //p' | jq 'select(.status == "compared") | {timestamp,modelFingerprint,k,legacyOnlySlugs,candidateOnlySlugs,legacyMetadataBytes,candidateMetadataBytes,legacyEnvelopeBytes,candidateEnvelopeBytes,queryMs}'
+journalctl -u pop-agent-service --since today -o cat | sed -n 's/^pop skill shadow: //p' | jq 'select(.status == "routed") | {timestamp,candidateCount,candidateSlugs,queryMs}'
 ```
 
 Existing journald retention and rotation apply, not a separate infinite file.
@@ -528,46 +509,6 @@ Check `systemd-analyze cat-config systemd/journald.conf` and
 `journalctl --disk-usage` for the host's configured limits and current usage.
 Set any owner-approved retention limit through the host's journald policy
 (e.g. `MaxRetentionSec=7day`); that setting affects other journal consumers too.
-No new log file, dashboard or service is introduced. Events without
-a completed comparison deliberately omit selected sets and byte/duration fields
-that were not measured. Busy/notready/stale/error reasons are not false negatives.
-Only enabled shadow on an installed reviewed build produces real comparison logs;
-staging/test evidence must not be presented as production observations.
+No new log file, dashboard or service is introduced.
 
 
-### Configuration and rollback runbook (not activation authorization)
-
-On a reviewed build and **only after separate owner approval**, configure the
-server's existing environment file or service override, with an independently
-prepared model-cache directory readable by the service account:
-
-```ini
-POP_AGENT_SKILL_ROUTER_MODE=shadow
-POP_AGENT_SKILL_ROUTER_K=20
-POP_AGENT_SKILL_ROUTER_MODEL_CACHE=/absolute/private/static128-model-cache
-```
-
-For active mode set `POP_AGENT_SKILL_ROUTER_MODE=active` and, optionally,
-`POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`. Confirm a `ready` event with
-`"mode":"active"`, then `routed` events on real turns; events carrying
-`"fallback":"legacy"` name the reason that turn used the shared router.
-
-For systemd `Environment=` overrides, prefix each assignment accordingly. Use
-`systemctl cat <server-unit>` to locate the actual environment source. A later
-owner-authorized restart applies changes; this patch performs no service changes.
-Confirm a `ready` event and matching version/fingerprint, then inspect `compared`
-events. `busy`, `notready`, `stale`, `warning`, `input-limit`, `invalidprojection`,
-`model-unavailable`, `mapping`, `init-timeout`, `query-timeout`, `init-error`,
-`query-error`, `close-error`, `error` and `invalid-config` are sanitized statuses,
-not relevance verdicts. Missing/corrupt models and failure cooldown require no
-chat fallback because legacy routing never stopped.
-
-Rollback: set `POP_AGENT_SKILL_ROUTER_MODE=off` (or remove the shadow variables)
-and use the normal owner-authorized restart. Legacy injection/accounting is
-unchanged in either mode. While the server is stopped, the owner may remove
-only `dataDir/skill-router-shadow-static128-v2` to clear projections/vectors;
-this contains private skill copies. The separately prepared model cache may be
-retained or removed independently. Do not remove the original vault, `models/`,
-legacy database vectors, or another process's live cache. Off does not read,
-clean up or download any shadow artifacts. Journal entries expire under the
-host retention policy, not by deleting the projection.

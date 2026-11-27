@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Make the static128 Skill Router the only router, on by default. The server's own keyword-and-E5 selection and the comparison mode that ran the two side by side are removed; when the router cannot answer, a turn announces nothing and skills stay reachable through `skills_list` and `skill_read`.
+- Ship the router's model in the repository and in every release (`vendor/static128-model`, about 16.5 MB, Apache-2.0 with its notices). No download and no manual placement.
+- Remove every router setting. The `POP_AGENT_SKILL_ROUTER_*` environment variables are no longer read; the limit and cut are the calibrated values in the code.
+- Wait for a router that is starting or answering another conversation instead of skipping the turn, and recover from failures after a cooldown (one to five minutes) instead of staying off until restart.
+
 ## 0.4.0 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.
