@@ -4,10 +4,11 @@ import { DEFAULT_ACTIVE_LIMIT, DEFAULT_HYBRID_CUT, passesHybridCut, type HybridC
 const signal = (lexical: number, similarity: number, z: number) => ({ lexical, similarity, z });
 
 describe('passesHybridCut', () => {
-  it('by default selects on any shared keyword, whatever the meaning says', () => {
-    expect(passesHybridCut(signal(1, -0.1, -2))).toBe(true);
+  it('by default selects on one uncommon shared keyword, whatever the meaning says', () => {
+    expect(passesHybridCut(signal(3.4, -0.1, -2))).toBe(true);
     expect(passesHybridCut(signal(11.5, 0.28, 3))).toBe(true);
-    expect(passesHybridCut(signal(0.99, 0.1, 0.5))).toBe(false);
+    // A common word in common is not a match, however well it happens to rank.
+    expect(passesHybridCut(signal(2.7, 0.1, 1.9))).toBe(false);
   });
 
   it('by default selects on meaning alone only when it clears both semantic bars', () => {
@@ -38,7 +39,7 @@ describe('passesHybridCut', () => {
   });
 
   it('defaults to the recall-first cut', () => {
-    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 1, keywordMin: 1, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } });
+    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } });
     expect(DEFAULT_ACTIVE_LIMIT).toBe(8);
   });
 });

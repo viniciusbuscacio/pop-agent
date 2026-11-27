@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.9 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Raise the active router's default keyword bar from any shared word to one uncommon shared word (lexical 3). With triggers in the owner's language in the vault, matches on a common word alone were noise throughout; the meaning-alone leg and the limit of 8 are unchanged.
+- Have the Auto-Skill creator write `whenToUse` triggers in the user's language as well as in English. Distilled skills were English-only, so for an owner writing in another language they shared no keyword with any message and could only be reached by the weaker semantic match. Name, description and body stay English.
+
 ## 0.3.8 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

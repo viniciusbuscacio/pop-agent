@@ -5,9 +5,16 @@
  * The owner's rule (2026-11-27) is recall first: a skill that was needed and
  * did not arrive costs more than one that arrived and was not needed. The
  * alternative this router replaces is not "the right three skills" -- it is
- * every skill on every turn, 142 KiB of them on the calibration vault. Against
- * that, the default cut injects about 12 KiB a turn, under a tenth, while
- * leaving a message with real content empty-handed about one time in six.
+ * every skill on every turn. Against that, the default cut injects about
+ * 7 KiB a turn, roughly a sixteenth of the vault it was calibrated on.
+ *
+ * Recall first is not "any shared word", though. Once the vault carried
+ * triggers in the owner's language, the candidates sharing only a common word
+ * (lexical 1 to 3) were read by hand and were noise throughout -- "primeiro",
+ * "melhor", "local" -- 1,617 of them over 574 messages. A skill that is
+ * actually wanted shares at least one uncommon word, which scores 3.4 or
+ * more. So the keyword bar sits at 3: under it nothing was lost, and above it
+ * every extra skill is at least about the right subject.
  *
  * A candidate passes on any of three legs:
  *
@@ -21,10 +28,11 @@
  *   computador?" reaches the local-access skill, and also why a question about
  *   an election once reached a football one.
  *
- * Calibrated on 580 real messages against 57 skills.
+ * Calibrated on 574 real messages against 57 skills, after the vault's
+ * triggers were written in the owner's language as well as English.
  */
 export interface HybridCut {
-  /** Lexical score at or above which keywords alone select. 1 is any shared keyword; about 5 is two. */
+  /** Lexical score at or above which keywords alone select. 1 is any shared word, about 3.4 one uncommon word, about 5 two. */
   keywordStrong: number;
   /** Lexical score at or above which a match selects if the meaning agrees. Never above the strong bar. */
   keywordMin: number;
@@ -35,8 +43,8 @@ export interface HybridCut {
 }
 
 export const DEFAULT_HYBRID_CUT: HybridCut = {
-  keywordStrong: 1,
-  keywordMin: 1,
+  keywordStrong: 3,
+  keywordMin: 3,
   semanticZ: 0,
   semanticAlone: { similarity: 0.25, z: 2 },
 };

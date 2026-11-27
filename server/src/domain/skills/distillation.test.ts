@@ -70,6 +70,16 @@ describe('unresolved run failures', () => {
 });
 
 describe('buildDistillPrompt', () => {
+  it('asks for English prose and for the triggers in the user\'s own language as well', () => {
+    const prompt = buildDistillPrompt([message('user', 'me ajude a estudar francês')], []);
+    expect(prompt).toContain('Write the name, the description and the procedure in English');
+    expect(prompt).not.toContain('Write every field in English');
+    // The instruction, an example of the shape, and the bound the parser enforces a little above.
+    expect(prompt).toContain('end it with the name of the user\'s language, a colon, and the same triggers');
+    expect(prompt).toContain('Português: estudar francês');
+    expect(prompt).toContain('under 450 characters');
+  });
+
   it('states the boundary the router depends on: facts are not skills', () => {
     const prompt = buildDistillPrompt([message('user', 'how do I deploy?')], []);
     expect(prompt).toMatch(/PROCEDURAL/);

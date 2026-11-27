@@ -19,9 +19,15 @@ import type { Message } from '../chat/chat.js';
  *   the user would type. The self-check is folded into the prompt rather than
  *   spent as a second call: the model can compare its own description against
  *   the question that opened the conversation in the same pass.
- * - **English**, matching every skill Pop Agent writes for itself. The conversation
- *   it was distilled from can be in any language, and the router's semantic leg
- *   is multilingual, so this costs no recall.
+ * - **English prose, triggers in the user's language too.** Name, description
+ *   and body are English, matching every skill Pop Agent writes for itself.
+ *   `whenToUse` is English and then, when the user wrote in another language,
+ *   the same triggers in that language. The first version assumed the
+ *   router's multilingual semantic leg made this unnecessary. It did not:
+ *   measured on a real vault (2026-11-27), 42 of 42 distilled skills were
+ *   English-only, the owner wrote in Portuguese, and the only skills that
+ *   ever matched a keyword were the five he had written himself. A French
+ *   tutoring skill scored zero keyword overlap against "estudar francês".
  */
 
 /** A skill the model proposes; not yet checked against the vault. */
@@ -138,12 +144,22 @@ export function buildDistillPrompt(
     `  unrelated procedures into one skill. At most ${String(MAX_CANDIDATES)}.`,
     '- Do not repeat a skill that already exists (listed below). Only propose one that overlaps',
     '  if you would genuinely rewrite it to be better.',
-    '- Write every field in English, even when the conversation is in another language.',
+    '- Write the name, the description and the procedure in English, even when the conversation',
+    '  is in another language. The "whenToUse" line is the one exception, described next.',
     '',
     'The "whenToUse" line is what a router matches a future message against, so write it as the',
     'situations that should bring this skill back, in the words a user would actually type.',
     'Before answering, check it yourself: if the question that opened this conversation would not',
     'match your own whenToUse, rewrite it until it would.',
+    '',
+    'The router matches words, and words do not match across languages: "French" never matches',
+    '"francês". So when the user wrote in a language other than English, write whenToUse in English',
+    'and then end it with the name of the user\'s language, a colon, and the same triggers in that',
+    'language, in the words the user actually used -- for example:',
+    'whenToUse: When a beginner asks to correct a French exercise. Português: estudar francês,',
+    'corrigir exercício de francês, conjugação de verbos.',
+    'Keep the whole whenToUse on one line and under 450 characters. When the user wrote in English,',
+    'add nothing.',
     '',
     'Answer in exactly this format, and nothing else:',
     '',

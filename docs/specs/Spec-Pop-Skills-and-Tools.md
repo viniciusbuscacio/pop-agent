@@ -171,8 +171,14 @@ must describe a complete, reusable procedure with a credible future trigger
 for this owner; one-off fixes already landed in product code are not reusable by
 default.
 
-Automatic skill prose and metadata are English. Owner-uploaded skills may use
-any language. Deterministic policy normalizes Unicode, removes zero-width text,
+Automatic skill name, description and body are English, and the English
+contract checks those three. `whenToUse` is English followed, when the owner
+wrote in another language, by that language's name and the same triggers in
+it (`… Português: estudar francês, corrigir exercício.`), on one line under 450
+characters. The routers match words, and words do not match across
+languages: on the vault measured on 2026-11-27 every distilled skill was
+English-only, the owner wrote in Portuguese, and no distilled skill could
+match a keyword. Owner-uploaded skills may use any language. Deterministic policy normalizes Unicode, removes zero-width text,
 enforces schema/size limits, blocks instruction-override/future-agent patterns
 and scrubs credentials. A deterministic veto cannot be rewritten or rescued by
 a model.
@@ -339,8 +345,8 @@ server launch):
   explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
 - `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **8**: the most
   skills active injects in one turn;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **1**),
-  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **1**, never above the
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **3**),
+  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **3**, never above the
   strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **0**,
   −10 to 10): the keyword legs of the active cut described below;
 - `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY` (default **0.25**,
@@ -371,15 +377,17 @@ active limit. A candidate passes on any of:
 - unless the meaning-alone leg is `off`, a similarity and a z-score at or
   above its two bars, with no shared keyword required.
 
-The defaults are any shared keyword, or meaning alone at similarity 0.25 and
-z 2. Calibrated against 580 real messages and 57 skills: about 2.9 skills and
-12 KiB per turn against 142 KiB for the whole vault, 32% of turns inject
-nothing, and of 367 messages of thirty characters or more 62 inject nothing.
-The meaning-alone leg is the only one that reaches a skill sharing no word
-with the message; on static128 it is right roughly one time in three. A
-precision-oriented alternative measured on the same data is strong 5,
-minimum 4, semantic z 1, meaning-alone `off`: 0.7 skills and 3.6 KiB per turn,
-64% of turns empty. An empty selection is a legitimate answer and is never
+The defaults are one uncommon shared keyword (lexical 3), or meaning alone at
+similarity 0.25 and z 2. Recall first does not mean any shared word: with
+triggers in the owner's language in the vault, the candidates sharing only a
+common word (lexical 1 to 3) were noise throughout when read by hand, 1,617
+of them over 574 messages. Calibrated on those messages against 57 skills:
+about 2.8 skills and 7 KiB per turn against 117 KiB for the whole vault, and
+24% of turns inject nothing. The meaning-alone leg is the only one that
+reaches a skill sharing no word with the message; on static128 it is right
+roughly one time in three. The same data at lexical 1 gives 4.0 skills and
+11 KiB; a precision-oriented cut (strong 5, minimum 3, semantic z 1) gives 1.9
+skills and 5 KiB with 32% of turns empty. An empty selection is a legitimate answer and is never
 replaced by the shared router's or by all skills.
 
 The shared router takes the turn (`fallback: "legacy"` in the diagnostic)

@@ -35,7 +35,7 @@ describe('shadow projection and configuration', () => {
     for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
     expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 8 });
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 8, cut: { keywordStrong: 1, keywordMin: 1, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } }, model: '/explicit' });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 8, cut: { keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } }, model: '/explicit' });
     for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
     for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
