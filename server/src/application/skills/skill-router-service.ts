@@ -1,4 +1,5 @@
 import type { SkillRouteComparison, SkillRouteSelector } from '../ports/skill-shadow.js';
+import { routingQuery } from '../../domain/skills/routing-query.js';
 import { selectSkills } from '../../domain/skills/skill-router.js';
 import type { SelectedSkill, Skill } from '../../domain/skills/skill.js';
 import type { Embedder } from '../ports/embedder.js';
@@ -45,9 +46,8 @@ export interface SkillRouterDeps {
   /** Where vectors survive a restart. Without it the cache is per-process. */
   vectors?: SkillVectorsRepo;
   /**
-   * Where a use is counted (docs/specs/Spec-Pop-General.md §8). The router is the only honest place
-   * to record it: a skill is "used" when it goes in front of the model, which
-   * nothing downstream can observe.
+   * Counted only by the older {@link SkillRouterService.route} contract. In
+   * chat a use is the model opening a skill, recorded by `skill_read`.
    */
   usage?: SkillUsageRepo;
   clock?: Clock;
@@ -65,14 +65,34 @@ export class SkillRouterService {
 
   constructor(private readonly deps: SkillRouterDeps) {}
 
-  /** The bodies of the skills relevant to this message, best first. */
+  /**
+   * The skills worth announcing for this message, best first, read together
+   * with what the owner said just before it (see {@link routingQuery}).
+   *
+   * Nothing is counted here. A skill is used when the model opens it, and
+   * `skill_read` records that; being offered is not being used, and counting
+   * offers is what let a skill the router showed on every turn look popular.
+   */
+  select(message: string, previous: readonly string[] = []): Promise<Skill[]> {
+    return this.choose(routingQuery(message, previous), false);
+  }
+
+  /**
+   * The bodies of the skills relevant to this message, counted as used. The
+   * older contract, kept for the comparison experiment and its tools: chat no
+   * longer injects bodies, it announces what {@link select} returns.
+   */
   async route(message: string): Promise<string[]> {
+    return (await this.choose(message, true)).map((skill) => skill.body);
+  }
+
+  private async choose(message: string, counted: boolean): Promise<Skill[]> {
     // The index covers the whole vault; the filter is applied to the
     // *selection*, not to the indexing. Pinned skills never compete for a
     // per-turn slot because they are already in the session system prompt.
     // The index still covers every active vault entry so dedup sees the same
     // knowledge the router can use.
-    const chosen = await this.selected(message);
+    const chosen = await this.selected(message, counted);
     if (chosen !== undefined) return chosen;
 
     let revision: string | undefined;
@@ -99,10 +119,7 @@ export class SkillRouterService {
       });
     }
 
-    if (selected.length > 0) {
-      const at = new Date(this.deps.clock?.now() ?? Date.now()).toISOString();
-      this.deps.usage?.record(selected.map((entry) => entry.skill.slug), at);
-    }
+    if (counted) this.count(selected.map((entry) => entry.skill));
 
     this.deps.onRoute?.(
       selected.map((entry) => ({
@@ -113,33 +130,34 @@ export class SkillRouterService {
       })),
     );
     this.compare(message, revision, selected.map((entry) => entry.skill));
-    return selected.map((entry) => entry.skill.body);
+    return selected.map((entry) => entry.skill);
+  }
+
+  private count(skills: readonly Skill[]): void {
+    if (skills.length === 0) return;
+    const at = new Date(this.deps.clock?.now() ?? Date.now()).toISOString();
+    this.deps.usage?.record(skills.map((skill) => skill.slug), at);
   }
 
   /**
-   * The active selector's answer for this turn, with the use counted here --
-   * exactly once, for the skills that are actually injected. `undefined` sends
-   * the turn to the shared selection below, which is only ever run once the
-   * fallback is committed: a speculative shared `route()` would count skills
-   * nobody saw.
+   * The active selector's answer for this turn. `undefined` sends the turn to
+   * the shared selection, which is only ever run once the fallback is
+   * committed, never speculatively.
    */
-  private async selected(message: string): Promise<string[] | undefined> {
+  private async selected(message: string, counted: boolean): Promise<Skill[] | undefined> {
     const selector = this.deps.selector;
     if (selector === undefined) return undefined;
     let chosen: Skill[] | undefined;
     try { chosen = await selector.select(message); } catch { chosen = undefined; }
     if (chosen === undefined) return undefined;
-    if (chosen.length > 0) {
-      const at = new Date(this.deps.clock?.now() ?? Date.now()).toISOString();
-      this.deps.usage?.record(chosen.map((skill) => skill.slug), at);
-    }
+    if (counted) this.count(chosen);
     // The vector table is also the distiller's dedup index, and until now it
     // was kept current as a side effect of routing every turn. Keep doing
     // that, off the reply path: a cached vault costs no embedding at all.
     if (this.deps.embedder !== undefined) {
       void this.skillVectors([...this.deps.skills.all(), ...(this.deps.archive?.archived() ?? [])]).catch(() => undefined);
     }
-    return chosen.map((skill) => skill.body);
+    return chosen;
   }
 
   private compare(message: string, revision: string | undefined, selected: Skill[]): void {

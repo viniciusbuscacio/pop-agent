@@ -250,3 +250,28 @@ describe('SkillRouterService with an active selector', () => {
     expect(embedder.batches[0]).toHaveLength(2);
   });
 });
+
+describe('SkillRouterService.select', () => {
+  it('returns the skills themselves and counts nothing, with either router', async () => {
+    const recorded: string[][] = [];
+    const usage = { record: (slugs: readonly string[]) => { recorded.push([...slugs]); }, all: () => [] };
+    const shared = new SkillRouterService({ skills: repo(SKILLS), usage });
+    expect(await shared.select('what git branches exist?')).toEqual([SKILLS[1]]);
+    const active = new SkillRouterService({ skills: repo(SKILLS), usage, selector: { select: () => Promise.resolve([SKILLS[0]!]) } });
+    expect(await active.select('what git branches exist?')).toEqual([SKILLS[0]]);
+    expect(recorded).toEqual([]);
+    // The older contract still counts, for the tools that depend on it.
+    await shared.route('what git branches exist?');
+    expect(recorded).toEqual([['git']]);
+  });
+
+  it('reads the message together with what the owner said before it', async () => {
+    const asked: string[] = [];
+    const service = new SkillRouterService({ skills: repo(SKILLS), selector: { select: (message) => { asked.push(message); return Promise.resolve([]); } } });
+    await service.select('e agora?', ['mostre os branches do git', 'bom dia']);
+    expect(asked).toEqual(['e agora?\nmostre os branches do git\nbom dia']);
+    // The shared router sees the same text when the selector hands the turn back.
+    const fallback = new SkillRouterService({ skills: repo(SKILLS), selector: { select: () => Promise.resolve(undefined) } });
+    expect(await fallback.select('e agora?', ['what git branches exist?'])).toEqual([SKILLS[1]]);
+  });
+});

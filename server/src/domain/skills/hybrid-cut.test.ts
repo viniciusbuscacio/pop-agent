@@ -13,9 +13,9 @@ describe('passesHybridCut', () => {
 
   it('by default selects on meaning alone only when it clears both semantic bars', () => {
     expect(passesHybridCut(signal(0, 0.36, 2.7))).toBe(true);
-    expect(passesHybridCut(signal(0, 0.25, 2))).toBe(true);
-    expect(passesHybridCut(signal(0, 0.24, 3.5))).toBe(false); // Stands out, but from a floor that means nothing.
-    expect(passesHybridCut(signal(0, 0.4, 1.9))).toBe(false); // Similar, but so is half the vault.
+    expect(passesHybridCut(signal(0, 0.15, 1))).toBe(true);
+    expect(passesHybridCut(signal(0, 0.14, 3.5))).toBe(false); // Stands out, but from a floor that means nothing.
+    expect(passesHybridCut(signal(0, 0.4, 0.9))).toBe(false); // Similar, but so is half the vault.
   });
 
   const precise: HybridCut = { keywordStrong: 5, keywordMin: 4, semanticZ: 1 };
@@ -39,7 +39,7 @@ describe('passesHybridCut', () => {
   });
 
   it('defaults to the recall-first cut', () => {
-    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } });
-    expect(DEFAULT_ACTIVE_LIMIT).toBe(8);
+    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.15, z: 1 } });
+    expect(DEFAULT_ACTIVE_LIMIT).toBe(20);
   });
 });

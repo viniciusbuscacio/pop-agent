@@ -28,8 +28,12 @@
  *   computador?" reaches the local-access skill, and also why a question about
  *   an election once reached a football one.
  *
- * Calibrated on 574 real messages against 57 skills, after the vault's
- * triggers were written in the owner's language as well as English.
+ * The meaning-alone bars are low on purpose (similarity 0.15, z 1). Since a
+ * turn announces front matter rather than bodies, an extra candidate costs a
+ * few hundred bytes once, and a missed one costs the skill. Against the gold
+ * pairs with the limit of twenty this cut finds the right skill 91% of the
+ * time, 87% on a conversation's first message; the stricter 0.25 / 2 finds
+ * 89% and 81%.
  */
 export interface HybridCut {
   /** Lexical score at or above which keywords alone select. 1 is any shared word, about 3.4 one uncommon word, about 5 two. */
@@ -46,11 +50,17 @@ export const DEFAULT_HYBRID_CUT: HybridCut = {
   keywordStrong: 3,
   keywordMin: 3,
   semanticZ: 0,
-  semanticAlone: { similarity: 0.25, z: 2 },
+  semanticAlone: { similarity: 0.15, z: 1 },
 };
 
-/** The most skills one turn injects by default. Rarely binding: the cut decides, this bounds the worst case. */
-export const DEFAULT_ACTIVE_LIMIT = 8;
+/**
+ * The most skills one turn announces. Twenty front matters are about 8 KiB,
+ * once per conversation; the alternative the owner weighs it against is every
+ * skill on every turn. On 275 real message-to-skill pairs, read with the ten
+ * previous messages, the right skill was among the first 8 candidates 83% of
+ * the time, among 16 91%, and among 20 95%.
+ */
+export const DEFAULT_ACTIVE_LIMIT = 20;
 
 /** One candidate's signals, as the router library reports them. */
 export interface CandidateSignal {

@@ -72,6 +72,17 @@ export class SdkPiSession implements PiSession {
     await this.session.compact(instructions);
   }
 
+  contextUserTexts(): string[] {
+    const messages = this.session.sessionManager.buildSessionContext().messages as readonly { role?: string; content?: unknown }[];
+    return messages.flatMap((message) => {
+      if (message.role !== 'user') return [];
+      const content = message.content;
+      if (typeof content === 'string') return [content];
+      if (!Array.isArray(content)) return [];
+      return [content.flatMap((part: { type?: string; text?: unknown }) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])).join('\n')];
+    });
+  }
+
   stats(): SessionStatsResult {
     const stats = this.session.getSessionStats();
     const context = stats.contextUsage;

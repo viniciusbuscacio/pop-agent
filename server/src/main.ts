@@ -68,6 +68,7 @@ import { VoiceCleanup } from './application/voice/voice-cleanup.js';
 import { HybridMemory } from './application/memory/hybrid-memory.js';
 import { EmbeddingIndexer } from './application/memory/embedding-indexer.js';
 import { SkillRouterService } from './application/skills/skill-router-service.js';
+import { ROUTING_CONTEXT_MESSAGES } from './domain/skills/routing-query.js';
 import { SkillDistiller } from './application/skills/skill-distiller.js';
 import { SkillCollector } from './application/skills/skill-collector.js';
 import { pinnedBodies } from './domain/skills/skill-router.js';
@@ -283,6 +284,20 @@ const skillShadow = (() => {
     return undefined;
   }
 })();
+/**
+ * The owner's messages before this one, most recent first, for the router to
+ * read the current one in context. The message being answered is usually
+ * stored already and is left out.
+ */
+function previousOwnerMessages(chatId: string, message: string): string[] {
+  const own = (context.chats.getMessages(chatId, { limit: 60 }) ?? [])
+    .filter((entry) => entry.role === 'user' && entry.content.trim().length > 0)
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    .map((entry) => entry.content);
+  const last = own.at(-1)?.trim();
+  if (last !== undefined && message.includes(last)) own.pop();
+  return own.slice(-ROUTING_CONTEXT_MESSAGES).reverse();
+}
 const skillRouter = new SkillRouterService({
   ...(skillShadow === undefined ? {} : skillRouterActive ? { selector: skillShadow } : { comparison: skillShadow }),
   archive: skillsVault,
@@ -379,9 +394,11 @@ function piBridge(): PiAgentBridge {
   return new PiAgentBridge({
     chats: context.chats,
     workspace,
-    // The Skill Router picks the few relevant skills for each message (lexical
-    // + semantic) and returns their bodies for the bridge to prepend (§8).
-    skillsFor: (message) => skillRouter.route(message),
+    // The Skill Router picks the skills relevant to this message, read with
+    // what the owner said just before; the bridge announces the new ones (§8).
+    skillsFor: ({ chatId, message }) => skillRouter.select(message, previousOwnerMessages(chatId, message)),
+    onSkillsAnnounced: (event) =>
+      console.log(`pop skills announced: chat=${event.chatId} routed=${String(event.routed)} new=${String(event.announced.length)}${event.announced.length === 0 ? '' : ` ${event.announced.join(' ')}`}`),
     engine: new SdkPiEngine({
       ...(activePiRuntime.sdkEntry === undefined ? {} : { sdkEntry: activePiRuntime.sdkEntry }),
       workspace,
@@ -413,6 +430,8 @@ function piBridge(): PiAgentBridge {
       files,
       attachmentArchive,
       skills: skillsVault,
+      // A use is the model opening a skill, not the router offering it (§8).
+      onSkillRead: (slug) => context.skillUsage.record([slug], new Date(systemClock.now()).toISOString()),
       autoSkillsEnabled: () => settings.read().autoSkillsEnabled,
       restTools: defineTool => buildRestTools(defineTool, restClients),
       a2aTools: (defineTool) => buildA2aTools(defineTool, a2a),

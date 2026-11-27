@@ -326,6 +326,42 @@ MCP model tool definitions preserve the discovered input JSON Schema, including 
 
 An explicit MCP result isError=true becomes a failed agent tool with its external-data envelope preserved. Freeform result text is not heuristically interpreted as a protocol error flag.
 
+## Announcing skills to the model
+
+A routed skill is **announced**, not injected. The bridge prepends to the user
+turn only the front matter of each skill the router selected -- slug, an
+eight-character revision, name, description and `whenToUse` -- under a notice
+that these are summaries, not a request and not instructions. The model loads
+a procedure with `skill_read({ slug })` when it decides the skill fits. Pinned
+skills are unaffected: they stay whole in the session system prompt.
+
+Bodies used to be prepended whole on every turn and stayed in the session, so
+one seventeen-message conversation measured 86% repeated skill bodies, one of
+them seven times. An announcement is a few hundred bytes and is made once:
+
+- before announcing, the bridge reads the user messages the model can still
+  see on the active branch and skips every skill already announced there at
+  the same revision;
+- nothing is stored beside the session. What compaction summarized away, what
+  a fork left behind and what a restart lost are therefore announced again
+  with no bookkeeping, and an edited skill, having a new revision, is
+  announced as new;
+- an engine that cannot show its context is told everything each turn;
+- a turn announces at most the router's limit of new skills. There is no
+  per-conversation ceiling: a conversation that keeps changing subject may
+  come to know the whole vault, by the owner's choice.
+
+The router reads the current message together with the owner's ten previous
+messages in the same conversation, most recent first, each bounded to 600
+characters, in a query bounded to 6,000. Only the owner's messages are read.
+On 275 real message-to-skill pairs the right skill was among the first twenty
+candidates for 75% of messages read alone and 95% read in that context.
+
+A use is the model opening a skill: `skill_read` records it. Routing and
+announcing record nothing, so a skill offered on every turn no longer looks
+used. A failing usage write never fails the read. Each turn logs
+`pop skills announced: chat=… routed=N new=M <slugs>`.
+
 ## Independent router: comparison and active modes
 
 The independent router is opt-in and default off. It has two modes. In
@@ -343,15 +379,15 @@ server launch):
 - `POP_AGENT_SKILL_ROUTER_MODE=off|shadow|active`, default `off`;
 - `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
   explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **8**: the most
-  skills active injects in one turn;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **20**: the most
+  skills one turn announces;
 - `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **3**),
   `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **3**, never above the
   strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **0**,
   −10 to 10): the keyword legs of the active cut described below;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY` (default **0.25**,
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY` (default **0.15**,
   −1 to 1, or `off`) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z`
-  (default **2**, 0 to 10): the meaning-alone leg. Decimals are accepted;
+  (default **1**, 0 to 10): the meaning-alone leg. Decimals are accepted;
 - `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
   cache when either mode is enabled. Downloads are disabled. No owner path is built in.
 
@@ -378,16 +414,14 @@ active limit. A candidate passes on any of:
   above its two bars, with no shared keyword required.
 
 The defaults are one uncommon shared keyword (lexical 3), or meaning alone at
-similarity 0.25 and z 2. Recall first does not mean any shared word: with
-triggers in the owner's language in the vault, the candidates sharing only a
-common word (lexical 1 to 3) were noise throughout when read by hand, 1,617
-of them over 574 messages. Calibrated on those messages against 57 skills:
-about 2.8 skills and 7 KiB per turn against 117 KiB for the whole vault, and
-24% of turns inject nothing. The meaning-alone leg is the only one that
-reaches a skill sharing no word with the message; on static128 it is right
-roughly one time in three. The same data at lexical 1 gives 4.0 skills and
-11 KiB; a precision-oriented cut (strong 5, minimum 3, semantic z 1) gives 1.9
-skills and 5 KiB with 32% of turns empty. An empty selection is a legitimate answer and is never
+similarity 0.15 and z 1, with a limit of twenty. Recall first does not mean any
+shared word: with triggers in the owner's language in the vault, candidates
+sharing only a common word (lexical 1 to 3) were noise throughout when read by
+hand. The meaning-alone bars are deliberately low, because a candidate now
+costs a few hundred bytes once. Measured on the gold pairs with the ten
+previous messages as context, this cut finds the right skill 91% of the time
+and 87% on a conversation's first message; without any cut the ceiling at
+twenty is 95%. An empty selection is a legitimate answer and is never
 replaced by the shared router's or by all skills.
 
 The shared router takes the turn (`fallback: "legacy"` in the diagnostic)
@@ -402,8 +436,7 @@ one: a 60-second cooldown, one further attempt, then the shared router until
 restart.
 
 The shared selection runs only once that fallback is committed; it is never
-raced speculatively. Usage is counted exactly once, for the skills actually
-injected, whichever router chose them. The shared service keeps the vector
+raced speculatively. Usage is not counted by routing at all; see *Announcing skills to the model*. The shared service keeps the vector
 index current off the reply path, because the distiller dedups against it.
 Every active event carries the cut in force. An injected turn emits `routed`
 with the candidate slugs, counts, byte sizes and query time; active mode emits no `compared` events and does not log the

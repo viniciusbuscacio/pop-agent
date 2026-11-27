@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Announce routed skills instead of injecting them. A turn now carries only the front matter of the skills the router selected, and the model loads a procedure with `skill_read` when it decides to use one. Bodies were prepended whole on every turn and stayed in the session; one measured conversation was 86% repeated skill bodies.
+- Announce a skill once per conversation. What was already said is read from the session's own visible history, so compaction, forks, restarts and edited skills are handled without separate state.
+- Route on the current message together with the owner's ten previous messages. On 275 real message-to-skill pairs this raised the share of right skills among the first twenty candidates from 75% to 95%.
+- Count a use when the model opens a skill, not when the router offers one.
+- Raise the active router's limit to twenty announced skills per turn and lower the meaning-alone bars to similarity 0.15 and z 1.
+
 ## 0.3.9 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

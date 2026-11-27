@@ -149,6 +149,21 @@ describe('explicit skill maintenance', () => {
     expect(skills.written).toEqual([]);
   });
 
+  it('counts a use when the model opens a skill, and only then', async () => {
+    const opened: string[] = [];
+    const skills = repo([{ ...GOOD, source: 'user' }, { ...GOOD, slug: 'off', source: 'user', enabled: false }]);
+    const tools = buildSkillTools(identity as never, skills, (slug) => { opened.push(slug); });
+    await call(tools, 'skills_list', {});
+    expect(opened).toEqual([]); // Seeing the catalogue is not using a skill.
+    expect(JSON.parse(await call(tools, 'skill_read', { slug: GOOD.slug })).body).toBe(GOOD.body);
+    await expect(call(tools, 'skill_read', { slug: 'off' })).rejects.toThrow('disabled');
+    await expect(call(tools, 'skill_read', { slug: 'missing' })).rejects.toThrow();
+    expect(opened).toEqual([GOOD.slug]);
+    // A counter that fails must not cost the model the skill.
+    const failing = buildSkillTools(identity as never, skills, () => { throw new Error('db down'); });
+    expect(JSON.parse(await call(failing, 'skill_read', { slug: GOOD.slug })).slug).toBe(GOOD.slug);
+  });
+
   it('does not load disabled skills as instructions', async () => {
     const skills = repo([{ ...GOOD, source: 'user', enabled: false }]);
     await expect(call(buildSkillTools(identity as never, skills), 'skill_read', { slug: GOOD.slug })).rejects.toThrow('disabled');

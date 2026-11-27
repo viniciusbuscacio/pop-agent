@@ -34,13 +34,13 @@ describe('shadow projection and configuration', () => {
     for (const k of ['1', '100', '37']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })?.k).toBe(Number(k));
     for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 8 });
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 8, cut: { keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } }, model: '/explicit' });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 20 });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 20, cut: { keywordStrong: 3, keywordMin: 3, semanticZ: 0, semanticAlone: { similarity: 0.15, z: 1 } }, model: '/explicit' });
     for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
     for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
     const active = { POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' };
-    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5, semanticAlone: { similarity: 0.25, z: 2 } });
+    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5, semanticAlone: { similarity: 0.15, z: 1 } });
     expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '0.2', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '2.5' })?.cut.semanticAlone).toEqual({ similarity: 0.2, z: 2.5 });
     expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'off' })?.cut.semanticAlone).toBeUndefined();
     for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '1.5' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'none' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '-1' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();

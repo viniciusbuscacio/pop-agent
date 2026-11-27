@@ -173,6 +173,11 @@ export interface PiSession {
   abort(): Promise<void>;
   /** pi's native compaction (docs/specs/Spec-Pop-General.md §7): summarize the old span, keep the tail. */
   compact(instructions?: string): Promise<void>;
+  /**
+   * The text of the user messages the model can currently see: what survived
+   * compaction on the active branch. Read to know what was already said to it.
+   */
+  contextUserTexts?(): string[];
   stats?(): SessionStatsResult;
   setName?(name: string): void;
   export?(format: 'html' | 'jsonl', outputPath: string): Promise<string>;
@@ -311,6 +316,8 @@ export interface SdkPiEngineOptions {
    * creation belongs to the reviewed background distiller, never a live turn.
    */
   skills?: SkillsRepo;
+  /** Called with the slug each time the model opens a skill with `skill_read`. */
+  onSkillRead?: (slug: string) => void;
   /** Current background auto-skill policy, read whenever a session opens (§8). */
   autoSkillsEnabled?: () => boolean;
   /** MCP tools are built per session so enabled servers and capabilities stay current. */
@@ -548,7 +555,7 @@ export class SdkPiEngine implements PiEngine {
       ...(this.options.files === undefined ? [] : buildFileTools(sdk.defineTool, this.options.files, this.options.attachmentArchive)),
       ...(this.options.skills === undefined
         ? []
-        : buildSkillTools(sdk.defineTool, this.options.skills)),
+        : buildSkillTools(sdk.defineTool, this.options.skills, this.options.onSkillRead)),
       ...buildWebTools(sdk.defineTool),
       ...(this.options.mcpTools?.(sdk.defineTool, options.chatId) ?? []),
       ...(this.options.restTools?.(sdk.defineTool) ?? []),

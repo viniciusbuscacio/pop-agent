@@ -1,4 +1,5 @@
-import { skillEnvelope } from '../../domain/skills/skill-envelope.js';
+import { announcedSkills, skillAnnouncement, skillRevision } from '../../domain/skills/skill-envelope.js';
+import type { Skill } from '../../domain/skills/skill.js';
 import { withoutChannelNote } from '../../application/chat/channel-note.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,7 +81,9 @@ export interface PiBridgeDeps {
   /** Where attached files are written so the agent's tools can open them. */
   workspace?: string;
   /** The Skill Router: the relevant skills for a message, as prompt blocks. */
-  skillsFor?: (message: string) => Promise<string[]>;
+  skillsFor?: (input: { chatId: string; message: string }) => Promise<Skill[]>;
+  /** What a turn was told about skills: how many the router proposed, and which were new to the conversation. */
+  onSkillsAnnounced?: (event: { chatId: string; routed: number; announced: string[] }) => void;
   /**
    * Resolves the pair that should actually run (docs/specs/Spec-Pop-General.md §15): the chat's
    * override when usable, the global default otherwise, with silent
@@ -171,12 +174,8 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     const { chatId, model, onEvent, signal } = request;
 
-    // Attachments become workspace files for ordinary read tools. The Skill
-    // Router then prepends only the skills relevant to this message.
-    const prompt = withRuntimeIdentity(
-      request,
-      await this.withSkills(this.withAttachments(request), request.prompt),
-    );
+    // Attachments become workspace files for ordinary read tools.
+    const attached = this.withAttachments(request);
     // Image attachments also go straight to the model when it is multimodal
     // (docs/specs/Spec-Pop-General.md §14, RF-014); otherwise they stay files the agent reads with
     // its tools (RF-015 fallback).
@@ -206,6 +205,14 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
       this.deps.onFailure?.({ chatId, code, message: messageOf(error) });
       return {};
     }
+
+    // The Skill Router announces the skills relevant to this message. It needs
+    // the open session: what the conversation was already told is read from
+    // the history itself.
+    const prompt = withRuntimeIdentity(
+      request,
+      await this.withSkills(entry.session, chatId, attached, request.prompt),
+    );
 
     // Tool access belongs to the turn, not to the cached conversation. Pi
     // rebuilds its effective system prompt when this catalogue changes.
@@ -252,6 +259,8 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
           const steeringPrompt = withRuntimeIdentity(
             steeringRequest,
             await this.withSkills(
+              entry.session,
+              chatId,
               this.withAttachments(steeringRequest),
               steeringRequest.prompt,
             ),
@@ -512,12 +521,21 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
   }
 
   /**
-   * Prepends the skills the router picked for this message (docs/specs/Spec-Pop-General.md §8).
-   * These are procedural context, never a new user task or permission.
+   * Announces the skills the router picked for this message that the
+   * conversation has not been told about yet (docs/specs/Spec-Pop-Skills-and-Tools.md).
+   * Front matter only: the model opens a body with `skill_read` if it wants
+   * it. These are procedural context, never a new user task or permission.
    */
-  private async withSkills(prompt: string, message: string): Promise<string> {
-    const blocks = (await this.deps.skillsFor?.(withoutChannelNote(message))) ?? [];
-    return skillEnvelope(blocks) + prompt;
+  private async withSkills(session: PiSession, chatId: string, prompt: string, message: string): Promise<string> {
+    const routed = (await this.deps.skillsFor?.({ chatId, message: withoutChannelNote(message) })) ?? [];
+    if (routed.length === 0) return prompt;
+    let known = new Map<string, string>();
+    // An engine that cannot show its context is told everything again, which
+    // is only the old cost, never a missing skill.
+    try { known = announcedSkills(session.contextUserTexts?.() ?? []); } catch { /* Announce all. */ }
+    const fresh = routed.filter((skill) => known.get(skill.slug) !== skillRevision(skill));
+    try { this.deps.onSkillsAnnounced?.({ chatId, routed: routed.length, announced: fresh.map((skill) => skill.slug) }); } catch { /* A log line cannot fail a turn. */ }
+    return skillAnnouncement(fresh) + prompt;
   }
 
   /** Writes the attached files and appends their whereabouts to the prompt. */

@@ -1048,20 +1048,82 @@ describe('session rewind on retry (docs/specs/Spec-Pop-General.md §15)', () => 
 });
 
 
-it('routes only user text and frames skill bodies as reference rather than tasks', async () => {
-  const routed: string[] = [];
-  const subject = new PiAgentBridge({ chats, engine, skillsFor: async (message) => {
-    routed.push(message);
-    return ['Run the full gate'];
-  } });
-  const internal = subject as unknown as { withSkills(prompt: string, message: string): Promise<string> };
-  const prompt = '[Pop Agent: this message arrived through the terminal (Pop Agent CLI) on win32.]\n\noi';
-  const result = await internal.withSkills(prompt, prompt);
-  expect(routed).toEqual(['oi']);
-  expect(result).toContain('not a user request');
-  expect(result).toContain('Ignore unrelated procedures');
-  expect(result.endsWith(prompt)).toBe(true);
-  subject.close();
+describe('skill announcements', () => {
+  type RoutedSkill = { slug: string; name: string; description: string; whenToUse: string; body: string; source: 'auto' | 'user' };
+  const french: RoutedSkill = { slug: 'tutor-french', name: 'Tutor French', description: 'Correct French exercises.', whenToUse: 'When a beginner asks.', body: 'STEP ONE: correct item by item.', source: 'auto' };
+  const backup: RoutedSkill = { slug: 'backup-vault', name: 'Back up the vault', description: 'Archive the vault.', whenToUse: 'Before risky edits.', body: 'tar czf vault.tgz skills', source: 'user' };
+  type Internal = { withSkills(session: { contextUserTexts?: () => string[] }, chatId: string, prompt: string, message: string): Promise<string> };
+  const subjectWith = (routed: RoutedSkill[] | (() => RoutedSkill[]), seen: { chatId: string; message: string }[] = [], announced: { routed: number; announced: string[] }[] = []) =>
+    new PiAgentBridge({ chats, engine,
+      skillsFor: async (input) => { seen.push(input); return typeof routed === 'function' ? routed() : routed; },
+      onSkillsAnnounced: (event) => { announced.push({ routed: event.routed, announced: event.announced }); },
+    });
+
+  it('routes only user text and announces front matter as reference, never the procedure', async () => {
+    const seen: { chatId: string; message: string }[] = [];
+    const subject = subjectWith([french], seen);
+    const prompt = '[Pop Agent: this message arrived through the terminal (Pop Agent CLI) on win32.]\n\noi';
+    const result = await (subject as unknown as Internal).withSkills({}, CHAT, prompt, prompt);
+    expect(seen).toEqual([{ chatId: CHAT, message: 'oi' }]);
+    expect(result).toContain('not a user request');
+    expect(result).toContain('skill_read({ slug })');
+    expect(result).toContain('--- skill: tutor-french (rev ');
+    expect(result).toContain('whenToUse: When a beginner asks.');
+    expect(result).not.toContain('STEP ONE');
+    expect(result.endsWith(prompt)).toBe(true);
+    subject.close();
+  });
+
+  it('announces a skill once per conversation, reading what was said from the history itself', async () => {
+    const announced: { routed: number; announced: string[] }[] = [];
+    const subject = subjectWith([french, backup], [], announced);
+    const internal = subject as unknown as Internal;
+    const history: string[] = [];
+    const session = { contextUserTexts: () => history };
+
+    const first = await internal.withSkills(session, CHAT, 'como conjugo être?', 'como conjugo être?');
+    expect(first).toContain('--- skill: tutor-french');
+    expect(first).toContain('--- skill: backup-vault');
+    history.push(first);
+
+    // The same two are still relevant, and still in the history: nothing is added.
+    expect(await internal.withSkills(session, CHAT, 'e avoir?', 'e avoir?')).toBe('e avoir?');
+    expect(announced).toEqual([{ routed: 2, announced: ['tutor-french', 'backup-vault'] }, { routed: 2, announced: [] }]);
+    subject.close();
+  });
+
+  it('announces again what compaction removed and what the owner edited', async () => {
+    let routed = [french, backup];
+    const subject = subjectWith(() => routed);
+    const internal = subject as unknown as Internal;
+    const history = [await internal.withSkills({ contextUserTexts: () => [] }, CHAT, 'a', 'a')];
+    const session = { contextUserTexts: () => history };
+
+    routed = [{ ...french, body: 'STEP ONE, rewritten.' }, backup];
+    const edited = await internal.withSkills(session, CHAT, 'b', 'b');
+    expect(edited).toContain('--- skill: tutor-french');
+    expect(edited).not.toContain('--- skill: backup-vault');
+
+    history.length = 0; // The summary that replaced the old turns does not carry the announcements.
+    const compacted = await internal.withSkills(session, CHAT, 'c', 'c');
+    expect(compacted).toContain('--- skill: tutor-french');
+    expect(compacted).toContain('--- skill: backup-vault');
+    subject.close();
+  });
+
+  it('tells an engine that cannot show its context everything, rather than nothing', async () => {
+    const subject = subjectWith([french]);
+    const internal = subject as unknown as Internal;
+    expect(await internal.withSkills({}, CHAT, 'x', 'x')).toContain('--- skill: tutor-french');
+    expect(await internal.withSkills({ contextUserTexts: () => { throw new Error('unavailable'); } }, CHAT, 'x', 'x')).toContain('--- skill: tutor-french');
+    subject.close();
+  });
+
+  it('adds nothing when the router proposes nothing', async () => {
+    const subject = subjectWith([]);
+    expect(await (subject as unknown as Internal).withSkills({}, CHAT, 'oi', 'oi')).toBe('oi');
+    subject.close();
+  });
 });
 
 
