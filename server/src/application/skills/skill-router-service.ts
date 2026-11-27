@@ -1,4 +1,4 @@
-import type { SkillRouteComparison } from '../ports/skill-shadow.js';
+import type { SkillRouteComparison, SkillRouteSelector } from '../ports/skill-shadow.js';
 import { selectSkills } from '../../domain/skills/skill-router.js';
 import type { SelectedSkill, Skill } from '../../domain/skills/skill.js';
 import type { Embedder } from '../ports/embedder.js';
@@ -34,6 +34,12 @@ export interface RoutedSkill {
 export interface SkillRouterDeps {
   skills: SkillsRepo;
   comparison?: SkillRouteComparison;
+  /**
+   * Active mode: the independent router chooses the turn's skills and this
+   * service routes only when it hands the turn back. Not combined with
+   * `comparison` -- a deployment is in one mode.
+   */
+  selector?: SkillRouteSelector;
   archive?: Pick<SkillArchiveRepo, 'archived'>;
   embedder?: Embedder;
   /** Where vectors survive a restart. Without it the cache is per-process. */
@@ -66,6 +72,9 @@ export class SkillRouterService {
     // per-turn slot because they are already in the session system prompt.
     // The index still covers every active vault entry so dedup sees the same
     // knowledge the router can use.
+    const chosen = await this.selected(message);
+    if (chosen !== undefined) return chosen;
+
     let revision: string | undefined;
     try { revision = this.deps.comparison?.capture(); } catch { /* Comparison cannot affect routing. */ }
     const vault = this.deps.skills.all();
@@ -105,6 +114,32 @@ export class SkillRouterService {
     );
     this.compare(message, revision, selected.map((entry) => entry.skill));
     return selected.map((entry) => entry.skill.body);
+  }
+
+  /**
+   * The active selector's answer for this turn, with the use counted here --
+   * exactly once, for the skills that are actually injected. `undefined` sends
+   * the turn to the shared selection below, which is only ever run once the
+   * fallback is committed: a speculative shared `route()` would count skills
+   * nobody saw.
+   */
+  private async selected(message: string): Promise<string[] | undefined> {
+    const selector = this.deps.selector;
+    if (selector === undefined) return undefined;
+    let chosen: Skill[] | undefined;
+    try { chosen = await selector.select(message); } catch { chosen = undefined; }
+    if (chosen === undefined) return undefined;
+    if (chosen.length > 0) {
+      const at = new Date(this.deps.clock?.now() ?? Date.now()).toISOString();
+      this.deps.usage?.record(chosen.map((skill) => skill.slug), at);
+    }
+    // The vector table is also the distiller's dedup index, and until now it
+    // was kept current as a side effect of routing every turn. Keep doing
+    // that, off the reply path: a cached vault costs no embedding at all.
+    if (this.deps.embedder !== undefined) {
+      void this.skillVectors([...this.deps.skills.all(), ...(this.deps.archive?.archived() ?? [])]).catch(() => undefined);
+    }
+    return chosen.map((skill) => skill.body);
   }
 
   private compare(message: string, revision: string | undefined, selected: Skill[]): void {

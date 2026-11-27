@@ -34,6 +34,11 @@ describe('shadow projection and configuration', () => {
     for (const k of ['1', '100', '37']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })?.k).toBe(Number(k));
     for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 5 });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 5, model: '/explicit' });
+    for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
+    for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
+    expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/data/models' }, ['/data/models'])).toThrow();
   });
   it('retains original name, description, whenToUse, source and body with stable safe mapping', () => {
@@ -178,6 +183,9 @@ it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('routes with the
   try {
     await restarted.initialize(snapshot);
     expect(await restarted.query('hello', 1)).toEqual({ slugs: [skill.slug], warnings: 0 }); // Explicit top-k, not relevance policy.
+    // The relevance policy active mode injects from: a greeting selects nothing, a matching request selects the skill.
+    expect(await restarted.query('hello', 5, 'relevant-top-k')).toEqual({ slugs: [], warnings: 0 });
+    expect(await restarted.query('whenToUse unique', 5, 'relevant-top-k')).toEqual({ slugs: [skill.slug], warnings: 0 });
   } finally { await restarted.close(); }
   expect(hashes()).toEqual(before);
 }, 30_000);

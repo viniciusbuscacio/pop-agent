@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Add an opt-in **active** mode for the independent static128 skill router (`POP_AGENT_SKILL_ROUTER_MODE=active`). It injects up to `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT` (default 5) skills that clear the library's relevance gates, and none for social messages. The shared router takes any turn the candidate cannot answer within two seconds or cannot be trusted for. Usage is counted once, for the skills actually injected. Default remains off; shadow is unchanged.
+
 ## 0.3.5 — 2026-11-27
 
 Server/web fixes on top of the 0.3.4 Windows-first batch; client components stay at 0.2.107. Built and installed locally, not published.

@@ -263,14 +263,17 @@ const hybridMemory = new HybridMemory({
 });
 // Selections are logged so router thresholds are tuned from data, not guessed
 // (docs/specs/Spec-Pop-General.md §8). Slugs and scores only -- message content stays out of logs.
+// Which side of the independent router this process runs: comparing, or choosing.
+let skillRouterActive = false;
 const skillShadow = (() => {
   try {
     const config = shadowConfig(process.env, ['skills', 'models', 'skill-router-shadow-v1', SHADOW_DIRECTORY].map((name) => join(context.dataDir, name)));
     if (!config || agent !== 'pi') return undefined;
+    skillRouterActive = config.mode === 'active';
     return new SkillShadowService({
       source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
       create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills') }),
-      k: config.k, identity: SHADOW_IDENTITY,
+      k: config.mode === 'active' ? config.limit : config.k, mode: config.mode, identity: SHADOW_IDENTITY,
       diagnostic: (event) => console.log(`pop skill shadow: ${JSON.stringify(event)}`),
     });
   } catch {
@@ -281,7 +284,7 @@ const skillShadow = (() => {
   }
 })();
 const skillRouter = new SkillRouterService({
-  ...(skillShadow ? { comparison: skillShadow } : {}),
+  ...(skillShadow === undefined ? {} : skillRouterActive ? { selector: skillShadow } : { comparison: skillShadow }),
   archive: skillsVault,
   skills: skillsVault,
   ...(embedder === undefined ? {} : { embedder }),

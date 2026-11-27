@@ -150,3 +150,132 @@ describe('comparison-only shadow', () => {
     await settle();
   });
 });
+
+describe('active selection', () => {
+  const other: Skill = { slug: 'deploy', name: 'Deploy', description: 'Ship the site', whenToUse: 'deploying', body: 'deploy body', source: 'auto' };
+  function active(overrides: Partial<ShadowCandidate> = {}, skills: Skill[] = [skill, other], waitMs?: number) {
+    let revision = 'a';
+    const events: ShadowDiagnostic[] = [];
+    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined), ...overrides };
+    const create = vi.fn(() => candidate);
+    const service = new SkillShadowService({ identity, mode: 'active', k: 5, ...(waitMs === undefined ? {} : { waitMs }), source: { revision: () => revision, snapshot: () => ({ revision, skills }) }, create, diagnostic: (event) => { events.push(event); } });
+    return { service, events, candidate, create, change: () => { revision = 'b'; } };
+  }
+
+  it('returns the relevant skills in the candidate order and reports what was injected', async () => {
+    const s = active({ query: vi.fn(async () => ({ slugs: ['deploy', 'git'], warnings: 0 })) });
+    s.service.start(); await settle();
+    expect(await s.service.select('how do I deploy with git?')).toEqual([other, skill]);
+    expect(s.candidate.query).toHaveBeenCalledWith('how do I deploy with git?', 5, 'relevant-top-k');
+    await settle();
+    const event = s.events.find((entry) => entry.status === 'routed')!;
+    expect(event).toMatchObject({ ...identity, mode: 'active', k: 5, candidateCount: 2, candidateSlugs: ['deploy', 'git'], eligible: 2 });
+    expect(event.candidateEnvelopeBytes).toBe(Buffer.byteLength(skillEnvelope([other.body, skill.body])));
+    expect(event.reason).toBeUndefined();
+    expect(event.fallback).toBeUndefined();
+    for (const text of [skill.body, other.body, 'how do I deploy']) expect(JSON.stringify(s.events)).not.toContain(text);
+    await s.service.close();
+  });
+
+  it('treats an empty selection as an answer, not as a failure', async () => {
+    const s = active({ query: vi.fn(async () => ({ slugs: [], warnings: 0 })) });
+    s.service.start(); await settle();
+    expect(await s.service.select('bom dia')).toEqual([]);
+    await settle();
+    expect(s.events.find((entry) => entry.status === 'routed')).toMatchObject({ candidateCount: 0, candidateSlugs: [] });
+    await s.service.close();
+  });
+
+  it('hands the turn back while the candidate is not ready, then answers once it is', async () => {
+    const s = active();
+    expect(await s.service.select('git')).toBeUndefined();
+    expect(s.candidate.query).not.toHaveBeenCalled();
+    await settle();
+    expect(s.events.find((entry) => entry.status === 'notready')).toMatchObject({ fallback: 'legacy', mode: 'active' });
+    expect(await s.service.select('git')).toEqual([skill]);
+    await s.service.close();
+  });
+
+  it('hands the turn back when the vault changed, before or during the query', async () => {
+    const before = active(); before.service.start(); await settle();
+    before.change();
+    expect(await before.service.select('git')).toBeUndefined();
+    expect(before.candidate.query).not.toHaveBeenCalled();
+    await settle(); expect(before.create).toHaveBeenCalledTimes(2);
+    await before.service.close();
+
+    let finish!: (value: { slugs: string[]; warnings: number }) => void;
+    const during = active({ query: () => new Promise((resolve) => { finish = resolve; }) });
+    during.service.start(); await settle();
+    const turn = during.service.select('git'); await tick();
+    during.change(); finish({ slugs: ['git'], warnings: 0 });
+    expect(await turn).toBeUndefined();
+    await settle();
+    expect(during.events.find((entry) => entry.status === 'stale')).toMatchObject({ fallback: 'legacy' });
+    expect(during.events.some((entry) => entry.status === 'routed')).toBe(false);
+    expect(during.create).toHaveBeenCalledTimes(2);
+    await during.service.close();
+  });
+
+  it.each([
+    ['an unknown slug', { slugs: ['missing'], warnings: 0 }, 'mapping'],
+    ['a duplicate', { slugs: ['git', 'git'], warnings: 0 }, 'mapping'],
+    ['more than the limit', { slugs: ['git', 'deploy', 'a', 'b', 'c', 'd'], warnings: 0 }, 'mapping'],
+    ['a library warning', { slugs: ['git'], warnings: 1 }, 'warning'],
+  ])('never injects %s', async (_label, answer, status) => {
+    const s = active({ query: vi.fn(async () => answer) });
+    s.service.start(); await settle();
+    expect(await s.service.select('git')).toBeUndefined();
+    await settle();
+    expect(s.events.find((entry) => entry.status === status)).toMatchObject({ fallback: 'legacy' });
+    expect(s.events.some((entry) => entry.status === 'routed')).toBe(false);
+    await s.service.close();
+  });
+
+  it('never injects a pinned or disabled skill even if the candidate names it', async () => {
+    for (const hidden of [{ ...other, pinned: true }, { ...other, enabled: false }]) {
+      const s = active({ query: vi.fn(async () => ({ slugs: ['deploy'], warnings: 0 })) }, [skill, hidden]);
+      s.service.start(); await settle();
+      expect(await s.service.select('deploy')).toBeUndefined();
+      await s.service.close();
+    }
+  });
+
+  it('hands the turn back when the candidate throws, and stops trying after the second failure', async () => {
+    const s = active({ query: vi.fn(async () => { throw new Error('private path'); }) });
+    s.service.start(); await settle();
+    expect(await s.service.select('git')).toBeUndefined();
+    await settle();
+    expect(s.events.find((entry) => entry.status === 'query-error')).toMatchObject({ fallback: 'legacy' });
+    expect(JSON.stringify(s.events)).not.toContain('private');
+    expect(await s.service.select('git')).toBeUndefined(); // Cooling down: no second process yet.
+    expect(s.create).toHaveBeenCalledTimes(1);
+    await s.service.close();
+  });
+
+  it('stops waiting after the bound, discards the late answer and stays single-flight meanwhile', async () => {
+    let finish!: (value: { slugs: string[]; warnings: number }) => void;
+    const query = vi.fn(async () => ({ slugs: ['git'], warnings: 0 })).mockImplementationOnce(() => new Promise<{ slugs: string[]; warnings: number }>((resolve) => { finish = resolve; }));
+    const s = active({ query }, [skill, other], 15);
+    s.service.start(); await settle();
+    expect(await s.service.select('git')).toBeUndefined();
+    await settle();
+    expect(s.events.find((entry) => entry.status === 'wait-timeout')).toMatchObject({ fallback: 'legacy' });
+    // The child is still working: the next turn does not queue behind it.
+    expect(await s.service.select('git again')).toBeUndefined();
+    await settle();
+    expect(s.events.some((entry) => entry.status === 'busy')).toBe(true);
+    expect(s.candidate.query).toHaveBeenCalledTimes(1);
+    finish({ slugs: ['git'], warnings: 0 }); await settle();
+    // Answered after chat moved on: it was not injected, so it is not reported as routed.
+    expect(s.events.some((entry) => entry.status === 'routed')).toBe(false);
+    expect(await s.service.select('git')).toEqual([skill]);
+    await s.service.close();
+  });
+
+  it('answers nothing after shutdown', async () => {
+    const s = active(); s.service.start(); await settle();
+    await s.service.close();
+    expect(await s.service.select('git')).toBeUndefined();
+  });
+});

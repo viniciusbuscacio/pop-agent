@@ -320,23 +320,54 @@ MCP model tool definitions preserve the discovered input JSON Schema, including 
 
 An explicit MCP result isError=true becomes a failed agent tool with its external-data envelope preserved. Freeform result text is not heuristically interpreted as a protocol error flag.
 
-## Independent router comparison experiment
+## Independent router: comparison and active modes
 
-The independent router is **comparison-only**, opt-in and default off. The
-shared `SkillRouterService` remains the sole source of injected bodies and skill
-usage, including lexical degradation and the active-plus-archive dedup index.
-There is no canary mode, candidate injection, historical prompt reconstruction,
-new task authority or UI setting in this experiment. The candidate receives the
-same current-message text after the bridge's existing channel-note removal.
+The independent router is opt-in and default off. It has two modes. In
+**shadow** it is comparison-only: the shared `SkillRouterService` remains the
+sole source of injected bodies and skill usage. In **active** (owner-authorized
+2026-11-27) it chooses the turn's skills, and the shared router routes only the
+turns it hands back. Both modes keep lexical degradation and the
+active-plus-archive dedup index in the shared service. There is no historical
+prompt reconstruction, new task authority or UI setting. The candidate receives
+the same current-message text after the bridge's existing channel-note removal.
 
 Operator environment configuration (takes effect on a separately authorized
 server launch):
 
-- `POP_AGENT_SKILL_ROUTER_MODE=off|shadow`, default `off`;
+- `POP_AGENT_SKILL_ROUTER_MODE=off|shadow|active`, default `off`;
 - `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
   explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **5**; active
+  always passes explicit `strategy: { type: 'relevant-top-k', limit }`;
 - `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
-  cache when shadow is enabled. Downloads are disabled. No owner path is built in.
+  cache when either mode is enabled. Downloads are disabled. No owner path is built in.
+
+### Active mode
+
+Active injects what the library's relevance policy returns: at most the active
+limit, only skills that clear its lexical or semantic eligibility gates, and
+none for an entirely social message. The gates are the library defaults; they
+are not calibrated against this vault. An empty selection is a legitimate
+answer and is never replaced by the shared router's or by all skills.
+
+The shared router takes the turn (`fallback: "legacy"` in the diagnostic)
+whenever the candidate is not ready, busy, stale against the vault revision
+before or after the query, over the input limit, returned a warning, named an
+unknown, duplicate, pinned or disabled skill or more than the limit, failed, or
+did not answer within **two seconds**. The wait is bounded without abandoning
+the child: it stays owned until it actually finishes, turns arriving meanwhile
+fall back as `busy`, and an answer that arrives after chat stopped waiting is
+neither injected nor reported as routed. The failure breaker is the shadow
+one: a 60-second cooldown, one further attempt, then the shared router until
+restart.
+
+The shared selection runs only once that fallback is committed; it is never
+raced speculatively. Usage is counted exactly once, for the skills actually
+injected, whichever router chose them. The shared service keeps the vector
+index current off the reply path, because the distiller dedups against it.
+An injected turn emits `routed` with the candidate slugs, counts, byte sizes
+and query time; active mode emits no `compared` events and does not log the
+shared router's selection. Rollback is `shadow` or `off` plus a restart.
 
 Invalid configuration makes the experiment unavailable, not chat unavailable.
 Off creates no candidate, projection, timer, model or cache. The fake engine
@@ -405,23 +436,13 @@ are tracked in `vendor/`, with a local dependency and lockfile integrity. Source
 bundles include it through Git; runtime packages explicitly retain `vendor/`.
 Do not copy research corpora, model artifacts or caches into Git.
 
-### Future canary (documentation only; not implemented or authorized)
+### Shadow never injects
 
-A separately approved canary must retain legacy fallback for initialization,
-routing, model, cache, mapping and stale-eligibility failures, including current
-lexical degradation. Waits and breakers must be bounded without abandoning native
-work. A legitimate empty selection is not an error; never fall back to all skills.
-Quality regressions require manual off rollback. Candidate injection requires a
-new review and explicit owner authorization; this experiment cannot enable it.
+Shadow mode cannot enable candidate injection: it has no code path from a
+candidate result to the bridge. Quality regressions in active mode are not
+detected automatically and require the manual rollback above.
 
-
-Legacy `route()` records usage before returning bodies. A future canary MUST NOT
-race a speculative legacy `route()` and discard its result: that would count skills
-that were not injected. Either invoke legacy only when fallback is committed, or
-separately design pure selection and exactly-once accounting for the actual winner.
-No such refactor or canary injection is included in shadow.
-
-Shadow diagnostics use the existing console logging sink with prefix
+Diagnostics in both modes use the existing console logging sink with prefix
 `pop skill shadow: ` followed by JSON. On the systemd server, stdout goes to the
 journal (use the actual server unit name on your installation). Inspect, for example:
 
@@ -452,6 +473,11 @@ POP_AGENT_SKILL_ROUTER_MODE=shadow
 POP_AGENT_SKILL_ROUTER_K=20
 POP_AGENT_SKILL_ROUTER_MODEL_CACHE=/absolute/private/static128-model-cache
 ```
+
+For active mode set `POP_AGENT_SKILL_ROUTER_MODE=active` and, optionally,
+`POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`. Confirm a `ready` event with
+`"mode":"active"`, then `routed` events on real turns; events carrying
+`"fallback":"legacy"` name the reason that turn used the shared router.
 
 For systemd `Environment=` overrides, prefix each assignment accordingly. Use
 `systemctl cat <server-unit>` to locate the actual environment source. A later

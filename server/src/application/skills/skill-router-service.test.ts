@@ -200,3 +200,53 @@ it('retains archived vectors across cold starts without routing archived skills'
   expect(vectors.rows.has('retired')).toBe(true);
   expect(result).not.toContain(archived.body);
 });
+
+describe('SkillRouterService with an active selector', () => {
+  const usage = () => {
+    const recorded: string[][] = [];
+    return { recorded, repo: { record: (slugs: readonly string[]) => { recorded.push([...slugs]); }, all: () => [] } };
+  };
+
+  it('injects what the selector chose and counts exactly those uses', async () => {
+    const counted = usage();
+    const routed: RoutedSkill[][] = [];
+    const service = new SkillRouterService({
+      skills: repo(SKILLS),
+      usage: counted.repo,
+      onRoute: (selection) => routed.push(selection),
+      selector: { select: () => Promise.resolve([SKILLS[0]!]) },
+    });
+    // The shared router would have picked git for this message; the selector decides.
+    expect(await service.route('what git branches exist?')).toEqual(['body-recipes']);
+    expect(counted.recorded).toEqual([['recipes']]);
+    expect(routed).toEqual([]); // The shared selection never ran, so it reported nothing.
+  });
+
+  it('accepts an empty selection without falling back or counting anything', async () => {
+    const counted = usage();
+    const service = new SkillRouterService({ skills: repo(SKILLS), usage: counted.repo, selector: { select: () => Promise.resolve([]) } });
+    expect(await service.route('what git branches exist?')).toEqual([]);
+    expect(counted.recorded).toEqual([]);
+  });
+
+  it('routes with the shared router when the selector hands the turn back or throws', async () => {
+    for (const select of [() => Promise.resolve(undefined), () => Promise.reject(new Error('down')), () => { throw new Error('down'); }]) {
+      const counted = usage();
+      const service = new SkillRouterService({ skills: repo(SKILLS), usage: counted.repo, selector: { select } });
+      expect(await service.route('what git branches exist?')).toEqual(['body-git']);
+      expect(counted.recorded).toEqual([['git']]);
+    }
+  });
+
+  it('keeps the vector index current without embedding the message', async () => {
+    const embedder = new StubEmbedder(() => [1, 0]);
+    const vectors = new FakeVectors();
+    const service = new SkillRouterService({ skills: repo(SKILLS), embedder, vectors, selector: { select: () => Promise.resolve([SKILLS[1]!]) } });
+    expect(await service.route('what git branches exist?')).toEqual(['body-git']);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect([...vectors.rows.keys()].sort()).toEqual(['git', 'recipes']);
+    // One passage batch for the vault; no query embedding, because nothing was ranked here.
+    expect(embedder.batches).toHaveLength(1);
+    expect(embedder.batches[0]).toHaveLength(2);
+  });
+});
