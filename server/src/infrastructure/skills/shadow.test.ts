@@ -34,14 +34,17 @@ describe('shadow projection and configuration', () => {
     for (const k of ['1', '100', '37']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })?.k).toBe(Number(k));
     for (const k of ['0', '101', '2.5', '-1', '1e1']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_K: k })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'canary' })).toThrow();
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 5 });
-    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 5, cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 }, model: '/explicit' });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toMatchObject({ mode: 'shadow', limit: 8 });
+    expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' })).toEqual({ mode: 'active', k: 20, limit: 8, cut: { keywordStrong: 1, keywordMin: 1, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } }, model: '/explicit' });
     for (const limit of ['1', '20', '8']) expect(shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })?.limit).toBe(Number(limit));
     for (const limit of ['0', '21', '2.5', '-1', 'all']) expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit', POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT: limit })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'active' })).toThrow();
     const active = { POP_AGENT_SKILL_ROUTER_MODE: 'active', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/explicit' };
-    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5 });
-    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: 'high' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '-1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '11' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '1e1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '4' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
+    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '6.5', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '-0.5' })?.cut).toEqual({ keywordStrong: 6.5, keywordMin: 3, semanticZ: -0.5, semanticAlone: { similarity: 0.25, z: 2 } });
+    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '0.2', POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '2.5' })?.cut.semanticAlone).toEqual({ similarity: 0.2, z: 2.5 });
+    expect(shadowConfig({ ...active, POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'off' })?.cut.semanticAlone).toBeUndefined();
+    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: '1.5' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY: 'none' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z: '-1' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
+    for (const bad of [{ POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: 'high' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '-1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '11' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z: '1e1' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG: '3', POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '4' }, { POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN: '2' }]) expect(() => shadowConfig({ ...active, ...bad })).toThrow();
     expect(() => shadowConfig({ POP_AGENT_SKILL_ROUTER_MODE: 'shadow', POP_AGENT_SKILL_ROUTER_MODEL_CACHE: '/data/models' }, ['/data/models'])).toThrow();
   });
   it('retains original name, description, whenToUse, source and body with stable safe mapping', () => {
@@ -195,3 +198,26 @@ it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('routes with the
   } finally { await restarted.close(); }
   expect(hashes()).toEqual(before);
 }, 30_000);
+
+// The meaning-alone leg end to end: the library's gates have to be opened at
+// initialization, or a candidate with no shared keyword never reaches Pop's cut.
+it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('lets meaning alone select only when the cut opens that leg', async () => {
+  const cache = process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE']!;
+  const topics = ['baking sourdough bread at home', 'repairing a bicycle tyre puncture', 'filing an annual income tax return', 'training a puppy to sit', 'growing tomatoes on a balcony', 'tuning an acoustic guitar'];
+  const skills: Skill[] = topics.map((topic, index) => ({ slug: `topic-${String(index)}`, name: topic, description: topic, whenToUse: topic, body: `BODY ${String(index)}\n`, source: 'auto' }));
+  const vault = { revision: 'b'.repeat(64), skills };
+  // Shares no keyword with any skill, and is not a greeting.
+  const prompt = 'my loaf came out dense and flat again yesterday';
+  const ask = async (cut: Parameters<ProcessShadowCandidate['query']>[2] & { type: 'hybrid' }) => {
+    const candidate = new ProcessShadowCandidate({ root: join(temp(), 'shadow'), model: cache, cut: cut.cut });
+    try { await candidate.initialize(vault); return await candidate.query(prompt, 8, cut); } finally { await candidate.close(); }
+  };
+  const keywordsOnly = await ask({ type: 'hybrid', cut: { keywordStrong: 1, keywordMin: 1, semanticZ: 0 } });
+  expect(keywordsOnly).toEqual({ slugs: [], warnings: 0 });
+  const withMeaning = await ask({ type: 'hybrid', cut: { keywordStrong: 1, keywordMin: 1, semanticZ: 0, semanticAlone: { similarity: -1, z: 0 } } });
+  expect(withMeaning.warnings).toBe(0);
+  expect(withMeaning.slugs.length).toBeGreaterThan(0);
+  expect(withMeaning.slugs.length).toBeLessThan(skills.length);
+  // Which one ranks first is the model's business, and on this model it is not
+  // reliably the obvious one; the contract here is only that the leg opens.
+}, 60_000);

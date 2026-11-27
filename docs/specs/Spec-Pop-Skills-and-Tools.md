@@ -337,39 +337,50 @@ server launch):
 - `POP_AGENT_SKILL_ROUTER_MODE=off|shadow|active`, default `off`;
 - `POP_AGENT_SKILL_ROUTER_K`, integer 1–100, default **20**; shadow always passes
   explicit `strategy: { type: 'top-k', limit: K }`, never library defaults;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **5**: the most
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT`, integer 1–20, default **8**: the most
   skills active injects in one turn;
-- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **5**),
-  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **4**, never above the
-  strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **1**,
-  −10 to 10): the active cut described below. Decimals are accepted;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG` (default **1**),
+  `POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN` (default **1**, never above the
+  strong bar) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z` (default **0**,
+  −10 to 10): the keyword legs of the active cut described below;
+- `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY` (default **0.25**,
+  −1 to 1, or `off`) and `POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z`
+  (default **2**, 0 to 10): the meaning-alone leg. Decimals are accepted;
 - `POP_AGENT_SKILL_ROUTER_MODEL_CACHE`, required absolute existing pinned-model
   cache when either mode is enabled. Downloads are disabled. No owner path is built in.
 
 ### Active mode
 
+The owner's rule for the cut (2026-11-27) is **recall first**: a needed skill
+that does not arrive costs more than an unneeded one that does. The baseline
+is not a perfect selection but every skill on every turn.
+
 Active asks the library for every skill it considers relevant (explicit
 `strategy: { type: 'relevant' }` with diagnostics), which also keeps its rule
-that an entirely social message selects nothing. Pop then applies its own cut
-to each candidate's signals, in the library's ranked order, and injects at
-most the active limit. A candidate passes when either:
+that an entirely social message selects nothing. The library's own gates are
+opened at initialization exactly as far as Pop's cut can reach, so no
+candidate is discarded before Pop judges it. Pop then applies its cut to each
+candidate's signals, in the library's ranked order, and injects at most the
+active limit. A candidate passes on any of:
 
-- its lexical score is at least the strong keyword bar (about two shared
-  keywords); or
-- its lexical score is at least the minimum keyword bar (about one shared,
-  uncommon keyword) **and** its similarity z-score is at least the semantic bar.
+- a lexical score at or above the strong keyword bar;
+- a lexical score at or above the minimum keyword bar **and** a similarity
+  z-score at or above the semantic bar. With the default equal keyword bars
+  this leg is inert; raising the strong bar above the minimum turns it into
+  "a weak keyword match needs the meaning to agree";
+- unless the meaning-alone leg is `off`, a similarity and a z-score at or
+  above its two bars, with no shared keyword required.
 
-Meaning alone never selects, and the library's own semantic gate (0.75) is
-irrelevant here: static128 similarities for short messages sit between 0 and
-0.3. Setting both keyword bars to the same value turns the semantic leg off.
-The defaults were calibrated on 2026-11-27 against 574 real messages and 57
-skills: 64% of turns inject nothing, the average is 0.72 skills and 3.6 KiB per
-turn, and in the single-keyword band the semantic test keeps a third of the
-candidates. Read by hand, about nine in ten of those it drops are noise and
-about half of those it keeps are useful. It is a filter, not a relevance
-guarantee, and it does not find a skill that shares no keyword with the
-message. An empty selection is a legitimate answer and is never replaced by
-the shared router's or by all skills.
+The defaults are any shared keyword, or meaning alone at similarity 0.25 and
+z 2. Calibrated against 580 real messages and 57 skills: about 2.9 skills and
+12 KiB per turn against 142 KiB for the whole vault, 32% of turns inject
+nothing, and of 367 messages of thirty characters or more 62 inject nothing.
+The meaning-alone leg is the only one that reaches a skill sharing no word
+with the message; on static128 it is right roughly one time in three. A
+precision-oriented alternative measured on the same data is strong 5,
+minimum 4, semantic z 1, meaning-alone `off`: 0.7 skills and 3.6 KiB per turn,
+64% of turns empty. An empty selection is a legitimate answer and is never
+replaced by the shared router's or by all skills.
 
 The shared router takes the turn (`fallback: "legacy"` in the diagnostic)
 whenever the candidate is not ready, busy, stale against the vault revision

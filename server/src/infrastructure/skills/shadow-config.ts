@@ -1,5 +1,5 @@
 import { isAbsolute, resolve, sep } from 'node:path';
-import { DEFAULT_HYBRID_CUT, type HybridCut } from '../../domain/skills/hybrid-cut.js';
+import { DEFAULT_ACTIVE_LIMIT, DEFAULT_HYBRID_CUT, type HybridCut } from '../../domain/skills/hybrid-cut.js';
 
 export interface ShadowConfig {
   mode: 'shadow' | 'active';
@@ -19,12 +19,20 @@ export function shadowConfig(env: NodeJS.ProcessEnv, excludedRoots: readonly str
   const k = bounded(env['POP_AGENT_SKILL_ROUTER_K'] ?? '20', 100);
   // Injected bodies are prompt the model pays for on every turn, so the active
   // ceiling is its own, much smaller number than the comparison width.
-  const limit = bounded(env['POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT'] ?? '5', 20);
+  const limit = bounded(env['POP_AGENT_SKILL_ROUTER_ACTIVE_LIMIT'] ?? String(DEFAULT_ACTIVE_LIMIT), 20);
   const cut: HybridCut = {
     keywordStrong: decimal(env['POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_STRONG'], DEFAULT_HYBRID_CUT.keywordStrong, 0, 1_000),
     keywordMin: decimal(env['POP_AGENT_SKILL_ROUTER_ACTIVE_KEYWORD_MIN'], DEFAULT_HYBRID_CUT.keywordMin, 0, 1_000),
     semanticZ: decimal(env['POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_Z'], DEFAULT_HYBRID_CUT.semanticZ, -10, 10),
   };
+  // `off` removes the leg; a number replaces its bar. Unset keeps the default leg.
+  const aloneSimilarity = env['POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY'];
+  if (aloneSimilarity !== 'off') {
+    cut.semanticAlone = {
+      similarity: decimal(aloneSimilarity, DEFAULT_HYBRID_CUT.semanticAlone?.similarity ?? 0.25, -1, 1),
+      z: decimal(env['POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_Z'], DEFAULT_HYBRID_CUT.semanticAlone?.z ?? 2, 0, 10),
+    };
+  }
   // The single-keyword bar above the strong one would make the strong one unreachable noise.
   if (cut.keywordMin > cut.keywordStrong) throw new Error('invalid-shadow-config');
   const model = env['POP_AGENT_SKILL_ROUTER_MODEL_CACHE'];

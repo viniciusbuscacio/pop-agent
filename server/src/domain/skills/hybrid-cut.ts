@@ -1,40 +1,60 @@
 /**
  * The cut the independent router's candidates must clear before one is
- * injected (docs/specs/Spec-Pop-Skills-and-Tools.md, active mode). Keywords and
- * meaning are read together, because neither is enough alone on this model:
+ * injected (docs/specs/Spec-Pop-Skills-and-Tools.md, active mode).
  *
- * - Two or more shared keywords are a match on their own.
- * - A single shared keyword is a coincidence about three times in four --
- *   "casa" in a message about a server reaching a home-network skill -- so it
- *   counts only when the meaning agrees.
- * - Meaning alone never selects. The static128 similarities for this kind of
- *   short message sit between 0 and 0.3, and the best-looking semantic-only
- *   candidate for "oi" was a French grammar tutor.
+ * The owner's rule (2026-11-27) is recall first: a skill that was needed and
+ * did not arrive costs more than one that arrived and was not needed. The
+ * alternative this router replaces is not "the right three skills" -- it is
+ * every skill on every turn, 142 KiB of them on the calibration vault. Against
+ * that, the default cut injects about 12 KiB a turn, under a tenth, while
+ * leaving a message with real content empty-handed about one time in six.
  *
- * Calibrated on 574 real messages against 57 skills (2026-11-27). In the
- * single-keyword band the semantic test kept 123 of 372 candidates; read by
- * hand, about nine in ten of the ones it dropped were noise, against about
- * half of the ones it kept. It is a filter, not a relevance guarantee.
+ * A candidate passes on any of three legs:
+ *
+ * - keywords alone, at or above the strong bar;
+ * - a weaker keyword match the meaning agrees with (`keywordMin` and
+ *   `semanticZ`) -- inert while the two keyword bars are equal, as they are by
+ *   default, and there for an owner who wants precision back;
+ * - meaning alone, when `semanticAlone` is set. This is the only leg that
+ *   finds a skill sharing no word with the message. On static128 it is right
+ *   roughly one time in three: it is why "vc nao tem acesso ao meu
+ *   computador?" reaches the local-access skill, and also why a question about
+ *   an election once reached a football one.
+ *
+ * Calibrated on 580 real messages against 57 skills.
  */
 export interface HybridCut {
-  /** Lexical score at or above which keywords alone select. About two shared keywords. */
+  /** Lexical score at or above which keywords alone select. 1 is any shared keyword; about 5 is two. */
   keywordStrong: number;
-  /** Lexical score below which nothing selects. About one shared, uncommon keyword. */
+  /** Lexical score at or above which a match selects if the meaning agrees. Never above the strong bar. */
   keywordMin: number;
-  /** How far above the vault's average similarity a single-keyword match must sit, in standard deviations. */
+  /** How far above the vault's average similarity a `keywordMin` match must sit, in standard deviations. */
   semanticZ: number;
+  /** When present, a candidate at or above both bars selects with no shared keyword at all. */
+  semanticAlone?: { similarity: number; z: number };
 }
 
-export const DEFAULT_HYBRID_CUT: HybridCut = { keywordStrong: 5, keywordMin: 4, semanticZ: 1 };
+export const DEFAULT_HYBRID_CUT: HybridCut = {
+  keywordStrong: 1,
+  keywordMin: 1,
+  semanticZ: 0,
+  semanticAlone: { similarity: 0.25, z: 2 },
+};
+
+/** The most skills one turn injects by default. Rarely binding: the cut decides, this bounds the worst case. */
+export const DEFAULT_ACTIVE_LIMIT = 8;
 
 /** One candidate's signals, as the router library reports them. */
 export interface CandidateSignal {
   lexical: number;
+  similarity: number;
   z: number;
 }
 
 export function passesHybridCut(signal: CandidateSignal, cut: HybridCut = DEFAULT_HYBRID_CUT): boolean {
-  if (!Number.isFinite(signal.lexical) || !Number.isFinite(signal.z)) return false;
+  if (![signal.lexical, signal.similarity, signal.z].every(Number.isFinite)) return false;
   if (signal.lexical >= cut.keywordStrong) return true;
-  return signal.lexical >= cut.keywordMin && signal.z >= cut.semanticZ;
+  if (signal.lexical >= cut.keywordMin && signal.z >= cut.semanticZ) return true;
+  const alone = cut.semanticAlone;
+  return alone !== undefined && signal.similarity >= alone.similarity && signal.z >= alone.z;
 }

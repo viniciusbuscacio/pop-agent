@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_HYBRID_CUT } from '../../domain/skills/hybrid-cut.js';
 import type { Skill } from '../../domain/skills/skill.js';
 import { skillEnvelope } from '../../domain/skills/skill-envelope.js';
 import type { ShadowCandidate, ShadowDiagnostic } from '../ports/skill-shadow.js';
@@ -166,10 +167,10 @@ describe('active selection', () => {
     const s = active({ query: vi.fn(async () => ({ slugs: ['deploy', 'git'], warnings: 0 })) });
     s.service.start(); await settle();
     expect(await s.service.select('how do I deploy with git?')).toEqual([other, skill]);
-    expect(s.candidate.query).toHaveBeenCalledWith('how do I deploy with git?', 5, { type: 'hybrid', cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 } });
+    expect(s.candidate.query).toHaveBeenCalledWith('how do I deploy with git?', 5, { type: 'hybrid', cut: DEFAULT_HYBRID_CUT });
     await settle();
     const event = s.events.find((entry) => entry.status === 'routed')!;
-    expect(event).toMatchObject({ ...identity, mode: 'active', k: 5, candidateCount: 2, candidateSlugs: ['deploy', 'git'], eligible: 2, cut: { keywordStrong: 5, keywordMin: 4, semanticZ: 1 } });
+    expect(event).toMatchObject({ ...identity, mode: 'active', k: 5, candidateCount: 2, candidateSlugs: ['deploy', 'git'], eligible: 2, cut: DEFAULT_HYBRID_CUT });
     expect(event.candidateEnvelopeBytes).toBe(Buffer.byteLength(skillEnvelope([other.body, skill.body])));
     expect(event.reason).toBeUndefined();
     expect(event.fallback).toBeUndefined();

@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { CandidatePolicy, ShadowCandidate, ShadowSnapshot } from '../../application/ports/skill-shadow.js';
+import type { HybridCut } from '../../domain/skills/hybrid-cut.js';
 
 /** One isolated process, one request, no queue. Timeouts kill and await actual exit. */
 export class ProcessShadowCandidate implements ShadowCandidate {
@@ -10,7 +11,7 @@ export class ProcessShadowCandidate implements ShadowCandidate {
   private pending: { id: number; resolve: (value: Response) => void; reject: (code?: string) => void; timer: NodeJS.Timeout } | undefined;
   private nextId = 0;
   private timeoutReason: string | undefined;
-  constructor(private readonly options: { root: string; model: string; vault?: string; initMs?: number; queryMs?: number; workerUrl?: URL }) {}
+  constructor(private readonly options: { root: string; model: string; vault?: string; cut?: HybridCut; initMs?: number; queryMs?: number; workerUrl?: URL }) {}
   async initialize(snapshot: ShadowSnapshot): Promise<void> {
     if (this.child || this.closing) throw new Error('notready');
     const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
@@ -31,7 +32,7 @@ export class ProcessShadowCandidate implements ShadowCandidate {
       clearTimeout(pending.timer);
       if (value.ok) pending.resolve(value); else pending.reject(['invalidprojection', 'model-unavailable', 'mapping'].includes(value.code ?? '') ? value.code : undefined);
     });
-    await this.request({ type: 'init', root: this.options.root, model: this.options.model, vault: this.options.vault, snapshot }, this.options.initMs ?? 60_000, 'init-timeout');
+    await this.request({ type: 'init', root: this.options.root, model: this.options.model, vault: this.options.vault, cut: this.options.cut, snapshot }, this.options.initMs ?? 60_000, 'init-timeout');
   }
   async query(prompt: string, k: number, policy: CandidatePolicy = { type: 'top-k' }): Promise<{ slugs: string[]; warnings: number }> {
     const result = await this.request({ type: 'query', prompt, k, policy }, this.options.queryMs ?? 15_000, 'query-timeout');

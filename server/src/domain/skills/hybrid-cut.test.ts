@@ -1,38 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HYBRID_CUT, passesHybridCut } from './hybrid-cut.js';
+import { DEFAULT_ACTIVE_LIMIT, DEFAULT_HYBRID_CUT, passesHybridCut, type HybridCut } from './hybrid-cut.js';
+
+const signal = (lexical: number, similarity: number, z: number) => ({ lexical, similarity, z });
 
 describe('passesHybridCut', () => {
-  it('lets strong keywords select whatever the meaning says', () => {
-    expect(passesHybridCut({ lexical: 5, z: -2 })).toBe(true);
-    expect(passesHybridCut({ lexical: 11.5, z: 0 })).toBe(true);
+  it('by default selects on any shared keyword, whatever the meaning says', () => {
+    expect(passesHybridCut(signal(1, -0.1, -2))).toBe(true);
+    expect(passesHybridCut(signal(11.5, 0.28, 3))).toBe(true);
+    expect(passesHybridCut(signal(0.99, 0.1, 0.5))).toBe(false);
   });
 
-  it('asks the meaning to confirm a single keyword', () => {
-    expect(passesHybridCut({ lexical: 4.1, z: 1 })).toBe(true);
-    expect(passesHybridCut({ lexical: 4.1, z: 0.99 })).toBe(false);
-    expect(passesHybridCut({ lexical: 4.99, z: -0.8 })).toBe(false);
+  it('by default selects on meaning alone only when it clears both semantic bars', () => {
+    expect(passesHybridCut(signal(0, 0.36, 2.7))).toBe(true);
+    expect(passesHybridCut(signal(0, 0.25, 2))).toBe(true);
+    expect(passesHybridCut(signal(0, 0.24, 3.5))).toBe(false); // Stands out, but from a floor that means nothing.
+    expect(passesHybridCut(signal(0, 0.4, 1.9))).toBe(false); // Similar, but so is half the vault.
   });
 
-  it('never selects on meaning alone, however strong', () => {
-    expect(passesHybridCut({ lexical: 0, z: 4.1 })).toBe(false);
-    expect(passesHybridCut({ lexical: 3.4, z: 3 })).toBe(false);
+  const precise: HybridCut = { keywordStrong: 5, keywordMin: 4, semanticZ: 1 };
+
+  it('can ask the meaning to confirm a single keyword', () => {
+    expect(passesHybridCut(signal(5, 0, -2), precise)).toBe(true);
+    expect(passesHybridCut(signal(4.1, 0.1, 1), precise)).toBe(true);
+    expect(passesHybridCut(signal(4.1, 0.1, 0.99), precise)).toBe(false);
+    expect(passesHybridCut(signal(3.4, 0.3, 3), precise)).toBe(false);
   });
 
-  it('follows the configured bars', () => {
-    const cut = { keywordStrong: 8, keywordMin: 2, semanticZ: 2 };
-    expect(passesHybridCut({ lexical: 6, z: 1.9 }, cut)).toBe(false);
-    expect(passesHybridCut({ lexical: 2, z: 2 }, cut)).toBe(true);
-    expect(passesHybridCut({ lexical: 8, z: -5 }, cut)).toBe(true);
-    // Equal bars turn the semantic leg off: keywords only.
-    expect(passesHybridCut({ lexical: 3.9, z: 9 }, { keywordStrong: 4, keywordMin: 4, semanticZ: 0 })).toBe(false);
+  it('never selects on meaning alone unless that leg is configured', () => {
+    expect(passesHybridCut(signal(0, 0.9, 5), precise)).toBe(false);
+    expect(passesHybridCut(signal(0, 0.9, 5), { ...precise, semanticAlone: { similarity: 0.3, z: 2.1 } })).toBe(true);
   });
 
   it('rejects a candidate whose signals are not numbers', () => {
-    expect(passesHybridCut({ lexical: Number.NaN, z: 3 })).toBe(false);
-    expect(passesHybridCut({ lexical: 6, z: Number.NaN })).toBe(false);
+    expect(passesHybridCut(signal(Number.NaN, 0.5, 3))).toBe(false);
+    expect(passesHybridCut(signal(6, Number.NaN, 3))).toBe(false);
+    expect(passesHybridCut(signal(6, 0.5, Number.POSITIVE_INFINITY))).toBe(false);
   });
 
-  it('defaults to the calibrated cut', () => {
-    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 5, keywordMin: 4, semanticZ: 1 });
+  it('defaults to the recall-first cut', () => {
+    expect(DEFAULT_HYBRID_CUT).toEqual({ keywordStrong: 1, keywordMin: 1, semanticZ: 0, semanticAlone: { similarity: 0.25, z: 2 } });
+    expect(DEFAULT_ACTIVE_LIMIT).toBe(8);
   });
 });

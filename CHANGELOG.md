@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8 — 2026-11-27
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Make the active skill router's default cut recall-first, per the owner's rule that a missing skill costs more than an extra one: any shared keyword selects, and meaning alone selects at similarity 0.25 and z 2 (`POP_AGENT_SKILL_ROUTER_ACTIVE_SEMANTIC_ALONE_SIMILARITY`, `…_SEMANTIC_ALONE_Z`, or `off`). The default limit rises from 5 to 8. The 0.3.7 precision-oriented cut remains available through the same settings.
+
 ## 0.3.7 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

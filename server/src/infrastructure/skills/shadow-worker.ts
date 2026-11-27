@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { createSkillRouter, SkillRouterError, type SkillRouter } from '@viniciusbuscacio/skill-router';
 import type { CandidatePolicy, ShadowSnapshot } from '../../application/ports/skill-shadow.js';
-import { passesHybridCut } from '../../domain/skills/hybrid-cut.js';
+import { passesHybridCut, type HybridCut } from '../../domain/skills/hybrid-cut.js';
 import { prepareProjection } from './shadow-projection.js';
 
 // Dedicated fork: no provider credentials inherited, no library text on stdout/stderr.
@@ -13,14 +13,24 @@ let busy = false;
 function send(message: object): void {
   try { if (process.connected) process.send?.(message, () => undefined); } catch { /* Parent already closed. */ }
 }
-process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; prompt?: string; k?: number; policy?: CandidatePolicy }) => {
+process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; cut?: HybridCut; prompt?: string; k?: number; policy?: CandidatePolicy }) => {
   if (busy) { send({ id: message.id, ok: false }); return; }
   busy = true;
   void (async () => {
     if (message.type === 'init' && message.snapshot && message.root && message.model && !router) {
       const projection = await prepareProjection(message.root, message.model, message.snapshot, message.vault);
       mapping = new Map([...projection.mapping].map(([name, slug]) => [join(projection.directory, name, 'SKILL.md'), slug]));
-      router = await createSkillRouter({ skillsDirectory: projection.directory, cache: { directory: projection.cache }, watch: false, model: { allowDownloads: false, cacheDirectory: message.model } });
+      // The library decides which candidates are "relevant" before Pop's cut sees
+      // any of them, so its gates are opened exactly as far as that cut can
+      // reach: the lower keyword bar, and the meaning-alone bars when that leg
+      // is on. Left at their defaults, a candidate with no shared keyword could
+      // never arrive to be judged.
+      const cut = message.cut;
+      const thresholds = cut === undefined ? undefined : {
+        lexical: Math.min(cut.keywordStrong, cut.keywordMin),
+        ...(cut.semanticAlone === undefined ? {} : { semantic: cut.semanticAlone.similarity, z: cut.semanticAlone.z }),
+      };
+      router = await createSkillRouter({ skillsDirectory: projection.directory, cache: { directory: projection.cache }, watch: false, model: { allowDownloads: false, cacheDirectory: message.model }, ...(thresholds === undefined ? {} : { thresholds }) });
       send({ id: message.id, ok: true });
     } else if (message.type === 'query' && router && typeof message.prompt === 'string' && Number.isInteger(message.k)) {
       const hybrid = message.policy?.type === 'hybrid' ? message.policy.cut : undefined;
