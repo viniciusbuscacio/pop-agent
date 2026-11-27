@@ -7,6 +7,7 @@ import { checkNativeRuntime, extractRuntime, fileHash, git, glibcVersion, prepar
 import { installPreparedCheckout, parseInstallArguments, systemdCommandIdentity } from './install-systemd.ts';
 
 import { installEvent } from './install-journal.ts';
+import { KEPT_SERVER_GENERATIONS, pruneServerReleases } from './server-release-retention.ts';
 
 installEvent('runtime-preflight', { node: process.version, architecture: process.arch });
 const source = resolve(import.meta.dirname, '..');
@@ -127,6 +128,20 @@ try {
         if (!recovered) throw new Error('Rollback bootstrap verification failed');
       }
       throw error;
+    }
+    // Only after a successful activation, and never fatal: the new generation
+    // is already serving, so a failed cleanup is a note, not a failed install.
+    // The generation systemd reports is protected as well as the one just
+    // activated; they are the same path unless something is badly off, and
+    // then deleting either would be the wrong call.
+    try {
+      const running = execFileSync('systemctl', ['show', 'pop-agent-service', '-p', 'WorkingDirectory', '--value'], { encoding: 'utf8' }).trim();
+      const pruned = pruneServerReleases(base, [activated, running]);
+      installEvent('release-retention', { removed: pruned.removed.length, failed: pruned.failed.length });
+      if (pruned.removed.length > 0) console.log(`Removed ${String(pruned.removed.length)} superseded server release item(s); the newest ${String(KEPT_SERVER_GENERATIONS)} generations are kept.`);
+      if (pruned.failed.length > 0) console.error(`Could not remove ${String(pruned.failed.length)} superseded server release item(s); remove them manually from ${base}.`);
+    } catch {
+      console.error('Skipped superseded-release cleanup; the installation itself succeeded.');
     }
   } else console.log('Verified prebuilt installation without npm, Go, Python, or compilers.');
   installEvent('runtime-complete');

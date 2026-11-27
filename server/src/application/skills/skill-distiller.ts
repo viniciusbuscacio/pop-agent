@@ -126,7 +126,34 @@ export interface SkillDistillerDeps {
   enabled: () => boolean;
   everyMs: () => number;
   idleMs?: number;
+  /** How long one creator or reviewer completion may take; see {@link COMPLETION_TIMEOUT_MS}. */
+  completionTimeoutMs?: number;
   onJournal?: (line: string) => void;
+}
+
+/**
+ * The longest one completion may take before the attempt gives up on it.
+ *
+ * An attempt is `running` for exactly as long as its completion is awaited,
+ * and the job is serialized: a provider call that never settles would hold
+ * that one row in `running` and stop every later distillation behind it, with
+ * nothing in the log. Fifteen minutes is far past the slowest real answer --
+ * these are two bounded calls -- and short enough that the next tick retries.
+ * The timeout fails the attempt as an ordinary provider failure, which does
+ * not move the watermark.
+ */
+export const COMPLETION_TIMEOUT_MS = 15 * 60_000;
+
+function bounded<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`The completion did not answer within ${String(Math.round(ms / 1_000))} seconds.`));
+    }, ms);
+    work.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error('unknown')); },
+    );
+  });
 }
 
 /**
@@ -144,6 +171,10 @@ export class SkillDistiller implements MaintenanceJob {
   readonly name = 'skill-distiller';
 
   constructor(private readonly deps: SkillDistillerDeps) {}
+
+  private complete(...args: Parameters<SkillDistillerDeps['complete']>): Promise<string> {
+    return bounded(this.deps.complete(...args), this.deps.completionTimeoutMs ?? COMPLETION_TIMEOUT_MS);
+  }
 
   /**
    * A getter, not a field: the interval lives in Settings, and the scheduler
@@ -252,7 +283,7 @@ export class SkillDistiller implements MaintenanceJob {
 
     let answer: string;
     try {
-      answer = await this.deps.complete(
+      answer = await this.complete(
         {
           prompt: buildDistillPrompt(
             window,
@@ -329,7 +360,7 @@ export class SkillDistiller implements MaintenanceJob {
       if (prepared.length > 0) {
         let reviewAnswer: string;
         try {
-          reviewAnswer = await this.deps.complete(
+          reviewAnswer = await this.complete(
             { prompt: buildReviewPrompt(window, prepared.map((entry) => entry.envelope)), maxTokens: 2_000 },
             { provider: chat.provider, purpose: 'auto_skill_reviewer' },
           );

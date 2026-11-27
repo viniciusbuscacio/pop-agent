@@ -620,6 +620,13 @@ queueDrain.service = queuedMessages;
 // Reconcile potentially-started work before admitting ordinary durable follow-ups.
 runs.recover();
 queuedMessages.drainAll();
+// A distillation attempt only runs inside this process, so one still marked
+// running at boot belongs to a process that is gone. Close it before the
+// scheduler starts, or it reads as in progress forever.
+const interruptedDistillations = context.distillation.failInterruptedAttempts(new Date(systemClock.now()).toISOString());
+if (interruptedDistillations > 0) {
+  console.log(`pop distiller: closed ${String(interruptedDistillations)} attempt(s) interrupted by a restart`);
+}
 
 // Background tasks (docs/specs/Spec-Pop-General.md §21): the rows, the queue that runs them, and
 // the daily housekeeping that rides the same tick. The sweep is internal --

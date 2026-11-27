@@ -121,6 +121,9 @@ class MemoryMarks implements DistillationRepo {
     const current = this.history.get(id);
     if (current !== undefined) this.history.set(id, { ...current, state: 'running', startedAt: at });
   }
+  failInterruptedAttempts(): number {
+    return 0;
+  }
   queueRetry(sourceId: string, id: string, at: string): DistillationAttempt | undefined {
     const source = this.history.get(sourceId);
     if (source === undefined) return undefined;
@@ -240,6 +243,7 @@ function harness(options: {
   embedder?: Embedder;
   vectors?: StoredSkillVector[];
   tailReads?: { count: number };
+  completionTimeoutMs?: number;
 } = {}): Harness {
   const marks = new MemoryMarks();
   const revisions = new MemoryRevisions();
@@ -283,6 +287,7 @@ function harness(options: {
     clock: { now: () => NOW },
     enabled: () => options.mode !== 'disabled',
     everyMs: () => 600_000,
+    ...(options.completionTimeoutMs === undefined ? {} : { completionTimeoutMs: options.completionTimeoutMs }),
     onJournal: (line) => journal.push(line),
   });
 
@@ -294,6 +299,18 @@ describe('SkillDistiller', () => {
 
   beforeEach(() => {
     world = harness();
+  });
+
+  it('gives up on a completion that never answers instead of running forever', async () => {
+    world = harness({ answer: () => new Promise<string>(() => { /* a provider that hangs */ }), completionTimeoutMs: 20 });
+
+    await world.distiller.run();
+
+    const [attempt] = world.marks.attempts();
+    expect(attempt).toMatchObject({ state: 'failed', outcome: 'failed', errorCode: 'provider_failure' });
+    expect(attempt?.errorMessage).toMatch(/did not answer/);
+    // A provider failure is the one outcome that leaves the window to be read again.
+    expect(world.marks.get('c1')).toBeUndefined();
   });
 
   it('publishes a reviewed candidate directly as an active Auto-Skill', async () => {

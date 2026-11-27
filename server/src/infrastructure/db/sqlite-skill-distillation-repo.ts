@@ -146,6 +146,18 @@ export class SqliteDistillationRepo implements DistillationRepo {
       .run(at, id);
   }
 
+  failInterruptedAttempts(at: string): number {
+    return this.db
+      .prepare(
+        `UPDATE skill_distillation_attempts
+            SET state = 'failed', outcome = 'failed', error_code = 'interrupted',
+                error_message = 'The server stopped before this attempt finished.',
+                finished_at = ?
+          WHERE state = 'running'`,
+      )
+      .run(at).changes;
+  }
+
   queueRetry(sourceId: string, id: string, at: string): DistillationAttempt | undefined {
     const source = this.attempt(sourceId);
     if (source === undefined || !isRetryable(source)) return undefined;

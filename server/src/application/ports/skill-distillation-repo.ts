@@ -117,6 +117,15 @@ export interface DistillationRepo {
   /** Oldest manual retry waiting for the distiller, if any. */
   nextQueuedAttempt(): DistillationAttempt | undefined;
   markAttemptRunning(id: string, at: string): void;
+  /**
+   * Closes every attempt still marked `running` as failed with the code
+   * `interrupted`, and says how many there were. Attempts only ever run inside
+   * the server process, so at boot a running one has no owner left: the
+   * process that started it is gone and nothing will ever finish it. Queued
+   * retries are untouched -- they have not started. The watermark is not
+   * moved, so the same window is read again on a later tick.
+   */
+  failInterruptedAttempts(at: string): number;
   /** Clones an exact old window into the retry queue. */
   queueRetry(sourceId: string, id: string, at: string): DistillationAttempt | undefined;
 }

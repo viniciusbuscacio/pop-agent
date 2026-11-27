@@ -90,6 +90,29 @@ describe('SqliteDistillationRepo', () => {
     });
   });
 
+  it('closes the attempts a restart left running, and only those', () => {
+    const start = (id: string, state?: 'queued' | 'running'): void =>
+      marks.startAttempt({
+        id, chatId: 'chat-1', chatTitle: 'Chat', throughMessageId: 'm9', trigger: 'automatic',
+        requested: false, ...(state === undefined ? {} : { state }), startedAt: '2026-08-17T20:06:49.000Z',
+      });
+    start('orphan');
+    start('waiting', 'queued');
+    start('done');
+    marks.finishAttempt('done', { state: 'completed', outcome: 'nothing', finishedAt: '2026-08-17T20:07:00.000Z' });
+
+    expect(marks.failInterruptedAttempts('2026-11-27T15:00:00.000Z')).toBe(1);
+
+    expect(marks.attempt('orphan')).toMatchObject({
+      state: 'failed', outcome: 'failed', errorCode: 'interrupted', finishedAt: '2026-11-27T15:00:00.000Z',
+    });
+    expect(marks.attempt('waiting')?.state).toBe('queued');
+    expect(marks.attempt('done')).toMatchObject({ state: 'completed', finishedAt: '2026-08-17T20:07:00.000Z' });
+    // Nothing left to close, and a failed attempt can be retried from Settings.
+    expect(marks.failInterruptedAttempts('2026-11-27T15:01:00.000Z')).toBe(0);
+    expect(marks.queueRetry('orphan', 'again', '2026-11-27T15:02:00.000Z')?.state).toBe('queued');
+  });
+
   it('queues at most one retry of a retryable window', () => {
     marks.startAttempt({
       id: 'source', chatId: 'chat-1', chatTitle: 'Chat', throughMessageId: 'm9',

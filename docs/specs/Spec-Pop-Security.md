@@ -191,9 +191,17 @@ Cache metadata never replaces the live path jail for file bodies or mutations.
 Every web result, file/note/history retrieval, MCP result and tool output is
 external data. The deterministic sanitizer:
 
-- strips soft-hyphen, zero-width, bidi and Unicode tag controls;
+- strips soft-hyphen, zero-width, bidi and Unicode tag controls, and always
+  reports the removal as a warning;
+- raises risk for that removal only when it is evidence of hidden text: any
+  Unicode tag character or bidi override, four layout marks in a row, or at
+  least sixteen marks that are also at least 1% of the text. A zero-width
+  joiner between emoji parts is never counted. Isolated direction marks,
+  embeddings around a number and joined emoji are ordinary page layout;
 - normalizes NFC and accent-folds only for pattern matching;
-- extracts URLs and flags long Base64 payloads;
+- extracts URLs and flags long Base64 payloads in prose. A run inside a URL
+  or a JWT-shaped token is not a long-payload signal, but is still decoded
+  and read by the next rule;
 - decodes a bounded number/size of plausible Base64 text runs once;
 - detects multilingual instruction override, persona hijack, prompt/secret
   exfiltration, covert action, markup smuggling and destructive bait;

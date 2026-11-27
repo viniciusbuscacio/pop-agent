@@ -229,7 +229,15 @@ using narrow sudo commands. The service uses the verified generation and its
 managed Node and Whisper paths plus the bundled `POP_AGENT_FFMPEG`, offline pi bookkeeping, loopback-only binding
 and bounded restart. A final health check and systemd active check are mandatory.
 Failed replacement activation restores the previous unit/launcher and restarts
-that service. Older generations remain available; there is no automatic deletion.
+that service. After a successful activation the installer keeps the three
+newest generations by activation time, always including the one just activated
+and the one systemd reports as running, and deletes older generations together
+with cached archives no surviving generation uses. Only entries the installer
+names (`<version>-<architecture>-<activation time>` and
+`<sha256>-pop-agent-<version>-linux-<architecture>.tar.gz`) are candidates;
+symlinks and anything else beside them are left untouched. Retention never runs
+after a failed or rolled-back activation, or in `--verify-only`, and its own
+failure is reported without failing the installation.
 The existing explicit server/pi update validation is unchanged by this fresh
 installation path and still requires its own preparation receipt.
 

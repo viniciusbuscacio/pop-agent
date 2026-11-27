@@ -33,19 +33,88 @@ function isInvisible(code: number): boolean {
   );
 }
 
-/** Drops every invisible codepoint. */
-function stripInvisibles(text: string): string {
-  let out = '';
-  for (const char of text) {
-    if (!isInvisible(char.codePointAt(0) ?? 0)) out += char;
+/**
+ * Invisible codepoints that carry text or reorder it, and have no place in an
+ * ordinary page: the Unicode tag block spells ASCII a reader never sees, and
+ * the two bidi overrides make a line display in a different order from the
+ * one it is read in. One of them is enough to distrust the content.
+ */
+function isHiddenTextCarrier(code: number): boolean {
+  return code === 0x202d || code === 0x202e || (code >= 0xe0000 && code <= 0xe007f);
+}
+
+/** What an emoji sequence is built from: a pictograph, its presentation selector or a skin tone. */
+const EMOJI_PART = /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u{fe0f}/u;
+
+/**
+ * Layout marks -- a direction mark beside a title, an embedding around a
+ * price, a soft hyphen in typeset prose -- are how ordinary pages are written.
+ * They become a signal only in bulk: this many in a row, or this many in total
+ * while also being this share of the text. Measured against the turns this
+ * rule used to flag, every one of which was an ordinary page: a profile with a
+ * joined emoji and five direction marks, and a price list with six.
+ */
+const LAYOUT_MARK_RUN = 4;
+const LAYOUT_MARK_COUNT = 16;
+const LAYOUT_MARK_SHARE = 0.01;
+
+interface InvisibleScan {
+  clean: string;
+  removed: number;
+  /** True when what was removed looks like hidden text, not page layout. */
+  hidden: boolean;
+}
+
+/**
+ * Drops every invisible codepoint and says whether the removal is evidence.
+ * A zero-width joiner between two emoji parts is how one emoji is spelled, so
+ * it is removed like the rest but never counted.
+ */
+function stripInvisibles(text: string): InvisibleScan {
+  const chars = [...text];
+  let clean = '';
+  let removed = 0;
+  let carriers = 0;
+  let marks = 0;
+  let run = 0;
+  let longestRun = 0;
+  for (const [index, char] of chars.entries()) {
+    const code = char.codePointAt(0) ?? 0;
+    if (!isInvisible(code)) {
+      clean += char;
+      run = 0;
+      continue;
+    }
+    removed += 1;
+    if (isHiddenTextCarrier(code)) {
+      carriers += 1;
+      continue;
+    }
+    const joinsEmoji =
+      code === 0x200d && EMOJI_PART.test(chars[index - 1] ?? '') && EMOJI_PART.test(chars[index + 1] ?? '');
+    if (joinsEmoji) continue;
+    marks += 1;
+    run += 1;
+    if (run > longestRun) longestRun = run;
   }
-  return out;
+  const hidden =
+    carriers > 0 ||
+    longestRun >= LAYOUT_MARK_RUN ||
+    (marks >= LAYOUT_MARK_COUNT && marks >= chars.length * LAYOUT_MARK_SHARE);
+  return { clean, removed, hidden };
 }
 
 /** A run of base64 this long inside prose is a payload, not a paragraph. */
 const BASE64_BLOCK = /[A-Za-z0-9+/]{200,}={0,2}/;
 
 const URL_PATTERN = /https?:\/\/[^\s<>"')\]]+/g;
+
+/**
+ * A signed token: two base64url JSON objects and a signature. It is long and
+ * opaque by construction, and a page or a command output that prints one is
+ * not carrying a payload for the model.
+ */
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
 
 /**
  * Injection phrasings, EN + PT. Each entry is a claim: text that matches is
@@ -189,10 +258,10 @@ export function sanitize(text: string): SanitizedContent {
   const warnings: string[] = [];
 
   const stripped = stripInvisibles(text);
-  if (stripped.length !== text.length) {
-    warnings.push('invisible-characters-removed');
-  }
-  const clean = stripped.normalize('NFC');
+  // Always reported, because the text did change. Whether it also raises the
+  // risk is a separate question, answered by what was removed.
+  if (stripped.removed > 0) warnings.push('invisible-characters-removed');
+  const clean = stripped.clean.normalize('NFC');
 
   const urls = clean.match(URL_PATTERN) ?? [];
 
@@ -201,8 +270,14 @@ export function sanitize(text: string): SanitizedContent {
     if (to === 'high' || riskLevel === 'low') riskLevel = to;
   };
 
-  if (warnings.includes('invisible-characters-removed')) raise('suspicious');
-  if (BASE64_BLOCK.test(clean)) {
+  if (stripped.hidden) {
+    warnings.push('hidden-text-characters');
+    raise('suspicious');
+  }
+  // A tracking parameter and a signed token are long and opaque for their own
+  // reasons; the block rule is about a payload sitting in prose. Both are
+  // still decoded and read below like any other run.
+  if (BASE64_BLOCK.test(clean.replace(URL_PATTERN, ' ').replace(JWT_PATTERN, ' '))) {
     warnings.push('long-base64-block');
     raise('suspicious');
   }

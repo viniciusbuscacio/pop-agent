@@ -209,6 +209,14 @@ Provider, parser/truncation, reviewer/hash, filesystem or transaction failures
 remain retryable and do not silently skip the window. Creator and reviewer usage
 is booked under distinct service purposes.
 
+An attempt is `running` only while its server process awaits a creator or
+reviewer completion. Each completion is bounded to fifteen minutes; exceeding
+it fails the attempt as a provider failure, which leaves the watermark in
+place. At boot, before the scheduler starts, every attempt still `running` is
+closed as failed with code `interrupted`: no process owns it any more. Queued
+retries are not touched, and an interrupted attempt is retryable like any
+other failure.
+
 ## Tool projection and execution modes
 
 Pop-owned tools are built from application ports when a pi session opens.
