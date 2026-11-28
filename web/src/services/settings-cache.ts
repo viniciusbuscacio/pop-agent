@@ -5,7 +5,7 @@ let generation = 0;
 type Schema = 'string' | 'number' | 'boolean' | readonly Schema[] | { [key: string]: Schema };
 const windowSchema: Schema = { usedPercent: 'number', windowSeconds: 'number', resetAt: 'number' };
 const schemas: Record<string, Schema> = {
-  settings: { language: 'string', defaultProvider: 'string', defaultModel: 'string', customInstructions: 'string', voiceModel: 'string', voiceCleanup: 'boolean', voiceCleanupModel: 'string', autoSkillsEnabled: 'boolean', 'ownerLanguage?': 'string', 'detectedOwnerLanguage?': 'string', piUpdatePolicy: 'string' },
+  settings: { language: 'string', defaultProvider: 'string', defaultModel: 'string', customInstructions: 'string', voiceModel: 'string', voiceCleanup: 'boolean', voiceCleanupModel: 'string', 'voiceEngine?': 'string', 'voiceCloudModel?': 'string', autoSkillsEnabled: 'boolean', 'ownerLanguage?': 'string', 'detectedOwnerLanguage?': 'string', piUpdatePolicy: 'string' },
   memory: { doc: 'string', hasBackup: 'boolean' },
   providers: { providers: [{ id: 'string', name: 'string', authType: 'string', configured: 'boolean', defaultModel: 'string', serviceModel: 'string', allowCustomModel: 'boolean', 'baseURL?': 'string', 'custom?': 'boolean', order: 'number', enabled: 'boolean', 'authErrorAt?': 'string' }] },
   devices: { machines: [{ machineId: 'string', hostname: 'string', platform: 'string', arch: 'string', clientVersion: 'string', enabled: 'boolean' }] },

@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { settingsResources } from '../services/settings-resources';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SettingsDTO } from '@pop-agent/shared';
+import { SettingsPage } from './settings-page';
+
+const read = vi.fn();
+const update = vi.fn();
+const providers = vi.fn();
+
+vi.mock('../services/pwa-update', () => ({
+  applyUpdate: vi.fn(),
+  checkForUpdateNow: vi.fn(),
+}));
+
+vi.mock('../services/settings', () => ({
+  settingsService: {
+    read: () => read() as Promise<SettingsDTO>,
+    update: (patch: Partial<SettingsDTO>) => update(patch) as Promise<SettingsDTO>,
+  },
+}));
+
+vi.mock('../services/providers', async (original) => ({
+  ...(await original<typeof import('../services/providers')>()),
+  providersService: { list: () => providers() as Promise<unknown> },
+}));
+
+vi.mock('../services/voice', () => ({
+  voiceService: { models: () => Promise.resolve({ models: [], selected: 'base' }), select: vi.fn() },
+}));
+
+const SETTINGS: SettingsDTO = {
+  language: 'en',
+  defaultProvider: 'openai-codex',
+  defaultModel: 'test',
+  customInstructions: '',
+  voiceModel: 'base',
+  voiceCleanup: false,
+  voiceCleanupModel: '',
+  voiceEngine: 'local',
+  voiceCloudModel: 'gpt-transcribe',
+  autoSkillsEnabled: false,
+  piUpdatePolicy: 'recommended',
+};
+
+function openai(configured: boolean) {
+  return { providers: [{ id: 'openai', name: 'OpenAI', authType: 'api-key', configured, defaultModel: 'm', serviceModel: 'm', allowCustomModel: true, order: 0, enabled: true }] };
+}
+
+beforeEach(() => {
+  settingsResources.clear();
+  window.history.replaceState({}, '', '/settings?section=audio');
+  read.mockReset().mockResolvedValue(SETTINGS);
+  providers.mockReset().mockResolvedValue(openai(true));
+  update.mockReset().mockImplementation((patch: Partial<SettingsDTO>) =>
+    Promise.resolve({ ...SETTINGS, ...patch }),
+  );
+});
+
+afterEach(cleanup);
+
+describe('Settings voice engine', () => {
+  it('starts on the server and says audio stays there', async () => {
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    const select = await screen.findByTestId('voice-engine') as HTMLSelectElement;
+    expect(select.value).toBe('local');
+    expect(screen.getByText(/never leave your server/)).toBeTruthy();
+    expect(screen.queryByTestId('voice-engine-key-missing')).toBeNull();
+  });
+
+  it('switches to OpenAI and discloses where the audio goes', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    await user.selectOptions(await screen.findByTestId('voice-engine'), 'openai');
+
+    await waitFor(() => { expect(update).toHaveBeenCalledWith({ voiceEngine: 'openai' }); });
+    await waitFor(() => { expect(screen.getByText(/sent to OpenAI \(gpt-transcribe\)/)).toBeTruthy(); });
+    expect(screen.queryByTestId('voice-engine-key-missing')).toBeNull();
+  });
+
+  it('warns when OpenAI is selected without an API key', async () => {
+    read.mockResolvedValue({ ...SETTINGS, voiceEngine: 'openai' });
+    providers.mockResolvedValue(openai(false));
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    expect(await screen.findByTestId('voice-engine-key-missing')).toBeTruthy();
+  });
+
+  it('treats a server older than the field as local', async () => {
+    const older: SettingsDTO = { ...SETTINGS };
+    delete older.voiceEngine;
+    delete older.voiceCloudModel;
+    read.mockResolvedValue(older);
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    expect((await screen.findByTestId('voice-engine') as HTMLSelectElement).value).toBe('local');
+  });
+});

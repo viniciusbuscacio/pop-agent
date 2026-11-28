@@ -220,6 +220,8 @@ async function run(base: string): Promise<void> {
     voiceModel: 'base',
     voiceCleanup: false,
     voiceCleanupModel: '',
+    voiceEngine: 'local',
+    voiceCloudModel: 'gpt-transcribe',
     autoSkillsEnabled: false,
     ownerLanguage: 'pt',
     piUpdatePolicy: 'recommended',

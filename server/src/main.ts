@@ -39,7 +39,7 @@ import { OAuthFlowService } from './application/providers/oauth-flow-service.js'
 import { FileOAuthCooldownStore } from './infrastructure/providers/oauth-cooldown-file.js';
 import { ProviderCooldown } from './application/providers/provider-cooldown.js';
 import { ProviderService } from './application/providers/provider-service.js';
-import { billsPerToken } from './application/providers/provider-definitions.js';
+import { billsPerToken, providerDefinition } from './application/providers/provider-definitions.js';
 import { SettingsService } from './application/settings/settings-service.js';
 import { TaskScheduler } from './application/tasks/task-scheduler.js';
 import { TaskService } from './application/tasks/task-service.js';
@@ -114,6 +114,8 @@ import {
   gitCommit,
 } from './infrastructure/update/git-deployment.js';
 import { WhisperTranscriber } from './infrastructure/voice/whisper-transcriber.js';
+import { OpenAITranscriber } from './infrastructure/voice/openai-transcriber.js';
+import { SelectingTranscriber } from './application/voice/selecting-transcriber.js';
 import { createApp } from './interface/http/app.js';
 import { McpService } from './application/mcp/mcp-service.js';
 import { A2aService } from './application/a2a/a2a-service.js';
@@ -787,7 +789,7 @@ const piActivation = new PiActivationService({
 // The model is selected in Settings and downloaded on demand; POP_AGENT_WHISPER_MODEL
 // still pins an explicit path for an operator who wants one.
 const voiceModels = new WhisperModelStore(join(context.dataDir, 'voice-models'));
-const transcriber = new WhisperTranscriber({
+const localTranscriber = new WhisperTranscriber({
   whisperCli: process.env['POP_AGENT_WHISPER_CLI'] ?? 'whisper-cli',
   ffmpeg: process.env['POP_AGENT_FFMPEG'] ?? (existsSync(fileURLToPath(new URL('./audio/ffmpeg', import.meta.url)))
     ? fileURLToPath(new URL('./audio/ffmpeg', import.meta.url)) : 'ffmpeg'),
@@ -796,6 +798,18 @@ const transcriber = new WhisperTranscriber({
     if (override !== undefined && override.length > 0) return Promise.resolve(override);
     return voiceModels.ensure(settings.read().voiceModel);
   },
+});
+// The optional cloud route, for speed. It uses the OpenAI API key (the Codex
+// subscription sign-in cannot call this endpoint) and never changes the chat
+// model. Local stays the default; there is no fallback in either direction.
+const transcriber = new SelectingTranscriber({
+  engine: () => settings.read().voiceEngine,
+  local: localTranscriber,
+  openai: new OpenAITranscriber({
+    apiKey: () => providers.apiKey('openai'),
+    model: () => settings.read().voiceCloudModel,
+    baseURL: providerDefinition('openai')?.baseURL ?? 'https://api.openai.com/v1',
+  }),
 });
 // The best-effort LLM pass that cleans a raw transcript (§14).
 const voiceCleanup = new VoiceCleanup({

@@ -41,6 +41,7 @@ import { chatsService } from '../services/chats';
 import { passkeyService } from '../services/passkey';
 import { pushService } from '../services/push';
 import { voiceService, type VoiceModelStatus } from '../services/voice';
+import { providersService } from '../services/providers';
 import { serverService } from '../services/server';
 import { settingsService } from '../services/settings';
 import { skillsService } from '../services/skills';
@@ -699,6 +700,7 @@ function distillerLine(status: DistillerStatusDTO): string {
 function AudioSection() {
   return (
     <div className="flex flex-col gap-4">
+      <VoiceEngineCard />
       <VoiceModelCard />
       <VoiceCleanupCard />
     </div>
@@ -774,6 +776,64 @@ function AutoSkillsSection() {
         </Select>
       </Card>
     </div>
+  );
+}
+
+/**
+ * Where recordings become text (docs/specs/Spec-Pop-Frontend.md, "Composer,
+ * pending input and voice"). The server's own whisper is the default; OpenAI
+ * is an explicit, faster alternative that sends the audio off the server.
+ */
+function VoiceEngineCard() {
+  const [settings, setSettings] = useState<SettingsDTO | undefined>(undefined);
+  const [keyConfigured, setKeyConfigured] = useState<boolean | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  useSettingsLoad('settings', () => settingsService.read(), setSettings);
+  useSettingsLoad('providers', () => providersService.list(), ({ providers }) =>
+    setKeyConfigured(providers.find((provider) => provider.id === 'openai')?.configured ?? false));
+
+  async function choose(engine: 'local' | 'openai'): Promise<void> {
+    if (settings === undefined || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setSettings(await settingsService.update({ voiceEngine: engine }));
+    } catch {
+      setError(t('settings.general.saveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (settings === undefined) return null;
+  const engine = settings.voiceEngine ?? 'local';
+
+  return (
+    <Card className="flex flex-col gap-3">
+      <Select
+        id="voice-engine"
+        data-testid="voice-engine"
+        label={t('voice.engine')}
+        value={engine}
+        disabled={busy}
+        onChange={(event) => void choose(event.target.value === 'openai' ? 'openai' : 'local')}
+        className="w-full max-w-md"
+        hint={engine === 'openai'
+          ? t('voice.engineOpenaiNote', { model: settings.voiceCloudModel ?? '' })
+          : t('voice.engineLocalNote')}
+      >
+        <option value="local">{t('voice.engineLocal')}</option>
+        <option value="openai">{t('voice.engineOpenai')}</option>
+      </Select>
+      {engine === 'openai' && keyConfigured === false ? (
+        <p role="alert" data-testid="voice-engine-key-missing" className="text-sm text-[var(--danger)]">
+          {t('voice.engineKeyMissing')}
+        </p>
+      ) : null}
+      {error === undefined ? null : <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+    </Card>
   );
 }
 

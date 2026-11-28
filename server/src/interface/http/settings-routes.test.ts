@@ -37,6 +37,8 @@ const DEFAULT_DOC = {
   voiceModel: 'base',
   voiceCleanup: false,
   voiceCleanupModel: '',
+  voiceEngine: 'local',
+  voiceCloudModel: 'gpt-transcribe',
   autoSkillsEnabled: true,
   ownerLanguage: '',
   piUpdatePolicy: 'recommended',
@@ -142,6 +144,34 @@ describe('PUT /v1/settings', () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).piUpdatePolicy).toBe('latest');
+  });
+
+  it('keeps voice on the server by default and stores an explicit cloud choice', async () => {
+    expect((await (await authed('/v1/settings')).json()).voiceEngine).toBe('local');
+
+    const res = await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ voiceEngine: 'openai' }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ voiceEngine: 'openai', voiceCloudModel: 'gpt-transcribe' });
+
+    for (const patch of [{ voiceEngine: 'elsewhere' }, { voiceCloudModel: 'bad model/../id' }, { voiceCloudModel: '' }]) {
+      expect((await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify(patch) })).status).toBe(400);
+    }
+  });
+
+  it('does not move audio to or from the cloud when an older client saves the full document', async () => {
+    const oldClientDocument: Partial<typeof DEFAULT_DOC> = { ...DEFAULT_DOC };
+    delete oldClientDocument.voiceEngine;
+    delete oldClientDocument.voiceCloudModel;
+
+    // Stored local: a stale save cannot switch the cloud on.
+    await authed('/v1/settings', { method: 'PUT', body: JSON.stringify({ ...oldClientDocument, voiceCleanup: true }) });
+    expect((await (await authed('/v1/settings')).json()).voiceEngine).toBe('local');
+
+    // Stored openai: a stale save cannot switch it off or reset the model.
+    await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ voiceEngine: 'openai', voiceCloudModel: 'gpt-transcribe-next' }) });
+    const res = await authed('/v1/settings', { method: 'PUT', body: JSON.stringify({ ...oldClientDocument, voiceCleanup: false }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ voiceEngine: 'openai', voiceCloudModel: 'gpt-transcribe-next' });
   });
 
   it('rejects an unsupported language', async () => {

@@ -108,6 +108,7 @@ export interface SignOutOthersResponse {
  * (docs/specs/Spec-Pop-General.md §14).
  */
 export type PiUpdatePolicyDTO = 'keep-current' | 'recommended' | 'latest';
+export type VoiceEngineDTO = 'local' | 'openai';
 
 export interface SettingsDTO {
   language: 'en';
@@ -123,6 +124,14 @@ export interface SettingsDTO {
   voiceCleanup: boolean;
   /** Model for that pass; empty means the service model. */
   voiceCleanupModel: string;
+  /**
+   * Where recordings are transcribed: `local` (whisper.cpp on the server, the
+   * default) or `openai` (the recording is sent to OpenAI). Optional on input
+   * for a client older than the field; the server always returns it.
+   */
+  voiceEngine?: VoiceEngineDTO;
+  /** OpenAI transcription model, used only when `voiceEngine` is `openai`. */
+  voiceCloudModel?: string;
   /** Whether the reviewed background Auto-Skill pipeline is enabled (§8). */
   autoSkillsEnabled: boolean;
   /** The language the owner writes in (`pt`, `en`, ...); empty means inferred. Optional for a client older than the field. */

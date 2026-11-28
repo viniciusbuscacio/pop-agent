@@ -503,6 +503,28 @@ with any existing draft; if send/queue fails, the merged text becomes the
 recoverable draft. Audio is capped at 25 MB and only one transcription may run
 at a time. Leaving the chat stops an active recorder and its media tracks.
 
+Transcription has two engines, chosen in Settings → Voice (`voiceEngine`):
+
+- `local` (default): FFmpeg and whisper.cpp on the server's own CPU. Audio
+  never leaves the server and no provider is needed.
+- `openai`: the server forwards the recording, in the container the browser
+  produced, to OpenAI's file transcription endpoint with the model in
+  `voiceCloudModel` (default `gpt-transcribe`). It exists for speed.
+
+The engine applies to microphone recordings and to attached audio files alike.
+Local stays the default across updates, and only an explicit owner choice
+enables the cloud engine: a full-document settings save from a client older
+than these fields keeps the stored engine and model. There is no fallback in
+either direction — a cloud failure never becomes a local run, and a local
+failure never sends audio out. The cloud engine uses the OpenAI API key stored
+for the `openai` provider; the Codex subscription sign-in cannot call that
+endpoint, and choosing the engine never changes the chat model. Settings states
+plainly that audio is sent to OpenAI and warns when no API key is configured.
+Failures reach the composer as fixed, actionable sentences chosen by status
+code; the provider's own message, the key, the audio and the transcript are
+never logged or echoed. The upload is bounded by a 60-second timeout and
+OpenAI's 25 MB limit. Cloud transcription spend is not shown in Usage.
+
 The slash menu and `/help` include `/loop <task>`. Selecting Loop inserts the
 prefix for editing; submitting it (including bare `/loop`) uses ordinary message
 send/queue/steering, preserving the execution mode. It never calls the native

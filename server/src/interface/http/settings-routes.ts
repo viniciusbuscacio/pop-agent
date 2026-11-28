@@ -27,6 +27,11 @@ const settingsSchema = z
     voiceModel: z.string().min(1).max(60),
     voiceCleanup: z.boolean(),
     voiceCleanupModel: z.string().max(200),
+    // Optional on input: an already-open PWA older than these fields saves the
+    // full document without them, and that must never move audio to or from
+    // the cloud. An absent field keeps the stored choice.
+    voiceEngine: z.enum(['local', 'openai']).optional(),
+    voiceCloudModel: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/).optional(),
     autoSkillsEnabled: z.boolean(),
     // Optional on input for a client older than the field.
     ownerLanguage: z.string().refine(isOwnerLanguageChoice).optional(),
@@ -72,6 +77,8 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
       voiceModel: parsed.data.voiceModel,
       voiceCleanup: parsed.data.voiceCleanup,
       voiceCleanupModel: parsed.data.voiceCleanupModel,
+      voiceEngine: parsed.data.voiceEngine ?? deps.settings.read().voiceEngine,
+      voiceCloudModel: parsed.data.voiceCloudModel ?? deps.settings.read().voiceCloudModel,
       autoSkillsEnabled: parsed.data.autoSkillsEnabled,
       ownerLanguage: parsed.data.ownerLanguage ?? deps.settings.read().ownerLanguage,
       piUpdatePolicy: parsed.data.piUpdatePolicy ?? deps.settings.read().piUpdatePolicy,
@@ -120,6 +127,8 @@ function toDto(settings: AppSettings, detected: string | undefined): SettingsDTO
     voiceModel: settings.voiceModel,
     voiceCleanup: settings.voiceCleanup,
     voiceCleanupModel: settings.voiceCleanupModel,
+    voiceEngine: settings.voiceEngine,
+    voiceCloudModel: settings.voiceCloudModel,
     autoSkillsEnabled: settings.autoSkillsEnabled,
     ownerLanguage: settings.ownerLanguage,
     ...(detected === undefined ? {} : { detectedOwnerLanguage: detected }),

@@ -11,6 +11,9 @@ import { DEFAULT_PROVIDER_ID } from '../providers/provider-definitions.js';
  * lives in the browser's localStorage.
  */
 export type PiUpdatePolicy = 'keep-current' | 'recommended' | 'latest';
+export type VoiceEngine = 'local' | 'openai';
+/** OpenAI's current file-transcription model (its older ones shut down 2027-02-26). */
+export const DEFAULT_VOICE_CLOUD_MODEL = 'gpt-transcribe';
 
 export interface AppSettings {
   language: 'en';
@@ -26,6 +29,10 @@ export interface AppSettings {
   voiceCleanup: boolean;
   /** Model for that pass; empty means the service model. */
   voiceCleanupModel: string;
+  /** Where recordings are transcribed. `local` never sends audio off the server. */
+  voiceEngine: VoiceEngine;
+  /** OpenAI transcription model, used only when `voiceEngine` is `openai`. */
+  voiceCloudModel: string;
   /** Whether background learning may create or update Auto-Skills (§8). */
   autoSkillsEnabled: boolean;
   /**
@@ -45,6 +52,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceModel: 'base',
   voiceCleanup: false,
   voiceCleanupModel: '',
+  voiceEngine: 'local',
+  voiceCloudModel: DEFAULT_VOICE_CLOUD_MODEL,
   autoSkillsEnabled: true,
   ownerLanguage: '',
   piUpdatePolicy: 'recommended',

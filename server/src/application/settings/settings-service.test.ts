@@ -28,6 +28,8 @@ describe('settings service', () => {
       voiceModel: 'small',
       voiceCleanup: true,
       voiceCleanupModel: 'openai/gpt-5-mini',
+      voiceEngine: 'openai' as const,
+      voiceCloudModel: 'gpt-transcribe',
       autoSkillsEnabled: true,
       ownerLanguage: 'pt',
       piUpdatePolicy: 'recommended' as const,

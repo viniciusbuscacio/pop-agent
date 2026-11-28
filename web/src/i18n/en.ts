@@ -946,6 +946,14 @@ export const en = {
   'files.deleteFolderConfirm':
     'Delete "{name}" and everything inside it — {count} file(s)? It all goes to the Trash for 30 days.',
   'settings.section.updates': 'Updates',
+  'voice.engine': 'Voice processing',
+  'voice.engineLocal': 'On this server (whisper)',
+  'voice.engineOpenai': 'OpenAI (faster, cloud)',
+  'voice.engineLocalNote': 'Recordings never leave your server. No tokens, no API key.',
+  'voice.engineOpenaiNote':
+    'Voice notes and audio files you attach are sent to OpenAI ({model}) and billed to your OpenAI API key — the ChatGPT subscription sign-in does not cover it. The chat model does not change.',
+  'voice.engineKeyMissing':
+    'No OpenAI API key is configured, so voice notes will fail. Add one under Models & Providers, or switch back to this server.',
   'voice.cleanup': 'Improve transcripts with AI',
   'voice.cleanupNote':
     'Off: the raw transcript is used as soon as whisper finishes. On: one model pass fixes punctuation and obvious mishears, at the cost of extra seconds per note.',
