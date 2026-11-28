@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { SHADOW_DIRECTORY, SHADOW_IDENTITY } from './infrastructure/skills/shadow-identity.js';
 import { SkillShadowService } from './application/skills/skill-shadow-service.js';
 import { VaultShadowSource } from './infrastructure/skills/shadow-source.js';
@@ -804,6 +804,37 @@ const localTranscriber = new WhisperTranscriber({
 // model. Local stays the default; there is no fallback in either direction.
 const transcriber = new SelectingTranscriber({
   engine: () => settings.read().voiceEngine,
+  models: () => ({ local: settings.read().voiceModel, openai: settings.read().voiceCloudModel }),
+  now: () => systemClock.now(),
+  // One line per voice note, with measurements only: never the audio or the
+  // words. A cloud transcription is also booked in the usage ledger, with the
+  // estimated price, so it shows up beside model spend.
+  report: (report) => {
+    const optional = (label: string, value: number | undefined, digits = 0): string =>
+      value === undefined ? '' : ` ${label}=${value.toFixed(digits)}`;
+    console.log(
+      `pop transcription: engine=${report.engine} model=${report.model} format=${report.format} ` +
+        `bytes=${String(report.audioBytes)} took=${String(report.tookMs)}ms` +
+        (report.audioSeconds === undefined ? '' : ` audio=${report.audioSeconds.toFixed(1)}s`) +
+        optional('in', report.tokensIn) + optional('out', report.tokensOut) +
+        (report.usd === undefined ? ' usd=unknown' : ` usd=${report.usd.toFixed(6)}`) +
+        (report.ok ? ' ok' : ` failed (${report.failure ?? 'failed'})`),
+    );
+    if (report.ok && report.engine === 'openai') {
+      context.llmRuns.record({
+        id: `stt-${randomBytes(8).toString('hex')}`,
+        chatId: '',
+        provider: 'openai',
+        model: report.model,
+        tokensIn: report.tokensIn ?? 0,
+        tokensOut: report.tokensOut ?? 0,
+        cost: report.usd ?? 0,
+        createdAt: new Date(systemClock.now()).toISOString(),
+        kind: 'service',
+        purpose: 'voice-transcription',
+      });
+    }
+  },
   local: localTranscriber,
   openai: new OpenAITranscriber({
     allowed: () => providers.allowsTranscription('openai'),

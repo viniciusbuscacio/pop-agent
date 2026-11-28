@@ -52,6 +52,20 @@ describe('openai transcriber', () => {
     expect(Buffer.from(await file.arrayBuffer()).toString()).toBe('fake audio');
   });
 
+  it('passes on the duration or the token counts OpenAI measured, and nothing it did not', async () => {
+    const byDuration = setup(() => Response.json({ text: 'hi', usage: { type: 'duration', seconds: 4.2 } }));
+    await expect(byDuration.transcriber.transcribeDetailed(JOB)).resolves.toEqual({ text: 'hi', audioSeconds: 4.2 });
+
+    const byTokens = setup(() => Response.json({ text: 'hi', usage: { type: 'tokens', input_tokens: 40, output_tokens: 9, total_tokens: 49 } }));
+    await expect(byTokens.transcriber.transcribeDetailed(JOB)).resolves.toEqual({ text: 'hi', tokensIn: 40, tokensOut: 9 });
+
+    const odd = setup(() => Response.json({ text: 'hi', usage: { seconds: 'soon', input_tokens: -1 } }));
+    await expect(odd.transcriber.transcribeDetailed(JOB)).resolves.toEqual({ text: 'hi' });
+
+    const none = setup();
+    await expect(none.transcriber.transcribeDetailed(JOB)).resolves.toEqual({ text: 'what was said' });
+  });
+
   it('names an iPhone recording so OpenAI recognises the container', async () => {
     const { transcriber, sent } = setup();
     await transcriber.transcribe({ ...JOB, format: 'mp4' });

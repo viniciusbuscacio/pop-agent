@@ -527,7 +527,19 @@ plainly that audio is sent to OpenAI and warns when no API key is configured.
 Failures reach the composer as fixed, actionable sentences chosen by status
 code; the provider's own message, the key, the audio and the transcript are
 never logged or echoed. The upload is bounded by a 60-second timeout and
-OpenAI's 25 MB limit. Cloud transcription spend is not shown in Usage.
+OpenAI's 25 MB limit.
+
+Every transcription, local or cloud, successful or not, writes one server log
+line (`pop transcription: ...`) with measurements only: engine, model,
+container format, audio bytes, elapsed milliseconds, and — when the engine
+reports them — audio seconds and token counts, plus the estimated price. The
+audio and the transcript are never logged. The price is the reported audio
+duration times the model's published per-minute rate; it is `unknown` when the
+duration or the rate is not known, zero for the local engine, and an estimate
+rather than an invoice. A successful cloud transcription is also recorded in the
+usage ledger as a `service` row with purpose `voice-transcription`, so its
+estimated cost appears in Usage under its model. Measuring never fails a
+voice note.
 
 The slash menu and `/help` include `/loop <task>`. Selecting Loop inserts the
 prefix for editing; submitting it (including bare `/loop`) uses ordinary message

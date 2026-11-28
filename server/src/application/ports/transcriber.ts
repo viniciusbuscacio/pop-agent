@@ -22,3 +22,18 @@ export interface Transcriber {
   /** The words that were said. Throws {@link TranscriberError} with words the user can act on. */
   transcribe(job: TranscriptionJob): Promise<string>;
 }
+
+/** What a transcription cost to produce, when the engine reports it. */
+export interface TranscriptionDetail {
+  text: string;
+  /** Length of the audio as the engine measured it, in seconds. */
+  audioSeconds?: number;
+  /** Token counts, for an engine that bills or reports by tokens. */
+  tokensIn?: number;
+  tokensOut?: number;
+}
+
+/** A transcriber that can also say what the work amounted to. */
+export interface DetailedTranscriber extends Transcriber {
+  transcribeDetailed(job: TranscriptionJob): Promise<TranscriptionDetail>;
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.9 — 2026-11-28
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Log every voice transcription with its engine, model, format, size, elapsed time and, when the engine reports them, audio duration and tokens, plus the estimated price. The audio and the words are never logged. Cloud transcriptions are also recorded in Usage with their estimated cost.
+
 ## 0.4.8 — 2026-11-28
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

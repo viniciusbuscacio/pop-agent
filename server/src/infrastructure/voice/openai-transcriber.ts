@@ -1,7 +1,8 @@
 import {
   TranscriberError,
+  type DetailedTranscriber,
+  type TranscriptionDetail,
   type TranscriptionJob,
-  type Transcriber,
 } from '../../application/ports/transcriber.js';
 
 /**
@@ -51,10 +52,14 @@ export interface OpenAITranscriberOptions {
   timeoutMs?: number;
 }
 
-export class OpenAITranscriber implements Transcriber {
+export class OpenAITranscriber implements DetailedTranscriber {
   constructor(private readonly options: OpenAITranscriberOptions) {}
 
   async transcribe(job: TranscriptionJob): Promise<string> {
+    return (await this.transcribeDetailed(job)).text;
+  }
+
+  async transcribeDetailed(job: TranscriptionJob): Promise<TranscriptionDetail> {
     const audio = Buffer.from(job.audioBase64, 'base64');
     if (audio.byteLength === 0) throw new TranscriberError('The recording was empty.');
     if (audio.byteLength > MAX_OPENAI_AUDIO_BYTES) {
@@ -110,8 +115,28 @@ export class OpenAITranscriber implements Transcriber {
     if (typeof text !== 'string') {
       throw new TranscriberError('OpenAI transcription returned an unreadable answer.');
     }
-    return text.replace(/\s+/g, ' ').trim();
+    return { text: text.replace(/\s+/g, ' ').trim(), ...usageOf(body) };
   }
+}
+
+/**
+ * OpenAI reports either the audio duration or token counts, depending on the
+ * model. Only finite, non-negative numbers are passed on; anything else is
+ * treated as not reported rather than guessed.
+ */
+function usageOf(body: unknown): Omit<TranscriptionDetail, 'text'> {
+  const usage = (body as { usage?: Record<string, unknown> } | undefined)?.usage;
+  if (usage === undefined || usage === null || typeof usage !== 'object') return {};
+  const number = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  const audioSeconds = number(usage['seconds']);
+  const tokensIn = number(usage['input_tokens']);
+  const tokensOut = number(usage['output_tokens']);
+  return {
+    ...(audioSeconds === undefined ? {} : { audioSeconds }),
+    ...(tokensIn === undefined ? {} : { tokensIn }),
+    ...(tokensOut === undefined ? {} : { tokensOut }),
+  };
 }
 
 /**
