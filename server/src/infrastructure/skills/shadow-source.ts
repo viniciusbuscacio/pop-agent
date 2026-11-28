@@ -3,14 +3,15 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ShadowSnapshot, ShadowSource } from '../../application/ports/skill-shadow.js';
 import type { SkillsRepo } from '../../application/ports/skills-repo.js';
+import type { OwnerTriggers } from './owner-triggers.js';
 
 /** Stat-only revision checks: never hash or reread the large bodies on every turn. */
 export class VaultShadowSource implements ShadowSource {
-  constructor(private readonly root: string, private readonly skills: SkillsRepo, private readonly mutation: () => number) {}
+  constructor(private readonly root: string, private readonly skills: SkillsRepo, private readonly mutation: () => number, private readonly triggers?: OwnerTriggers) {}
   revision(): string {
     const root = resolve(this.root);
     if (realpathSync(root) !== root) throw new Error('invalidprojection');
-    const hash = createHash('sha256').update(`pop-shadow-v1:${this.mutation()}`);
+    const hash = createHash('sha256').update(`pop-shadow-v1:${this.mutation()}:${this.triggers?.stamp() ?? 'none'}`);
     let count = 0;
     let contentBytes = 0n;
     const walk = (path: string, depth: number): void => {
@@ -35,7 +36,12 @@ export class VaultShadowSource implements ShadowSource {
   }
   snapshot(): ShadowSnapshot {
     const revision = this.revision();
-    const skills = this.skills.all().filter((skill) => !skill.pinned && skill.enabled !== false);
+    // Built-ins ship in English and cannot be edited in place; the owner's
+    // language reaches them through the triggers file, as routing text only.
+    const skills = this.skills.all().filter((skill) => !skill.pinned && skill.enabled !== false).map((skill) => {
+      const extra = skill.source === 'builtin' ? this.triggers?.for(skill.slug) : undefined;
+      return extra === undefined ? skill : { ...skill, whenToUse: `${skill.whenToUse} ${extra}` };
+    });
     let bytes = 0;
     if (skills.length > 2000) throw new Error('invalidprojection');
     for (const skill of skills) {

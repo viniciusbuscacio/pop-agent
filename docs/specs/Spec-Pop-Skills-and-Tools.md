@@ -351,11 +351,47 @@ them seven times. An announcement is a few hundred bytes and is made once:
   per-conversation ceiling: a conversation that keeps changing subject may
   come to know the whole vault, by the owner's choice.
 
-The router reads the current message together with the owner's ten previous
-messages in the same conversation, most recent first, each bounded to 600
-characters, in a query bounded to 6,000. Only the owner's messages are read.
-On 275 real message-to-skill pairs the right skill was among the first twenty
-candidates for 75% of messages read alone and 95% read in that context.
+The router reads a message in its conversation. It is given the message, the
+owner's previous messages in the same conversation (most recent first, at most
+nine, each bounded to 600 characters, the whole bounded to 6,000) and the
+conversation's title once it is no longer a generic "Chat N". Only the owner's
+messages are read. The library weighs them: the message counts ten and each
+earlier one a point less; the weighted conversation, the message alone and the
+title are three searches whose rankings are interleaved, so a change of
+subject is not outvoted by the conversation it left and a message that names
+nothing still finds its subject. Gluing the history into one string, as 0.4.0
+did, let old messages outvote the new one.
+
+Measured through the shipped library: on 60 hand-labelled production pairs
+the expected skill was available for 68% of messages before and 82% after, at
+3.4 extra announcements per message instead of 2.2; on 298 pairs derived from
+distillation history, 87% before and 92% after. The labelled sample is small
+and single-reviewer; these are tendencies on one owner's data.
+
+### Built-in skills in the owner's language
+
+The router matches words and the built-ins ship in English, so for an owner
+writing another language they were close to unreachable: in the labelled
+sample 58 of 60 expected skills were built-ins and 23 of 25 misses were
+theirs. A built-in file cannot be edited in place without freezing it at that
+version, so owner-language triggers live in `skill-triggers.json` in the data
+directory:
+
+```json
+{ "triggers": { "web-research": "Português: pesquisar na internet, buscar preços" } }
+```
+
+Each entry is appended to that built-in's `whenToUse` as routing text only;
+the stored skill is untouched. Entries for skills that are not built-ins are
+ignored, since the owner edits those in place. The file is untrusted input: at
+most 64 KiB and 200 entries, each collapsed to one line of at most 400
+characters and dropped if the sanitizer rates it above low risk. A missing or
+malformed file adds nothing and is never an error. A change to the file
+changes the vault revision, so the router reloads and the affected skills are
+announced again. With triggers for the nine built-ins, the labelled sample
+rises from 82% to 87%. Generating this file from the owner's detected language
+is not implemented; it is written by hand or by the agent at the owner's
+request.
 
 A use is the model opening a skill: `skill_read` records it. Routing and
 announcing record nothing, so a skill offered on every turn no longer looks

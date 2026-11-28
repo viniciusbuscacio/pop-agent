@@ -68,10 +68,12 @@ import { VoiceCleanup } from './application/voice/voice-cleanup.js';
 import { HybridMemory } from './application/memory/hybrid-memory.js';
 import { EmbeddingIndexer } from './application/memory/embedding-indexer.js';
 import { SkillRouterService } from './application/skills/skill-router-service.js';
-import { ROUTING_CONTEXT_MESSAGES } from './domain/skills/routing-query.js';
+import { ROUTING_HISTORY_MESSAGES } from './domain/skills/routing-query.js';
+import { isGenericTitle } from './domain/chat/title.js';
+import { OwnerTriggers } from './infrastructure/skills/owner-triggers.js';
 import { SkillDistiller } from './application/skills/skill-distiller.js';
 import { SkillCollector } from './application/skills/skill-collector.js';
-import { pinnedBodies } from './domain/skills/skill-router.js';
+import { pinnedBodies } from './domain/skills/skill.js';
 import { Argon2PasswordHasher } from './infrastructure/auth/argon2-hasher.js';
 import { bootstrap } from './infrastructure/bootstrap.js';
 import { ensureWorkspace, resolveWorkspace, ensureFilesDir, ensureWorkspaceFilesLink } from './infrastructure/config/data-dir.js';
@@ -273,7 +275,7 @@ const skillShadow = (() => {
     return undefined;
   }
   return new SkillShadowService({
-    source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation),
+    source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation, new OwnerTriggers(join(context.dataDir, 'skill-triggers.json'))),
     create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills'), cut: config.cut }),
     k: config.limit, cut: config.cut, identity: SHADOW_IDENTITY,
     diagnostic,
@@ -291,7 +293,12 @@ function previousOwnerMessages(chatId: string, message: string): string[] {
     .map((entry) => entry.content);
   const last = own.at(-1)?.trim();
   if (last !== undefined && message.includes(last)) own.pop();
-  return own.slice(-ROUTING_CONTEXT_MESSAGES).reverse();
+  return own.slice(-ROUTING_HISTORY_MESSAGES).reverse();
+}
+/** The conversation's title, once somebody or something chose one: a short name for its subject. */
+function conversationSubject(chatId: string): string[] {
+  const title = context.chats.get(chatId)?.title;
+  return title === undefined || isGenericTitle(title) ? [] : [title];
 }
 const skillRouter = new SkillRouterService({
   ...(skillShadow === undefined ? {} : { selector: skillShadow }),
@@ -374,7 +381,7 @@ function piBridge(): PiAgentBridge {
     workspace,
     // The Skill Router picks the skills relevant to this message, read with
     // what the owner said just before; the bridge announces the new ones (§8).
-    skillsFor: ({ chatId, message }) => skillRouter.select(message, previousOwnerMessages(chatId, message)),
+    skillsFor: ({ chatId, message }) => skillRouter.select(message, previousOwnerMessages(chatId, message), conversationSubject(chatId)),
     onSkillsAnnounced: (event) =>
       console.log(`pop skills announced: chat=${event.chatId} routed=${String(event.routed)} new=${String(event.announced.length)}${event.announced.length === 0 ? '' : ` ${event.announced.join(' ')}`}`),
     engine: new SdkPiEngine({

@@ -2,6 +2,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { CandidatePolicy, ShadowCandidate, ShadowSnapshot } from '../../application/ports/skill-shadow.js';
 import type { HybridCut } from '../../domain/skills/hybrid-cut.js';
+import type { RoutingQuery } from '../../domain/skills/routing-query.js';
 
 /** One isolated process, one request, no queue. Timeouts kill and await actual exit. */
 export class ProcessShadowCandidate implements ShadowCandidate {
@@ -34,8 +35,8 @@ export class ProcessShadowCandidate implements ShadowCandidate {
     });
     await this.request({ type: 'init', root: this.options.root, model: this.options.model, vault: this.options.vault, cut: this.options.cut, snapshot }, this.options.initMs ?? 60_000, 'init-timeout');
   }
-  async query(prompt: string, k: number, policy: CandidatePolicy = { type: 'top-k' }): Promise<{ slugs: string[]; warnings: number }> {
-    const result = await this.request({ type: 'query', prompt, k, policy }, this.options.queryMs ?? 15_000, 'query-timeout');
+  async query(query: RoutingQuery, k: number, policy: CandidatePolicy = { type: 'top-k' }): Promise<{ slugs: string[]; warnings: number }> {
+    const result = await this.request({ type: 'query', prompt: query.message, history: query.history, related: query.related, k, policy }, this.options.queryMs ?? 15_000, 'query-timeout');
     if (!Array.isArray(result.slugs) || result.slugs.some((slug) => typeof slug !== 'string') || typeof result.warnings !== 'number' || !Number.isSafeInteger(result.warnings) || result.warnings < 0 || result.slugs.length > k) throw new Error('mapping');
     return { slugs: result.slugs, warnings: result.warnings };
   }

@@ -26,7 +26,7 @@ import {
   DEDUP_MIN_OVERLAP,
   DEDUP_THRESHOLD,
 } from '../server/src/application/skills/skill-distiller.js';
-import { vocabularyOverlap } from '../server/src/domain/skills/skill-router.js';
+import { vocabularyOverlap } from '../server/src/domain/skills/skill-vocabulary.js';
 import { TransformersEmbedder } from '../server/src/infrastructure/embeddings/transformers-embedder.js';
 
 const HOME = process.env['HOME'] ?? '.';

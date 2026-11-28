@@ -34,7 +34,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { SkillDistiller } from '../server/src/application/skills/skill-distiller.js';
-import { selectSkills } from '../server/src/domain/skills/skill-router.js';
+import { vocabularyOverlap } from '../server/src/domain/skills/skill-vocabulary.js';
 import { SkillCollector } from '../server/src/application/skills/skill-collector.js';
 import type { Message } from '../server/src/domain/chat/chat.js';
 import { migrate } from '../server/src/infrastructure/db/migrate.js';
@@ -234,13 +234,13 @@ async function main(): Promise<void> {
 
   console.log('\n--- reviewed publication + router: ask a different question ---');
   // This tool exercises the distiller. Chat's router runs in its own process
-  // from the bundled model; here the same keyword measure is applied directly,
-  // which is enough to show that a published skill is reachable by its words.
+  // from the bundled model; here it is enough to show that a published skill
+  // shares words with a question it should answer.
   console.log(`  question: "${FUTURE_QUESTION}"`);
-  const selection = selectSkills(FUTURE_QUESTION, vault.all());
-  for (const entry of selection) console.log(`  ${entry.skill.slug} (lex=${entry.lexical.toFixed(2)})`);
-  const hit = learned.some((skill) => selection.some((entry) => entry.skill.slug === skill.slug));
-  console.log(`\n  the learned skill was ${hit ? 'SELECTED' : 'NOT selected'}`);
+  const overlaps = learned.map((skill) => ({ skill, overlap: vocabularyOverlap(FUTURE_QUESTION, `${skill.name}. ${skill.description}. ${skill.whenToUse}`) }));
+  for (const entry of overlaps) console.log(`  ${entry.skill.slug} (shared vocabulary ${entry.overlap.toFixed(2)})`);
+  const hit = overlaps.some((entry) => entry.overlap > 0);
+  console.log(`\n  the learned skill ${hit ? 'SHARES words with the question' : 'shares NO words with the question'}`);
   console.log(`  use counts: ${JSON.stringify(usage.all())}`);
 
   console.log('\n--- the collector, with the cap lowered to zero ---');

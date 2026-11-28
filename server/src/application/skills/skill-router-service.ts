@@ -41,16 +41,17 @@ export class SkillRouterService {
 
   /**
    * The skills worth announcing for this message, best first, read together
-   * with what the owner said just before it (see {@link routingQuery}).
+   * with what the owner said just before it and with texts that name the
+   * conversation's subject, such as its title (see {@link routingQuery}).
    *
    * Nothing is counted here. A skill is used when the model opens it, and
    * `skill_read` records that; being offered is not being used.
    */
-  async select(message: string, previous: readonly string[] = []): Promise<Skill[]> {
+  async select(message: string, previous: readonly string[] = [], related: readonly string[] = []): Promise<Skill[]> {
     const selector = this.deps.selector;
     let chosen: Skill[] = [];
     if (selector !== undefined) {
-      try { chosen = (await selector.select(routingQuery(message, previous))) ?? []; } catch { chosen = []; }
+      try { chosen = (await selector.select(routingQuery(message, previous, related))) ?? []; } catch { chosen = []; }
     }
     // The index used to be kept current as a side effect of routing every
     // turn. Keep doing that, off the reply path: a cached vault costs no

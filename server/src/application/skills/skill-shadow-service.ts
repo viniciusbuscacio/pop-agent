@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_HYBRID_CUT, type HybridCut } from '../../domain/skills/hybrid-cut.js';
-import { skillEnvelope } from '../../domain/skills/skill-envelope.js';
+import type { RoutingQuery } from '../../domain/skills/routing-query.js';
 import type { Skill } from '../../domain/skills/skill.js';
 import type { SkillRouteSelector, ShadowCandidate, ShadowDiagnostic, ShadowIdentity, ShadowSnapshot, ShadowSource } from '../ports/skill-shadow.js';
 
@@ -83,12 +83,12 @@ export class SkillShadowService implements SkillRouteSelector {
    * second router behind this one, not waiting would mean a turn with no
    * skills for no reason. The child stays owned until it actually finishes.
    */
-  async select(message: string): Promise<Skill[] | undefined> {
+  async select(query: RoutingQuery): Promise<Skill[] | undefined> {
     if (this.stopped) return undefined;
     const stale = this.snapshot !== undefined && this.capture() !== this.snapshot.revision;
     if (!this.busy && (stale || !this.snapshot || !this.candidate)) this.initialize();
     if (this.busy) await this.settled();
-    return this.answer(message);
+    return this.answer(query);
   }
   /** Resolves when the work in flight ends or the wait bound passes, whichever is first. */
   private settled(): Promise<void> {
@@ -96,7 +96,7 @@ export class SkillShadowService implements SkillRouteSelector {
     const bound = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.deps.waitMs ?? ACTIVE_WAIT_MS); });
     return Promise.race([this.work, bound]).finally(() => clearTimeout(timer));
   }
-  private answer(message: string): Promise<Skill[] | undefined> {
+  private answer(query: RoutingQuery): Promise<Skill[] | undefined> {
     const comparisonId = randomUUID();
     const emit = (status: string, extra: Partial<ShadowDiagnostic> = {}): void => this.emit(status, { comparisonId, ...extra });
     const none = (status: string): Promise<undefined> => { emit(status, { fallback: 'none' }); return Promise.resolve(undefined); };
@@ -105,7 +105,7 @@ export class SkillShadowService implements SkillRouteSelector {
     if (!this.snapshot || !this.candidate) { const turn = none('notready'); this.initialize(); return turn; }
     const snapshot = this.snapshot;
     if (this.capture() !== snapshot.revision) { const turn = none('stale'); this.initialize(); return turn; }
-    if (message.length > 32_768) return none('input-limit');
+    if (query.message.length + query.history.reduce((n, text) => n + text.length, 0) + query.related.reduce((n, text) => n + text.length, 0) > 32_768) return none('input-limit');
     this.busy = true;
     const candidate = this.candidate;
     const at = this.now();
@@ -116,7 +116,7 @@ export class SkillShadowService implements SkillRouteSelector {
     const work = (async (): Promise<Skill[] | undefined> => {
       let refresh = false;
       try {
-        const result = await candidate.query(message, this.deps.k, { type: 'hybrid', cut: this.cut() });
+        const result = await candidate.query(query, this.deps.k, { type: 'hybrid', cut: this.cut() });
         if (this.stopped) return undefined;
         if (this.capture() !== snapshot.revision) { refresh = true; emit('stale', { revision: snapshot.revision, ...fallback() }); return undefined; }
         if (result.warnings) { emit('warning', { revision: snapshot.revision, ...fallback() }); return undefined; }
@@ -134,7 +134,7 @@ export class SkillShadowService implements SkillRouteSelector {
           candidateCount: selected.length, candidateSlugs: result.slugs,
           candidateMetadataBytes: metadataBytes(selected),
           candidateBodyBytes: bodies.reduce((n, body) => n + Buffer.byteLength(body, 'utf8'), 0),
-          candidateEnvelopeBytes: Buffer.byteLength(skillEnvelope(bodies), 'utf8'),
+          historyCount: query.history.length, relatedCount: query.related.length,
           queryMs: this.now() - at,
         });
         return selected;

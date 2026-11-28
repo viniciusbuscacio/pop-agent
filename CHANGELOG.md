@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 — 2026-11-28
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Route a message in its conversation instead of as one glued string: the message weighs ten and each earlier one a point less, the message is also searched alone, and the conversation's title is searched on its own, with the three rankings interleaved. On 60 hand-labelled production pairs the expected skill was available for 68% of messages before and 82% after; on 298 pairs from distillation history, 87% and 92%.
+- Vendor `@viniciusbuscacio/skill-router` 0.1.0-dev.1, which adds `history` and `related` to `route()`.
+- Let built-in skills carry routing triggers in the owner's language through `skill-triggers.json` in the data directory, without editing the built-in files. Built-ins ship in English and were most of what a Portuguese-speaking owner's router missed.
+- Remove the server's old skill selection code and its comparison diagnostics, unused since 0.4.1.
+
 ## 0.4.1 — 2026-11-27
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

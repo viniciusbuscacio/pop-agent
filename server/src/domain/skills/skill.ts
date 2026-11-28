@@ -38,16 +38,12 @@ export interface Skill {
   enabled?: boolean;
 }
 
-/** A skill the router picked, with why. */
-export interface SelectedSkill {
-  skill: Skill;
-  /** The fused rank score (RRF): what ordered the selection. */
-  score: number;
-  /**
-   * The two components behind the fusion, kept because the bars that decide
-   * who is a candidate at all are set on these scales, not on the fused one.
-   * `similarity` is absent when the skill had no vector.
-   */
-  lexical: number;
-  similarity?: number;
+/**
+ * The bodies of the pinned skills, in vault order. They skip routing entirely:
+ * the bridge puts them in the session's system prompt (docs/specs/Spec-Pop-General.md §8).
+ */
+export function pinnedBodies(skills: readonly Skill[]): string[] {
+  return skills
+    .filter((skill) => skill.pinned === true && skill.enabled !== false)
+    .map((skill) => skill.body);
 }

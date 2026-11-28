@@ -1,4 +1,5 @@
 import type { HybridCut } from '../../domain/skills/hybrid-cut.js';
+import type { RoutingQuery } from '../../domain/skills/routing-query.js';
 import type { Skill } from '../../domain/skills/skill.js';
 
 /**
@@ -9,7 +10,7 @@ import type { Skill } from '../../domain/skills/skill.js';
  * Never rejects.
  */
 export interface SkillRouteSelector {
-  select(message: string): Promise<Skill[] | undefined>;
+  select(query: RoutingQuery): Promise<Skill[] | undefined>;
 }
 /**
  * How the candidate chooses. `top-k` always fills its slots, for measurement
@@ -24,7 +25,7 @@ export interface ShadowSource {
 }
 export interface ShadowCandidate {
   initialize(snapshot: ShadowSnapshot): Promise<void>;
-  query(message: string, k: number, policy?: CandidatePolicy): Promise<{ slugs: string[]; warnings: number }>;
+  query(query: RoutingQuery, k: number, policy?: CandidatePolicy): Promise<{ slugs: string[]; warnings: number }>;
   /** Must confirm process teardown before resolving; no replacement before then. */
   close(): Promise<void>;
 }
@@ -38,11 +39,9 @@ export interface ShadowDiagnostic extends ShadowIdentity {
   /** Active mode: the cut this process applies, so a log line says what it was judged by. */
   cut?: HybridCut;
   timestamp: string; eventId: string; comparisonId?: string; reason?: string;
-  intersectionSlugs?: string[]; legacyOnlySlugs?: string[]; candidateOnlySlugs?: string[];
-  eligible?: number; legacyCount?: number; candidateCount?: number;
-  legacySlugs?: string[]; candidateSlugs?: string[]; overlap?: number;
-  eligibleMetadataBytes?: number; legacyMetadataBytes?: number; candidateMetadataBytes?: number;
-  legacyBodyBytes?: number; candidateBodyBytes?: number;
-  legacyEnvelopeBytes?: number; candidateEnvelopeBytes?: number;
+  eligible?: number; candidateCount?: number; candidateSlugs?: string[];
+  eligibleMetadataBytes?: number; candidateMetadataBytes?: number; candidateBodyBytes?: number;
+  /** How many earlier messages and related texts the query carried. */
+  historyCount?: number; relatedCount?: number;
   initMs?: number; queryMs?: number;
 }

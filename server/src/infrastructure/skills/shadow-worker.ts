@@ -10,10 +10,11 @@ process.umask(0o077);
 let router: SkillRouter | undefined;
 let mapping = new Map<string, string>();
 let busy = false;
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
 function send(message: object): void {
   try { if (process.connected) process.send?.(message, () => undefined); } catch { /* Parent already closed. */ }
 }
-process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; cut?: HybridCut; prompt?: string; k?: number; policy?: CandidatePolicy }) => {
+process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; cut?: HybridCut; prompt?: string; history?: string[]; related?: string[]; k?: number; policy?: CandidatePolicy }) => {
   if (busy) { send({ id: message.id, ok: false }); return; }
   busy = true;
   void (async () => {
@@ -39,7 +40,10 @@ process.on('message', (message: { id: number; type: string; snapshot?: ShadowSna
       // applies Pop's cut to each candidate's own signals before the limit.
       const result = hybrid === undefined
         ? await router.route({ prompt: message.prompt, strategy: { type: 'top-k', limit: message.k! }, output: 'paths' })
-        : await router.route({ prompt: message.prompt, strategy: { type: 'relevant' }, output: 'paths', diagnostics: true });
+        // The library weighs the conversation itself: the message ten, each
+        // earlier one a point less, the message also searched alone, and each
+        // related text on its own, interleaved.
+        : await router.route({ prompt: message.prompt, history: strings(message.history), related: strings(message.related), strategy: { type: 'relevant' }, output: 'paths', diagnostics: true });
       if (!result.ok) { send({ id: message.id, ok: false, code: result.error.code === 'MODEL_UNAVAILABLE' ? 'model-unavailable' : 'candidate-unavailable' }); return; }
       let paths = result.results;
       if (hybrid !== undefined) {

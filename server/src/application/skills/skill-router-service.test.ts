@@ -56,11 +56,11 @@ describe('SkillRouterService.select', () => {
     expect(await service.select('what git branches exist?')).toEqual([SKILLS[1], SKILLS[0]]);
   });
 
-  it('reads the message together with what the owner said before it', async () => {
-    const asked: string[] = [];
-    const service = new SkillRouterService({ skills: repo(SKILLS), selector: { select: (message) => { asked.push(message); return Promise.resolve([]); } } });
-    await service.select('e agora?', ['mostre os branches do git', 'bom dia']);
-    expect(asked).toEqual(['e agora?\nmostre os branches do git\nbom dia']);
+  it('hands the router the message, what the owner said before it and what names the subject', async () => {
+    const asked: unknown[] = [];
+    const service = new SkillRouterService({ skills: repo(SKILLS), selector: { select: (query) => { asked.push(query); return Promise.resolve([]); } } });
+    await service.select('e agora?', ['mostre os branches do git', 'bom dia'], ['Branches do repositório']);
+    expect(asked).toEqual([{ message: 'e agora?', history: ['mostre os branches do git', 'bom dia'], related: ['Branches do repositório'] }]);
   });
 
   it('announces nothing when the router cannot answer, rather than guessing another way', async () => {

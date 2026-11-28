@@ -10,7 +10,7 @@ import {
   scrubCandidate,
   type SkillCandidate,
 } from '../../domain/skills/distillation.js';
-import { vocabularyOverlap } from '../../domain/skills/skill-router.js';
+import { vocabularyOverlap } from '../../domain/skills/skill-vocabulary.js';
 import {
   buildReviewPrompt,
   parseReviewAnswer,
