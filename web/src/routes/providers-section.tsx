@@ -21,6 +21,7 @@ import {
   BackButton,
   Button,
   Card,
+  CheckField,
   FieldLabel,
   ModelPicker,
   Select,
@@ -251,6 +252,18 @@ function ProviderCard({
     return () => { active = false; };
   }, [provider.id, provider.defaultModel, listVersion]);
 
+  async function allowTranscription(allowed: boolean): Promise<void> {
+    setToggling(true);
+    setToggleError(undefined);
+    try {
+      onChanged(await providersService.setUses(provider.id, { transcription: allowed }));
+    } catch {
+      setToggleError(t('provider.enableFailed'));
+    } finally {
+      setToggling(false);
+    }
+  }
+
   async function toggleEnabled(): Promise<void> {
     setToggling(true);
     setToggleError(undefined);
@@ -314,6 +327,39 @@ function ProviderCard({
       {provider.id === 'openai-codex' ? (
         <SubscriptionUsage providerId={provider.id} listVersion={listVersion} />
       ) : null}
+
+      {provider.transcriptionAllowed === undefined ? null : (
+        <fieldset className="flex min-w-0 flex-col gap-2" data-testid="provider-uses">
+          <legend className="mb-2 text-sm text-[var(--muted)]">{t('provider.uses')}</legend>
+          <CheckField
+            id={`provider-use-llm-${provider.id}`}
+            testId="provider-use-llm"
+            label={t('provider.uses.llm')}
+            hint={t('provider.uses.llmHint')}
+            disabled={toggling}
+            checked={provider.enabled}
+            onChange={() => void toggleEnabled()}
+          />
+          <CheckField
+            id={`provider-use-transcription-${provider.id}`}
+            testId="provider-use-transcription"
+            label={t('provider.uses.transcription')}
+            hint={t('provider.uses.transcriptionHint')}
+            disabled={toggling}
+            checked={provider.transcriptionAllowed}
+            onChange={(checked) => void allowTranscription(checked)}
+          />
+          <CheckField
+            id={`provider-use-calls-${provider.id}`}
+            testId="provider-use-calls"
+            label={t('provider.uses.calls')}
+            hint={t('provider.uses.callsHint')}
+            disabled
+            checked={false}
+            onChange={() => undefined}
+          />
+        </fieldset>
+      )}
 
       <div className={`grid gap-2 sm:flex sm:justify-end ${authErrorAt === undefined ? 'grid-cols-2' : 'grid-cols-[1fr_1fr_auto]'}`}>
         <Button

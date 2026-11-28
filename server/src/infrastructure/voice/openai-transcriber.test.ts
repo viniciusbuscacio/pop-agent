@@ -19,6 +19,7 @@ function setup(
 ) {
   const sent: Sent[] = [];
   const transcriber = new OpenAITranscriber({
+    allowed: () => true,
     apiKey: () => KEY,
     model: () => 'gpt-transcribe',
     baseURL: 'https://api.openai.test/v1',
@@ -67,6 +68,10 @@ describe('openai transcriber', () => {
     const missingKey = setup(undefined, { apiKey: () => undefined });
     await expect(missingKey.transcriber.transcribe(JOB)).rejects.toThrow(/needs an OpenAI API key/);
     expect(missingKey.sent).toHaveLength(0);
+
+    const forbidden = setup(undefined, { allowed: () => false });
+    await expect(forbidden.transcriber.transcribe(JOB)).rejects.toThrow(/not allowed to transcribe/);
+    expect(forbidden.sent).toHaveLength(0);
 
     const { transcriber, sent } = setup();
     await expect(transcriber.transcribe({ ...JOB, audioBase64: '' })).rejects.toThrow(/empty/);

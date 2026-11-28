@@ -76,6 +76,7 @@ function expectedProviders(openrouter: { configured: boolean; source: string | n
         allowCustomModel: true,
         order: 2,
         enabled: true,
+        transcriptionAllowed: false,
       },
       {
         id: 'anthropic',
@@ -215,6 +216,26 @@ describe('PUT /v1/providers/:id/enabled', () => {
     });
 
     expect(res.status).toBe(404);
+  });
+});
+
+describe('PUT /v1/providers/:id/uses', () => {
+  it('allows and withdraws audio transcription on the OpenAI key', async () => {
+    const allowed = await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: true }) });
+    expect(allowed.status).toBe(200);
+    const body = (await allowed.json()) as { providers: { id: string; transcriptionAllowed?: boolean }[] };
+    expect(body.providers.find((entry) => entry.id === 'openai')?.transcriptionAllowed).toBe(true);
+    expect(body.providers.find((entry) => entry.id === 'openrouter')).not.toHaveProperty('transcriptionAllowed');
+
+    const withdrawn = await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: false }) });
+    expect(((await withdrawn.json()) as typeof body).providers.find((entry) => entry.id === 'openai')?.transcriptionAllowed).toBe(false);
+  });
+
+  it('refuses a provider that cannot serve audio, an unknown one and a malformed body', async () => {
+    expect((await authed('/v1/providers/openrouter/uses', { method: 'PUT', body: JSON.stringify({ transcription: true }) })).status).toBe(400);
+    expect((await authed('/v1/providers/ghost/uses', { method: 'PUT', body: JSON.stringify({ transcription: true }) })).status).toBe(404);
+    expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: 'yes' }) })).status).toBe(400);
+    expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: true, llm: true }) })).status).toBe(400);
   });
 });
 

@@ -752,6 +752,7 @@ export function CheckField({
   checked,
   onChange,
   testId,
+  disabled = false,
 }: {
   label: string;
   hint?: string;
@@ -759,15 +760,17 @@ export function CheckField({
   checked: boolean;
   onChange: (checked: boolean) => void;
   testId?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-sm">
+      <label htmlFor={id} className={`flex items-center gap-2.5 text-sm ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
         <input
           id={id}
           type="checkbox"
           data-testid={testId}
           checked={checked}
+          disabled={disabled}
           aria-describedby={hint === undefined ? undefined : `${id}-hint`}
           onChange={(event) => onChange(event.target.checked)}
           className="h-4 w-4 shrink-0 accent-[var(--accent)]"

@@ -120,6 +120,12 @@ export interface ProviderStatusDTO {
   enabled: boolean;
   /** When set, the last run failed with an auth-class error (docs/specs/Spec-Pop-General.md §15). */
   authErrorAt?: string;
+  /**
+   * Whether the owner allowed this provider's API key for audio transcription.
+   * Present only for a provider that can serve audio; `enabled` remains the
+   * permission for chat.
+   */
+  transcriptionAllowed?: boolean;
 }
 
 export interface ProvidersResponse {

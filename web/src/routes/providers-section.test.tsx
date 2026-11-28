@@ -17,6 +17,8 @@ const saveConfiguration = vi.fn();
 const createConfiguredCustom = vi.fn();
 const models = vi.fn();
 const refreshModels = vi.fn();
+const setUses = vi.fn();
+const setEnabled = vi.fn();
 
 vi.mock('../services/providers', () => ({
   normalizeBaseUrl: (value: string) => value,
@@ -25,7 +27,8 @@ vi.mock('../services/providers', () => ({
     credits: () => Promise.reject(new Error('no balance')),
     subscriptionUsage: (providerId: string) => subscriptionUsage(providerId) as Promise<unknown>,
     refreshModels: (providerId: string) => refreshModels(providerId) as Promise<unknown>,
-    setEnabled: vi.fn(),
+    setEnabled: (id: string, enabled: boolean) => setEnabled(id, enabled) as Promise<unknown>,
+    setUses: (id: string, uses: unknown) => setUses(id, uses) as Promise<unknown>,
     setOrder: vi.fn(),
     setKey: vi.fn(),
     clearKey: vi.fn(),
@@ -280,5 +283,59 @@ describe('subscription model refresh', () => {
     await screen.findByText('Could not refresh models. Your previous list and selections were kept.');
     expect((screen.getByTestId('provider-model') as HTMLInputElement).value).toBe(CODEX.defaultModel);
     expect(button.disabled).toBe(false);
+  });
+});
+
+describe('OpenAI API key card: allowed uses', () => {
+  const OPENAI: ProviderStatusDTO = {
+    id: 'openai',
+    name: 'OpenAI',
+    authType: 'api-key',
+    configured: true,
+    source: 'settings',
+    defaultModel: 'gpt-4o-mini',
+    serviceModel: 'gpt-4o-mini',
+    allowCustomModel: true,
+    order: 2,
+    enabled: false,
+    transcriptionAllowed: false,
+  };
+
+  beforeEach(() => {
+    list.mockResolvedValue({ providers: [CODEX, OPENAI] });
+    setUses.mockReset().mockResolvedValue({ providers: [CODEX, { ...OPENAI, transcriptionAllowed: true }] });
+    setEnabled.mockReset().mockResolvedValue({ providers: [CODEX, { ...OPENAI, enabled: true }] });
+  });
+
+  it('shows the three uses only on the API key provider, with calls not available yet', async () => {
+    render(<ProvidersSection />);
+
+    await screen.findByTestId('provider-card-openai');
+    expect(screen.getAllByTestId('provider-uses')).toHaveLength(1);
+    expect((screen.getByTestId('provider-use-llm') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByTestId('provider-use-transcription') as HTMLInputElement).checked).toBe(false);
+    const calls = screen.getByTestId('provider-use-calls') as HTMLInputElement;
+    expect(calls.checked).toBe(false);
+    expect(calls.disabled).toBe(true);
+  });
+
+  it('allows audio transcription without turning the key into a chat model', async () => {
+    render(<ProvidersSection />);
+
+    await userEvent.click(await screen.findByTestId('provider-use-transcription'));
+
+    await waitFor(() => { expect(setUses).toHaveBeenCalledWith('openai', { transcription: true }); });
+    expect(setEnabled).not.toHaveBeenCalled();
+    await waitFor(() => { expect((screen.getByTestId('provider-use-transcription') as HTMLInputElement).checked).toBe(true); });
+    expect((screen.getByTestId('provider-use-llm') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('lets the chat use be allowed from the same list', async () => {
+    render(<ProvidersSection />);
+
+    await userEvent.click(await screen.findByTestId('provider-use-llm'));
+
+    await waitFor(() => { expect(setEnabled).toHaveBeenCalledWith('openai', true); });
+    expect(setUses).not.toHaveBeenCalled();
   });
 });

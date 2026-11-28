@@ -806,6 +806,7 @@ const transcriber = new SelectingTranscriber({
   engine: () => settings.read().voiceEngine,
   local: localTranscriber,
   openai: new OpenAITranscriber({
+    allowed: () => providers.allowsTranscription('openai'),
     apiKey: () => providers.apiKey('openai'),
     model: () => settings.read().voiceCloudModel,
     baseURL: providerDefinition('openai')?.baseURL ?? 'https://api.openai.com/v1',

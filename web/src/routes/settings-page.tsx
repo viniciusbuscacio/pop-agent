@@ -787,12 +787,16 @@ function AutoSkillsSection() {
 function VoiceEngineCard() {
   const [settings, setSettings] = useState<SettingsDTO | undefined>(undefined);
   const [keyConfigured, setKeyConfigured] = useState<boolean | undefined>(undefined);
+  const [allowed, setAllowed] = useState<boolean | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
   useSettingsLoad('settings', () => settingsService.read(), setSettings);
-  useSettingsLoad('providers', () => providersService.list(), ({ providers }) =>
-    setKeyConfigured(providers.find((provider) => provider.id === 'openai')?.configured ?? false));
+  useSettingsLoad('providers', () => providersService.list(), ({ providers }) => {
+    const openai = providers.find((provider) => provider.id === 'openai');
+    setKeyConfigured(openai?.configured ?? false);
+    setAllowed(openai?.transcriptionAllowed ?? false);
+  });
 
   async function choose(engine: 'local' | 'openai'): Promise<void> {
     if (settings === undefined || busy) return;
@@ -825,8 +829,15 @@ function VoiceEngineCard() {
           : t('voice.engineLocalNote')}
       >
         <option value="local">{t('voice.engineLocal')}</option>
-        <option value="openai">{t('voice.engineOpenai')}</option>
+        <option value="openai" disabled={allowed === false && engine !== 'openai'}>
+          {t(allowed === false && engine !== 'openai' ? 'voice.engineOpenaiUnavailable' : 'voice.engineOpenai')}
+        </option>
       </Select>
+      {engine === 'openai' && allowed === false ? (
+        <p role="alert" data-testid="voice-engine-not-allowed" className="text-sm text-[var(--danger)]">
+          {t('voice.engineNotAllowed')}
+        </p>
+      ) : null}
       {engine === 'openai' && keyConfigured === false ? (
         <p role="alert" data-testid="voice-engine-key-missing" className="text-sm text-[var(--danger)]">
           {t('voice.engineKeyMissing')}

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Server and web; not built or installed.
+
+- Add "Allow use as" to the OpenAI API key provider card: Chat model (LLM), Audio transcription and Audio calls (shown, not available yet). Voice notes go to OpenAI only after Audio transcription is allowed there; the OpenAI choice in Settings → Voice is unavailable until then.
+- A first OpenAI API key added while another provider already answers is no longer switched on for chat automatically, so a key added for audio does not become a paid chat fallback. An existing key keeps its current state.
+
 ## 0.4.7 — 2026-11-28
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

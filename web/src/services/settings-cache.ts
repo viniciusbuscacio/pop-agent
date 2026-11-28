@@ -7,7 +7,7 @@ const windowSchema: Schema = { usedPercent: 'number', windowSeconds: 'number', r
 const schemas: Record<string, Schema> = {
   settings: { language: 'string', defaultProvider: 'string', defaultModel: 'string', customInstructions: 'string', voiceModel: 'string', voiceCleanup: 'boolean', voiceCleanupModel: 'string', 'voiceEngine?': 'string', 'voiceCloudModel?': 'string', autoSkillsEnabled: 'boolean', 'ownerLanguage?': 'string', 'detectedOwnerLanguage?': 'string', piUpdatePolicy: 'string' },
   memory: { doc: 'string', hasBackup: 'boolean' },
-  providers: { providers: [{ id: 'string', name: 'string', authType: 'string', configured: 'boolean', defaultModel: 'string', serviceModel: 'string', allowCustomModel: 'boolean', 'baseURL?': 'string', 'custom?': 'boolean', order: 'number', enabled: 'boolean', 'authErrorAt?': 'string' }] },
+  providers: { providers: [{ id: 'string', name: 'string', authType: 'string', configured: 'boolean', defaultModel: 'string', serviceModel: 'string', allowCustomModel: 'boolean', 'baseURL?': 'string', 'custom?': 'boolean', order: 'number', enabled: 'boolean', 'authErrorAt?': 'string', 'transcriptionAllowed?': 'boolean' }] },
   devices: { machines: [{ machineId: 'string', hostname: 'string', platform: 'string', arch: 'string', clientVersion: 'string', enabled: 'boolean' }] },
   about: { popAgentVersion: 'string', nodeVersion: 'string', piVersion: 'string' },
   storage: { totalBytes: 'number', entries: [{ key: 'string', bytes: 'number', 'count?': 'number' }], 'disk?': { freeBytes: 'number', totalBytes: 'number' } },

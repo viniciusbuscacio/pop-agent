@@ -57,6 +57,11 @@ export const providersService = {
     });
   },
 
+  /** What the provider's API key may be used for besides chat. */
+  setUses(providerId: string, uses: { transcription: boolean }): Promise<ProvidersResponse> {
+    return apiRequest<ProvidersResponse>(`/providers/${providerId}/uses`, { method: 'PUT', body: uses });
+  },
+
   /** Write-only: the key goes in and no route ever hands it back. */
   setKey(providerId: string, apiKey: string): Promise<ProvidersResponse> {
     return apiRequest<ProvidersResponse>(`/providers/${providerId}/key`, {

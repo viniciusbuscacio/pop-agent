@@ -51,6 +51,7 @@ const orderSchema = z
   })
   .strict();
 const enabledSchema = z.object({ enabled: z.boolean() }).strict();
+const usesSchema = z.object({ transcription: z.boolean() }).strict();
 const createCustomSchema = z.object({ name: z.string().min(1).max(100).optional() }).strict();
 const patchCustomSchema = z
   .object({
@@ -221,6 +222,21 @@ export function createProviderRoutes(deps: ProviderRoutesDeps): Hono {
     const parsed = enabledSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
     deps.providers.setEnabled(id, parsed.data.enabled);
+    return c.json({ providers: deps.providers.statuses().map(toStatusDto) } satisfies ProvidersResponse);
+  });
+
+  // What else the provider's API key may be used for besides chat, which
+  // `enabled` already governs. Only a provider that can serve audio has any.
+  routes.put('/providers/:id/uses', async (c) => {
+    const id = c.req.param('id');
+    if (deps.providers.status(id) === undefined) return providerNotFound(c, id);
+    const body = await readJson(c);
+    if (body === undefined) return badBody(c);
+    const parsed = usesSchema.safeParse(body);
+    if (!parsed.success) return schemaError(c, parsed.error);
+    if (!deps.providers.setTranscriptionAllowed(id, parsed.data.transcription)) {
+      return apiError(c, 400, 'invalid_field', 'This provider cannot be used for audio.');
+    }
     return c.json({ providers: deps.providers.statuses().map(toStatusDto) } satisfies ProvidersResponse);
   });
 
@@ -514,5 +530,6 @@ function toStatusDto(status: import('../../application/providers/provider-servic
     ...(status.baseURL === undefined ? {} : { baseURL: status.baseURL }),
     ...(status.custom === undefined ? {} : { custom: status.custom }),
     ...(status.authErrorAt === undefined ? {} : { authErrorAt: status.authErrorAt }),
+    ...(status.transcriptionAllowed === undefined ? {} : { transcriptionAllowed: status.transcriptionAllowed }),
   };
 }

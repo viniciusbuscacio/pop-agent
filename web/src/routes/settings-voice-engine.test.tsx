@@ -46,8 +46,8 @@ const SETTINGS: SettingsDTO = {
   piUpdatePolicy: 'recommended',
 };
 
-function openai(configured: boolean) {
-  return { providers: [{ id: 'openai', name: 'OpenAI', authType: 'api-key', configured, defaultModel: 'm', serviceModel: 'm', allowCustomModel: true, order: 0, enabled: true }] };
+function openai(configured: boolean, transcriptionAllowed = true) {
+  return { providers: [{ id: 'openai', name: 'OpenAI', authType: 'api-key', configured, defaultModel: 'm', serviceModel: 'm', allowCustomModel: true, order: 0, enabled: false, transcriptionAllowed }] };
 }
 
 beforeEach(() => {
@@ -89,6 +89,24 @@ describe('Settings voice engine', () => {
     render(<MemoryRouter><SettingsPage /></MemoryRouter>);
 
     expect(await screen.findByTestId('voice-engine-key-missing')).toBeTruthy();
+  });
+
+  it('offers OpenAI only once the provider allows audio transcription', async () => {
+    providers.mockResolvedValue(openai(true, false));
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    const select = await screen.findByTestId('voice-engine') as HTMLSelectElement;
+    await waitFor(() => { expect(select.options[1]!.disabled).toBe(true); });
+    expect(select.options[1]!.textContent).toMatch(/allow "Audio transcription"/);
+  });
+
+  it('says why voice notes fail when the permission was withdrawn after the choice', async () => {
+    read.mockResolvedValue({ ...SETTINGS, voiceEngine: 'openai' });
+    providers.mockResolvedValue(openai(true, false));
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    expect(await screen.findByTestId('voice-engine-not-allowed')).toBeTruthy();
+    expect((screen.getByTestId('voice-engine') as HTMLSelectElement).options[1]!.disabled).toBe(false);
   });
 
   it('treats a server older than the field as local', async () => {

@@ -924,11 +924,15 @@ describe('migrating the single-slot custom (docs/specs/Spec-Pop-General.md §15)
 });
 
 describe('the Service Model, per provider (docs/specs/Spec-Pop-General.md §15, corrected 07/08)', () => {
-  /** Any other builtin that authenticates with a key, so a chain has two entries. */
+  /**
+   * Any other builtin that authenticates with a key, so a chain has two
+   * entries. Not one that also serves audio: its first key stays out of the
+   * chat chain until allowed, which is a different subject from this one.
+   */
   function otherKeyProvider(): string {
     const other = service
       .statuses()
-      .find((status) => status.id !== OPENROUTER && status.authType === 'api-key');
+      .find((status) => status.id !== OPENROUTER && status.authType === 'api-key' && !service.supportsAudio(status.id));
     if (other === undefined) throw new Error('no second api-key provider to test with');
     return other.id;
   }
@@ -1199,5 +1203,49 @@ describe('subscription installation defaults', () => {
     expect(service.serviceModel(id)).toBe('owner-service-choice');
     service.setServiceModel(id, '');
     expect(service.serviceModel(id)).toBe('another-chat-model');
+  });
+});
+
+describe('what an API key may be used for', () => {
+  it('offers audio transcription only on a provider that can serve audio, off until allowed', () => {
+    expect(service.status('openai')?.transcriptionAllowed).toBe(false);
+    expect(service.status(OPENROUTER)).not.toHaveProperty('transcriptionAllowed');
+    expect(service.status('openai-codex')).not.toHaveProperty('transcriptionAllowed');
+
+    expect(service.setTranscriptionAllowed('openai', true)).toBe(true);
+    expect(service.allowsTranscription('openai')).toBe(true);
+    expect(service.status('openai')?.transcriptionAllowed).toBe(true);
+
+    expect(service.setTranscriptionAllowed(OPENROUTER, true)).toBe(false);
+    expect(service.allowsTranscription(OPENROUTER)).toBe(false);
+
+    service.setTranscriptionAllowed('openai', false);
+    expect(service.allowsTranscription('openai')).toBe(false);
+  });
+
+  it('keeps a first audio-capable key out of the chat chain while another provider can answer', () => {
+    oauthAuthed.add('openai-codex');
+
+    service.setKey('openai', 'sk-audio-only');
+
+    expect(service.status('openai')).toMatchObject({ configured: true, enabled: false });
+    // The key is stored and usable for audio even though chat is off.
+    expect(service.apiKey('openai')).toBe('sk-audio-only');
+  });
+
+  it('leaves the key in the chat chain when nothing else can answer, and never re-disables it', () => {
+    service.setKey('openai', 'sk-only-provider');
+    expect(service.status('openai')?.enabled).toBe(true);
+
+    // A later key rotation is not a first key: the owner's choice stands.
+    oauthAuthed.add('openai-codex');
+    service.setKey('openai', 'sk-rotated');
+    expect(service.status('openai')?.enabled).toBe(true);
+  });
+
+  it('does not touch a provider that cannot serve audio', () => {
+    oauthAuthed.add('openai-codex');
+    service.setKey(OPENROUTER, 'sk-or');
+    expect(service.status(OPENROUTER)?.enabled).toBe(true);
   });
 });

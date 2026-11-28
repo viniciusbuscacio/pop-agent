@@ -79,6 +79,26 @@ usable entry is elected and written as global default. If none is usable, the
 existing pair remains visible with an actionable configuration error rather
 than an empty invalid setting.
 
+### Allowed uses of an API key
+
+A provider whose API key can serve audio as well as chat — today only the
+built-in `openai` API-key provider, never the Codex subscription or a custom
+instance — shows **Allow use as** on its card, with independent choices:
+
+- **Chat model (LLM)** is the provider's enabled state: the same value as the
+  card's switch, so it governs the priority list and paid failover.
+- **Audio transcription** (`PUT /v1/providers/:id/uses`, `{ transcription }`)
+  permits voice notes to be sent with this key. It is off until the owner
+  allows it and is reported as `transcriptionAllowed` only for such a provider.
+  The route refuses any other provider.
+- **Audio calls** is shown disabled until the feature exists; nothing is stored.
+
+Storing a first key on such a provider while another provider can already
+serve runs leaves the chat use off, so a key added for audio never becomes a
+paid chat fallback by itself. With no other usable provider the chat use stays
+on, and a later key replacement never changes the owner's choice. Chat being
+off does not prevent an allowed audio use: audio reads the stored key directly.
+
 A per-chat `(provider, model)` override persists with the chat. Missing override
 uses global default. Legacy model-only rows migrate as OpenRouter. A stale or
 unusable override resolves through product fallback policy; it never causes a

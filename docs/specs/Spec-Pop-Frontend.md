@@ -517,8 +517,12 @@ enables the cloud engine: a full-document settings save from a client older
 than these fields keeps the stored engine and model. There is no fallback in
 either direction — a cloud failure never becomes a local run, and a local
 failure never sends audio out. The cloud engine uses the OpenAI API key stored
-for the `openai` provider; the Codex subscription sign-in cannot call that
-endpoint, and choosing the engine never changes the chat model. Settings states
+for the `openai` provider, and only after the owner ticked **Audio
+transcription** under that provider's "Allow use as" (see
+[Spec-Pop-Providers-and-Models.md](Spec-Pop-Providers-and-Models.md)); until
+then the OpenAI choice is unavailable in Settings → Voice and a recording fails
+with the sentence that says where to allow it. The Codex subscription sign-in
+cannot call that endpoint, and choosing the engine never changes the chat model. Settings states
 plainly that audio is sent to OpenAI and warns when no API key is configured.
 Failures reach the composer as fixed, actionable sentences chosen by status
 code; the provider's own message, the key, the audio and the transcript are

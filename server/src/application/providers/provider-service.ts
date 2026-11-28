@@ -50,6 +50,10 @@ const ORDER_KEY = 'provider.order';
 export const MAX_CUSTOM_PROVIDERS = 256;
 /** The ids the user switched off. Off means out of the chain entirely. */
 const DISABLED_KEY = 'provider.disabled';
+/** Providers whose API key the owner allowed for audio transcription. */
+const TRANSCRIPTION_KEY = 'provider.transcription';
+/** Providers whose API key can serve audio as well as chat. */
+const AUDIO_PROVIDER_IDS: readonly string[] = ['openai'];
 
 /** What the key test sends. Short on purpose: it spends real money. */
 const TEST_PROMPT = 'Reply with exactly: ok';
@@ -80,6 +84,12 @@ export interface ProviderStatus {
   enabled: boolean;
   /** When set, the last run failed with an auth-class error (docs/specs/Spec-Pop-General.md §15). */
   authErrorAt?: string;
+  /**
+   * Whether the owner allowed this provider's API key for audio transcription.
+   * Present only for a provider that can serve audio; `enabled` remains the
+   * permission for chat.
+   */
+  transcriptionAllowed?: boolean;
 }
 
 /** The pair that identifies a model (docs/specs/Spec-Pop-General.md §15). */
@@ -213,6 +223,9 @@ export class ProviderService {
       allowCustomModel: definition.allowCustomModel,
       order: this.positionOf(definition.id),
       enabled: this.isEnabled(definition.id),
+      ...(this.supportsAudio(definition.id)
+        ? { transcriptionAllowed: this.allowsTranscription(definition.id) }
+        : {}),
       ...(definition.customBaseURL ? { baseURL: definition.baseURL, custom: true } : {}),
       ...authFields,
     };
@@ -227,7 +240,16 @@ export class ProviderService {
   }
 
   setKey(providerId: string, apiKey: string): void {
+    // A first key on a provider that also serves audio may be there only for
+    // audio. While another provider can already answer, it does not join the
+    // chat chain -- and so cannot become a paid fallback -- until the owner
+    // allows that use. With nothing else usable it stays on, as before.
+    const audioOnlyByDefault =
+      this.supportsAudio(providerId)
+      && this.apiKey(providerId) === undefined
+      && this.order().some((id) => id !== this.canonicalId(providerId) && this.usable(id));
     this.deps.secrets.set(keySecretName(providerId), apiKey);
+    if (audioOnlyByDefault) this.setEnabled(providerId, false);
     // New evidence: a freshly saved key deserves a first try immediately.
     this.deps.cooldown?.clear(providerId);
     this.clearAuthError(providerId);
@@ -321,6 +343,28 @@ export class ProviderService {
     if (!enabled) disabled.push(canonical);
     this.deps.settings.set(DISABLED_KEY, disabled);
     this.electDefault();
+  }
+
+  /** Whether this provider's API key can serve audio as well as chat. */
+  supportsAudio(providerId: string): boolean {
+    return AUDIO_PROVIDER_IDS.includes(this.canonicalId(providerId));
+  }
+
+  /** Whether the owner allowed this provider's key for audio transcription. Off until allowed. */
+  allowsTranscription(providerId: string): boolean {
+    const canonical = this.canonicalId(providerId);
+    return this.supportsAudio(canonical)
+      && (this.deps.settings.get<string[]>(TRANSCRIPTION_KEY) ?? []).includes(canonical);
+  }
+
+  /** Returns false for a provider that cannot serve audio; nothing is stored then. */
+  setTranscriptionAllowed(providerId: string, allowed: boolean): boolean {
+    const canonical = this.canonicalId(providerId);
+    if (!this.supportsAudio(canonical)) return false;
+    const current = (this.deps.settings.get<string[]>(TRANSCRIPTION_KEY) ?? []).filter((id) => id !== canonical);
+    if (allowed) current.push(canonical);
+    this.deps.settings.set(TRANSCRIPTION_KEY, current);
+    return true;
   }
 
   private disabledIds(): string[] {

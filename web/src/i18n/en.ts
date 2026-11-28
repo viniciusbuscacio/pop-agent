@@ -479,6 +479,13 @@ export const en = {
     'Sends one tiny request and times the answer. A few tokens on a paid key; nothing on a subscription.',
   'provider.test.failed': 'It did not answer.',
   'provider.saveFailed': 'That could not be saved.',
+  'provider.uses': 'Allow use as',
+  'provider.uses.llm': 'Chat model (LLM)',
+  'provider.uses.llmHint': 'Chats and background work may use this key, including as a paid fallback.',
+  'provider.uses.transcription': 'Audio transcription',
+  'provider.uses.transcriptionHint': 'Voice notes may be sent to this provider when it is chosen in Settings → Voice.',
+  'provider.uses.calls': 'Audio calls',
+  'provider.uses.callsHint': 'Not available yet.',
   'provider.enable': 'Turn this provider on',
   'provider.disable': 'Turn this provider off',
   'provider.enableFailed': 'That could not be switched.',
@@ -954,6 +961,9 @@ export const en = {
     'Voice notes and audio files you attach are sent to OpenAI ({model}) and billed to your OpenAI API key — the ChatGPT subscription sign-in does not cover it. The chat model does not change.',
   'voice.engineKeyMissing':
     'No OpenAI API key is configured, so voice notes will fail. Add one under Models & Providers, or switch back to this server.',
+  'voice.engineNotAllowed':
+    'The OpenAI provider is not allowed to transcribe audio, so voice notes will fail. Tick "Audio transcription" on it under Models & Providers, or switch back to this server.',
+  'voice.engineOpenaiUnavailable': 'OpenAI (allow "Audio transcription" on the OpenAI provider first)',
   'voice.cleanup': 'Improve transcripts with AI',
   'voice.cleanupNote':
     'Off: the raw transcript is used as soon as whisper finishes. On: one model pass fixes punctuation and obvious mishears, at the cost of extra seconds per note.',

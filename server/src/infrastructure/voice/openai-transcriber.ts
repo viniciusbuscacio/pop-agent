@@ -38,6 +38,8 @@ const FORMATS: Record<string, { extension: string; mime: string }> = {
 };
 
 export interface OpenAITranscriberOptions {
+  /** Whether the owner allowed the OpenAI key for audio transcription. */
+  allowed: () => boolean;
   /** The OpenAI API key, read at call time; undefined when none is stored. */
   apiKey: () => string | undefined;
   /** The transcription model id chosen in Settings. */
@@ -62,6 +64,11 @@ export class OpenAITranscriber implements Transcriber {
     if (format === undefined) {
       throw new TranscriberError(
         'OpenAI transcription does not accept this audio format. Switch voice processing to "On this server" in Settings → Voice.',
+      );
+    }
+    if (!this.options.allowed()) {
+      throw new TranscriberError(
+        'The OpenAI provider is not allowed to transcribe audio. Allow "Audio transcription" on it in Settings → Models & Providers, or switch voice processing back to "On this server".',
       );
     }
     const key = this.options.apiKey();
