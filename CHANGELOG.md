@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 — 2026-11-28
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Name a conversation again after the owner's tenth turn, the twentieth and every ten after that, not only after the third. The title is written from the most recent messages and kept when it still fits. A naming point whose run failed may be answered by the next two turns; a name chosen by hand is never changed. The title is now also what the Skill Router searches by, so a stale one cost routing as well as the sidebar.
+
 ## 0.4.2 — 2026-11-28
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

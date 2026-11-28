@@ -6,7 +6,7 @@ import { migrate } from '../../infrastructure/db/migrate.js';
 import { SqliteChatRepo } from '../../infrastructure/db/sqlite-chat-repo.js';
 import type { CompletionRequest } from '../ports/provider-gateway.js';
 import { ChatService } from './chat-service.js';
-import { TitleService, buildTitlePrompt, parseTitleAnswer, scrub } from './title-service.js';
+import { TitleService, buildTitlePrompt, parseTitleAnswer, scrub, titleDueTurn } from './title-service.js';
 
 const CHAT = 'chat-title-test';
 const T0 = '2026-07-31T00:00:00.000Z';
@@ -86,6 +86,14 @@ beforeEach(() => {
   });
 });
 
+describe('titleDueTurn', () => {
+  it('is the third turn, then every tenth', () => {
+    expect([0, 1, 2].map(titleDueTurn)).toEqual([undefined, undefined, undefined]);
+    expect([3, 4, 9].map(titleDueTurn)).toEqual([3, 3, 3]);
+    expect([10, 11, 19, 20, 29, 30, 137].map(titleDueTurn)).toEqual([10, 10, 10, 20, 20, 30, 130]);
+  });
+});
+
 describe('when the title job runs', () => {
   it('does nothing before the third user turn', async () => {
     seedTurns(2);
@@ -108,8 +116,8 @@ describe('when the title job runs', () => {
     expect(events).toEqual([{ kind: 'title', chatId: CHAT, title: 'Kimi pricing' }]);
   });
 
-  it('does not regenerate a title after the third user turn', async () => {
-    seedTurns(13);
+  it('does not name a chat between naming points', async () => {
+    seedTurns(13); // Three turns past the tenth: outside the grace window.
 
     await service.maybeRetitle(CHAT);
 
@@ -117,14 +125,79 @@ describe('when the title job runs', () => {
     expect(chats.get(CHAT)?.title).toBe('Chat 1');
   });
 
-  it('does not revisit a chat the model already named', async () => {
+  it('names the chat again after the tenth and the twentieth turn, from its latest messages', async () => {
     seedTurns(3);
     await service.maybeRetitle(CHAT);
-    seedTurns(10);
+    expect(chats.get(CHAT)?.title).toBe('Kimi pricing');
 
+    seedTurns(7); // turn 10
+    gateway.answer = 'TITLE: Moving to the cloud\nSUMMARY: The talk moved to cloud transcription.';
     await service.maybeRetitle(CHAT);
+    expect(chats.get(CHAT)?.title).toBe('Moving to the cloud');
+    expect(chats.get(CHAT)?.summary).toBe('The talk moved to cloud transcription.');
+    // It was shown the name it had, and the newest messages rather than the first ones.
+    const prompt = gateway.requests[1]?.prompt ?? '';
+    expect(prompt).toContain('currently named: Kimi pricing');
+    // Twelve messages are the last six turns, not the conversation's opening.
+    expect(prompt.match(/^user: /gm)).toHaveLength(6);
 
+    seedTurns(10); // turn 20
+    gateway.answer = 'TITLE: Gmail through MCP\nSUMMARY: Now about mail.';
+    await service.maybeRetitle(CHAT);
+    expect(chats.get(CHAT)?.title).toBe('Gmail through MCP');
+    expect(events.map((event) => (event.kind === 'title' ? event.title : ''))).toEqual(['Kimi pricing', 'Moving to the cloud', 'Gmail through MCP']);
+    const rows = db.prepare('SELECT title, turn FROM chat_titles WHERE chat_id = ? ORDER BY turn').all(CHAT);
+    expect(rows).toEqual([{ title: 'Kimi pricing', turn: 3 }, { title: 'Moving to the cloud', turn: 10 }, { title: 'Gmail through MCP', turn: 20 }]);
+  });
+
+  it('answers each naming point once, even when it keeps the title', async () => {
+    seedTurns(3);
+    await service.maybeRetitle(CHAT);
+    await service.maybeRetitle(CHAT); // Same turn again: nothing to do.
     expect(gateway.requests).toHaveLength(1);
+
+    seedTurns(7); // turn 10; the model keeps the name.
+    events.length = 0;
+    await service.maybeRetitle(CHAT);
+    expect(gateway.requests).toHaveLength(2);
+    expect(chats.get(CHAT)?.title).toBe('Kimi pricing');
+    expect(events).toEqual([]); // Nothing changed, so nothing is announced.
+
+    seedTurns(1); // turn 11: the tenth was answered, it is not asked again.
+    await service.maybeRetitle(CHAT);
+    seedTurns(1);
+    await service.maybeRetitle(CHAT);
+    expect(gateway.requests).toHaveLength(2);
+    expect(chats.lastAutoTitleTurn(CHAT)).toBe(10);
+  });
+
+  it('lets the next two turns answer for a naming point that failed, and no more', async () => {
+    seedTurns(3);
+    gateway.failure = 'provider down';
+    await service.maybeRetitle(CHAT);
+    expect(chats.get(CHAT)?.title).toBe('Chat 1');
+
+    seedTurns(1); // turn 4
+    await service.maybeRetitle(CHAT);
+    seedTurns(1); // turn 5: the provider is back.
+    gateway.failure = undefined;
+    await service.maybeRetitle(CHAT);
+    expect(chats.get(CHAT)?.title).toBe('Kimi pricing');
+    expect(chats.lastAutoTitleTurn(CHAT)).toBe(3);
+    expect(gateway.requests).toHaveLength(3);
+  });
+
+  it('gives up on a naming point after the grace turns and waits for the next one', async () => {
+    seedTurns(3);
+    gateway.failure = 'provider down';
+    await service.maybeRetitle(CHAT);
+    seedTurns(3); // turn 6: past the grace window.
+    gateway.failure = undefined;
+    await service.maybeRetitle(CHAT);
+    expect(gateway.requests).toHaveLength(1);
+    expect(chats.get(CHAT)?.title).toBe('Chat 1');
+    seedTurns(4); // turn 10
+    await service.maybeRetitle(CHAT);
     expect(chats.get(CHAT)?.title).toBe('Kimi pricing');
   });
 
@@ -138,6 +211,19 @@ describe('when the title job runs', () => {
 
     expect(gateway.requests).toHaveLength(0);
     expect(chats.get(CHAT)?.title).toBe('My own name');
+  });
+
+  it('never renames a chat the owner named, at any later naming point', async () => {
+    seedTurns(3);
+    await service.maybeRetitle(CHAT);
+    chats.rename(CHAT, 'Meu nome');
+    chats.setAutoTitle(CHAT, false);
+    seedTurns(7); // turn 10
+    await service.maybeRetitle(CHAT);
+    seedTurns(10); // turn 20
+    await service.maybeRetitle(CHAT);
+    expect(gateway.requests).toHaveLength(1);
+    expect(chats.get(CHAT)?.title).toBe('Meu nome');
   });
 
   it('does not call anyone without a key', async () => {

@@ -28,6 +28,9 @@ export interface ChatRepo {
   /** Append-only forensic log of every title a chat ever had (docs/specs/Spec-Pop-General.md §14). */
   recordTitle(entry: { chatId: string; title: string; turn: number; source: 'auto' | 'manual'; createdAt: string }): void;
 
+  /** The owner's turn count at which the service model last named this chat, if it ever did. */
+  lastAutoTitleTurn(chatId: string): number | undefined;
+
   /**
    * Records where pi keeps this conversation's own session file. Pop Agent never
    * reads that file -- it only needs the path to hand back when the chat wakes

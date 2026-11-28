@@ -6,17 +6,35 @@ import type { EventSink } from '../ports/event-sink.js';
 /**
  * Titles and summaries written by the service model (docs/specs/Spec-Pop-General.md §14-§15).
  * A chat keeps its deterministic "Chat N" starter through the first two user
- * turns. Once the third run finishes, one background completion names the
- * conversation and writes the summary Phase 4's memory will read.
+ * turns. After the third run finishes, one background completion names the
+ * conversation and writes its summary -- and it is named again after the
+ * tenth turn, the twentieth, and every ten after that, because a conversation
+ * that has gone on for twenty turns is rarely still about what it opened
+ * with, and the title is read by more than the sidebar: the Skill Router
+ * searches by it.
  *
  * Everything here fails silently into the status quo: no key, a refused
- * request, or an unparseable answer leaves "Chat N" untouched. A rename by
- * hand turns the whole thing off for that chat, and a successful automatic
- * title makes the chat ineligible for another pass.
+ * request, or an unparseable answer leaves the title as it was. A rename by
+ * hand turns the whole thing off for that chat.
  */
 
-/** The one user turn that triggers automatic naming. */
-const TITLE_TURN = 3;
+/** The owner's turns after which a chat is named: the third, then every tenth. */
+const FIRST_TITLE_TURN = 3;
+const TITLE_EVERY = 10;
+
+/**
+ * A due point is not missed for good because its run ended on a provider
+ * error or a queued message carried the count past it: the next two turns
+ * may still answer for it. After that the title waits for the next point,
+ * rather than asking on every turn of a conversation whose provider is down.
+ */
+const TITLE_GRACE_TURNS = 2;
+
+/** The latest naming point at or before this turn count, if any was reached. */
+export function titleDueTurn(turns: number): number | undefined {
+  if (turns >= TITLE_EVERY) return Math.floor(turns / TITLE_EVERY) * TITLE_EVERY;
+  return turns >= FIRST_TITLE_TURN ? FIRST_TITLE_TURN : undefined;
+}
 
 /** How much of the conversation the model sees. */
 const MAX_MESSAGES = 12;
@@ -64,10 +82,12 @@ export class TitleService {
     const chat = this.deps.chats.get(chatId);
     if (chat === undefined) return skip('chat-gone');
     if (!chat.autoTitle) return skip('manual-rename');
-    if (!isGenericTitle(chat.title)) return skip('already-titled');
 
     const turns = this.deps.chats.countUserMessages(chatId);
-    if (turns !== TITLE_TURN) return skip(`cadence (turn ${String(turns)})`);
+    const due = titleDueTurn(turns);
+    if (due === undefined || turns - due > TITLE_GRACE_TURNS) return skip(`cadence (turn ${String(turns)})`);
+    // One answer per naming point, whether it changed the title or kept it.
+    if ((this.deps.chats.lastAutoTitleTurn(chatId) ?? 0) >= due) return skip(`already-titled (turn ${String(due)})`);
 
     const messages = this.deps.chats.getMessages(chatId, { limit: MAX_MESSAGES });
     if (messages.length === 0) return skip('no-messages');
@@ -75,7 +95,7 @@ export class TitleService {
     let answer: string;
     try {
       answer = await this.deps.complete(
-        { prompt: buildTitlePrompt(messages), maxTokens: MAX_ANSWER_TOKENS },
+        { prompt: buildTitlePrompt(messages, isGenericTitle(chat.title) ? undefined : chat.title), maxTokens: MAX_ANSWER_TOKENS },
         { provider: chat.provider },
       );
     } catch (error) {
@@ -88,22 +108,20 @@ export class TitleService {
     const parsed = parseTitleAnswer(answer);
     if (parsed.title === undefined) {
       this.deps.onFailure?.(`auto-title ${chatId}: unparseable answer`);
-    } else if (parsed.title.toLowerCase() === chat.title.toLowerCase()) {
-      skip('same-title');
     } else {
-      const title = uniqueTitle(
-        parsed.title,
-        this.deps.chats.titles().filter((entry) => entry.toLowerCase() !== chat.title.toLowerCase()),
-      );
-      this.deps.chats.rename(chatId, title);
-      this.deps.chats.recordTitle({
-        chatId,
-        title,
-        turn: turns,
-        source: 'auto',
-        createdAt: new Date().toISOString(),
-      });
-      this.deps.sink.emit({ kind: 'title', chatId, title });
+      const kept = parsed.title.toLowerCase() === chat.title.toLowerCase();
+      const title = kept
+        ? chat.title
+        : uniqueTitle(
+            parsed.title,
+            this.deps.chats.titles().filter((entry) => entry.toLowerCase() !== chat.title.toLowerCase()),
+          );
+      if (kept) skip('same-title');
+      else this.deps.chats.rename(chatId, title);
+      // Recorded either way: the naming point was answered, and the log shows
+      // what the chat was called at that turn.
+      this.deps.chats.recordTitle({ chatId, title, turn: due, source: 'auto', createdAt: new Date().toISOString() });
+      if (!kept) this.deps.sink.emit({ kind: 'title', chatId, title });
     }
     if (parsed.summary !== undefined) {
       this.deps.chats.setSummary(chatId, parsed.summary);
@@ -112,7 +130,7 @@ export class TitleService {
 }
 
 /** Exported for the tests: what the service model is actually asked. */
-export function buildTitlePrompt(messages: Message[]): string {
+export function buildTitlePrompt(messages: Message[], currentTitle?: string): string {
   const transcript = messages
     .filter((message) => message.content.length > 0)
     .map((message) => `${message.role}: ${scrub(clip(message.content))}`)
@@ -124,6 +142,14 @@ export function buildTitlePrompt(messages: Message[]): string {
     'TITLE: a short name for the conversation, at most six words, no quotes',
     'SUMMARY: one or two sentences saying what the conversation is about',
     'Write both in the language the conversation itself is written in.',
+    // A long conversation is named again from its latest messages. Without
+    // this the model renames on a whim, and a title that still fits changes.
+    ...(currentTitle === undefined
+      ? []
+      : [
+          `The conversation is currently named: ${scrub(currentTitle)}`,
+          'These are its most recent messages. Answer with that same name if it still describes them; give a new one only if the subject has moved on.',
+        ]),
     '',
     'Conversation:',
     transcript,

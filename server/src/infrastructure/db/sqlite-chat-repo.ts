@@ -163,6 +163,13 @@ export class SqliteChatRepo implements ChatRepo {
       .run(entry.chatId, entry.title, entry.turn, entry.source, entry.createdAt);
   }
 
+  lastAutoTitleTurn(chatId: string): number | undefined {
+    const row = this.db
+      .prepare("SELECT max(turn) AS turn FROM chat_titles WHERE chat_id = ? AND source = 'auto'")
+      .get(chatId) as { turn: number | null } | undefined;
+    return row?.turn ?? undefined;
+  }
+
   setSummary(id: string, summary: string): void {
     this.db.prepare('UPDATE chats SET summary = ? WHERE id = ?').run(summary, id);
   }

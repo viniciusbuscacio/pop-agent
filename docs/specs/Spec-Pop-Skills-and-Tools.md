@@ -355,7 +355,15 @@ The router reads a message in its conversation. It is given the message, the
 owner's previous messages in the same conversation (most recent first, at most
 nine, each bounded to 600 characters, the whole bounded to 6,000) and the
 conversation's title once it is no longer a generic "Chat N". Only the owner's
-messages are read. The library weighs them: the message counts ten and each
+messages are read.
+
+The title is kept worth searching by. The service model names a conversation
+after the owner's third turn and again after the tenth, the twentieth and
+every ten after that, from its most recent messages; it is shown the current
+name and asked to keep it unless the subject has moved on. Each naming point
+is answered once, whether the title changed or was kept, and if its run
+failed the next two turns may answer for it. A name the owner chose is never
+changed. The library weighs them: the message counts ten and each
 earlier one a point less; the weighted conversation, the message alone and the
 title are three searches whose rankings are interleaved, so a change of
 subject is not outvoted by the conversation it left and a message that names
