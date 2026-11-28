@@ -221,6 +221,7 @@ async function run(base: string): Promise<void> {
     voiceCleanup: false,
     voiceCleanupModel: '',
     autoSkillsEnabled: false,
+    ownerLanguage: 'pt',
     piUpdatePolicy: 'recommended',
   };
   const written = await call(base, '/v1/settings', {
