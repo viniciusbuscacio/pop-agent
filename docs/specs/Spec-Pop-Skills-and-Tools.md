@@ -417,7 +417,7 @@ version, so owner-language triggers live in `skill-triggers.json` in the data
 directory:
 
 ```json
-{ "triggers": { "web-research": "Português: pesquisar na internet, buscar preços" } }
+{ "language": "pt", "triggers": { "web-research": "pesquisar na internet, buscar preços" } }
 ```
 
 Each entry is appended to that built-in's `whenToUse` as routing text only;
@@ -428,9 +428,38 @@ characters and dropped if the sanitizer rates it above low risk. A missing or
 malformed file adds nothing and is never an error. A change to the file
 changes the vault revision, so the router reloads and the affected skills are
 announced again. With triggers for the nine built-ins, the labelled sample
-rises from 82% to 87%. Generating this file from the owner's detected language
-is not implemented; it is written by hand or by the agent at the owner's
-request.
+rises from 82% to 87%.
+
+The server writes the file itself. The language the owner writes in is the
+`ownerLanguage` setting when he chose one (a two- or three-letter code;
+empty, the default, means "infer it"), otherwise what his conversations say,
+otherwise English. Inference counts function words of English, Portuguese,
+Spanish, French, German and Italian in the owner's side of the 25 most recent
+conversations, ignoring pasted code and links; it answers only with at least
+25 such words and a 1.25 lead over the runner-up, and is refreshed every six
+hours. Settings shows the inferred language as the automatic choice and lets
+the owner correct it; `GET /v1/settings` carries it as the read-only
+`detectedOwnerLanguage`.
+
+An hourly maintenance job compares the routable built-ins (not pinned, not
+disabled) with the file. For an English-writing owner it does nothing. When a
+built-in has no entry, the service model is asked once for triggers for the
+missing ones in the owner's language, from their name, description and
+`whenToUse`; each answer line is bounded and sanitized like any entry, and the
+file is replaced atomically with its `language`. Entries already present are
+kept, since they may be the owner's own; a hand-written file without a
+`language` is adopted as being in the owner's. Entries are regenerated only
+when the file names a language other than the owner's current one. A failed or
+unusable answer leaves the file as it was and is tried again on the next run.
+
+The router ignores function words when matching keywords. With skills written
+in the owner's language, words such as "não", "isso" and "está" appear on both
+sides of the match; the vendored library (0.1.0-dev.2) ignores the common ones
+of English and Portuguese. Measured on 75 source conversations of a real vault
+with its 44 automatic skills rewritten in Portuguese, the skill of the
+conversation was selected in 74 either way, and a skill of an unrelated
+conversation matched by keyword in 85 of 177 pairs before the longer list and
+59 with it (57 with the English skills).
 
 A use is the model opening a skill: `skill_read` records it. Routing and
 announcing record nothing, so a skill offered on every turn no longer looks

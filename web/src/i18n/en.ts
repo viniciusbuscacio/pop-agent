@@ -586,6 +586,11 @@ export const en = {
   'settings.autoSkills.protections':
     'Mandatory checks always remain active: suspicious external content is refused, known injection patterns are blocked, secrets are scrubbed, an independent reviewer must approve, and Personal or Built-in skills cannot be replaced.',
   'settings.autoSkills.saveFailed': 'The Auto-Skills setting could not be saved.',
+  'settings.ownerLanguage.label': 'Language you write in',
+  'settings.ownerLanguage.hint':
+    'Skills are found by the words you type. Built-in skills are written in English, so Pop Agent adds triggers in this language to find them.',
+  'settings.ownerLanguage.automatic': 'Automatic ({language})',
+  'settings.ownerLanguage.saveFailed': 'The language could not be saved.',
   'skills.distillInterval': 'How often to look',
   'skills.distillIntervalNote': 'One conversation each time, so this is what it can cost.',
   'skills.distillEvery': 'every {minutes} min',

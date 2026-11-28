@@ -28,6 +28,11 @@ export interface AppSettings {
   voiceCleanupModel: string;
   /** Whether background learning may create or update Auto-Skills (§8). */
   autoSkillsEnabled: boolean;
+  /**
+   * The language the owner writes in, as a two- or three-letter code. Empty
+   * means "infer it from the conversations" (docs/specs/Spec-Pop-Skills-and-Tools.md).
+   */
+  ownerLanguage: string;
   /** Which pi release channel Pop Agent may evaluate (§15). Activation ships later. */
   piUpdatePolicy: PiUpdatePolicy;
 }
@@ -41,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceCleanup: false,
   voiceCleanupModel: '',
   autoSkillsEnabled: true,
+  ownerLanguage: '',
   piUpdatePolicy: 'recommended',
 };
 

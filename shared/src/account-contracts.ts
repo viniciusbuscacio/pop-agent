@@ -125,6 +125,10 @@ export interface SettingsDTO {
   voiceCleanupModel: string;
   /** Whether the reviewed background Auto-Skill pipeline is enabled (§8). */
   autoSkillsEnabled: boolean;
+  /** The language the owner writes in (`pt`, `en`, ...); empty means inferred. Optional for a client older than the field. */
+  ownerLanguage?: string;
+  /** What the server infers from recent conversations. Read-only; absent when they do not say. */
+  detectedOwnerLanguage?: string;
   /** Which pi release channel Pop Agent may evaluate (§15). */
   piUpdatePolicy: PiUpdatePolicyDTO;
 }

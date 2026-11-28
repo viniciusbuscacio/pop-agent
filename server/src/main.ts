@@ -68,6 +68,8 @@ import { VoiceCleanup } from './application/voice/voice-cleanup.js';
 import { HybridMemory } from './application/memory/hybrid-memory.js';
 import { EmbeddingIndexer } from './application/memory/embedding-indexer.js';
 import { SkillRouterService } from './application/skills/skill-router-service.js';
+import { BuiltinTriggerWriter } from './application/skills/builtin-trigger-writer.js';
+import { OwnerLanguage } from './application/settings/owner-language.js';
 import { SkillRoundTrip } from './application/skills/skill-round-trip.js';
 import { ROUTING_HISTORY_MESSAGES } from './domain/skills/routing-query.js';
 import { isGenericTitle } from './domain/chat/title.js';
@@ -268,7 +270,9 @@ const hybridMemory = new HybridMemory({
 // The Skill Router (docs/specs/Spec-Pop-Skills-and-Tools.md): always on with the real engine,
 // from the model bundled in this checkout. Nothing here is operator configuration.
 const skillRouterConfig = agent === 'pi' ? routerConfig(resolve(import.meta.dirname, '../..')) : undefined;
-const skillVaultSource = new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation, new OwnerTriggers(join(context.dataDir, 'skill-triggers.json')));
+const ownerTriggers = new OwnerTriggers(join(context.dataDir, 'skill-triggers.json'));
+const ownerLanguage = new OwnerLanguage({ chats: context.chats, chosen: () => settings.read().ownerLanguage, clock: systemClock });
+const skillVaultSource = new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation, ownerTriggers);
 const skillShadow = (() => {
   if (agent !== 'pi') return undefined;
   const diagnostic = (event: object): void => console.log(`pop skill shadow: ${JSON.stringify(event)}`);
@@ -688,6 +692,15 @@ const taskScheduler = new TaskScheduler({
       everyMs: () => 10 * 60_000,
       onJournal: (line) => console.log(line),
     }),
+    // Built-ins ship in English; an owner who writes another language gets
+    // triggers for them in it (docs/specs/Spec-Pop-Skills-and-Tools.md).
+    new BuiltinTriggerWriter({
+      skills: skillsVault,
+      store: ownerTriggers,
+      language: () => ownerLanguage.current(),
+      complete: async (request) => (await providers.completeAsService(request, { purpose: 'builtin_skill_triggers' })).text,
+      onJournal: (line) => console.log(line),
+    }),
     new SkillCollector({
       skills: skillsVault,
       archive: skillsVault,
@@ -884,6 +897,7 @@ const app = createApp({
   hub,
   clock: systemClock,
   versions: readVersions(),
+  detectedOwnerLanguage: () => ownerLanguage.detected(),
   serverInfo: () => ({
     ...readServerInfo({
       dataDir: context.dataDir,

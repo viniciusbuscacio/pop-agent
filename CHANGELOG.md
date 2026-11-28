@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.5 — 2026-11-28
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Infer the language the owner writes in from recent conversations and show it in Settings → Auto-Skills, where it can be corrected. English is the default when the conversations do not say.
+- Write the owner-language triggers for built-in skills automatically. `skill-triggers.json` is filled by the service model for built-ins that have no entry; entries already there are kept. Nothing is written for an owner who writes English.
+- Vendor `@viniciusbuscacio/skill-router` 0.1.0-dev.2, which ignores more English and Portuguese function words when matching keywords.
+
 ## 0.4.4 — 2026-11-28
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

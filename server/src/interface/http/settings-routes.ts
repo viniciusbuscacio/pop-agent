@@ -1,3 +1,4 @@
+import { isOwnerLanguageChoice } from '../../domain/language/owner-language.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AboutResponse, SettingsDTO } from '@pop-agent/shared';
@@ -27,6 +28,10 @@ const settingsSchema = z
     voiceCleanup: z.boolean(),
     voiceCleanupModel: z.string().max(200),
     autoSkillsEnabled: z.boolean(),
+    // Optional on input for a client older than the field.
+    ownerLanguage: z.string().refine(isOwnerLanguageChoice).optional(),
+    // Read-only: a client that sends back what it read is not refused for it.
+    detectedOwnerLanguage: z.string().max(8).optional(),
     // Optional only on input so a stale PWA can still save another setting
     // after the server gains this field. GET always returns the complete DTO.
     piUpdatePolicy: z.enum(['keep-current', 'recommended', 'latest']).optional(),
@@ -41,13 +46,16 @@ const settingsPatchSchema = settingsSchema.partial().extend({ expectedInstructio
 
 export interface SettingsRoutesDeps {
   settings: SettingsService;
+  /** What recent conversations say about the owner's language, when they say. */
+  detectedOwnerLanguage?: () => string | undefined;
   versions: AboutResponse;
 }
 
 export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
   const routes = new Hono();
+  const dto = (settings: AppSettings): SettingsDTO => toDto(settings, deps.detectedOwnerLanguage?.());
 
-  routes.get('/settings', (c) => c.json(toDto(deps.settings.read())));
+  routes.get('/settings', (c) => c.json(dto(deps.settings.read())));
 
   routes.put('/settings', async (c) => {
     const body = await readJson(c);
@@ -65,9 +73,10 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
       voiceCleanup: parsed.data.voiceCleanup,
       voiceCleanupModel: parsed.data.voiceCleanupModel,
       autoSkillsEnabled: parsed.data.autoSkillsEnabled,
+      ownerLanguage: parsed.data.ownerLanguage ?? deps.settings.read().ownerLanguage,
       piUpdatePolicy: parsed.data.piUpdatePolicy ?? deps.settings.read().piUpdatePolicy,
     };
-    return c.json(toDto(deps.settings.write(next)));
+    return c.json(dto(deps.settings.write(next)));
   });
 
   routes.patch('/settings', async (c) => {
@@ -87,12 +96,13 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
       Object.entries(parsed.data).filter(
         ([key, value]) => value !== undefined
           && key !== 'expectedInstructions'
+          && key !== 'detectedOwnerLanguage'
           && key !== 'autoActivatePreparedUpdates'
           && key !== 'autoRestartIdleMinutes',
       ),
     ) as Partial<AppSettings>;
-    if (Object.keys(patch).length === 0) return c.json(toDto(deps.settings.read()));
-    return c.json(toDto(deps.settings.update(patch)));
+    if (Object.keys(patch).length === 0) return c.json(dto(deps.settings.read()));
+    return c.json(dto(deps.settings.update(patch)));
   });
 
   routes.get('/about', (c) => c.json(deps.versions));
@@ -101,7 +111,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
 }
 
 /** Explicit mapping: the application type and the wire type evolve separately. */
-function toDto(settings: AppSettings): SettingsDTO {
+function toDto(settings: AppSettings, detected: string | undefined): SettingsDTO {
   return {
     language: settings.language,
     defaultProvider: settings.defaultProvider,
@@ -111,6 +121,8 @@ function toDto(settings: AppSettings): SettingsDTO {
     voiceCleanup: settings.voiceCleanup,
     voiceCleanupModel: settings.voiceCleanupModel,
     autoSkillsEnabled: settings.autoSkillsEnabled,
+    ownerLanguage: settings.ownerLanguage,
+    ...(detected === undefined ? {} : { detectedOwnerLanguage: detected }),
     piUpdatePolicy: settings.piUpdatePolicy,
   };
 }

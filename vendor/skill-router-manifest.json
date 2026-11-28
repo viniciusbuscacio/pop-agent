@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "package": "@viniciusbuscacio/skill-router",
-  "version": "0.1.0-dev.1",
-  "commit": "c0bc2564c32f78d037a9d18defe912a5398621db",
-  "file": "viniciusbuscacio-skill-router-0.1.0-dev.1.tgz",
-  "sha256": "8289ff2578de19f06982bec729cec94bda31b6a752f4a2f0a9df2121dc90d6fb",
-  "integrity": "sha512-KaMcBPy4zRcQ+BplYalzVkBc9jdA44gS8X7wvr2lc7XaiBVWj3cxCcRz72ocLNyDKwV0DPRYD3CUHo2A1AIRrQ==",
+  "version": "0.1.0-dev.2",
+  "commit": "2bfa1cdcb83016675ded2559c9e804d9268f49b7",
+  "file": "viniciusbuscacio-skill-router-0.1.0-dev.2.tgz",
+  "sha256": "43f3256488940d62bf9ece34112928aa67f3206be0909c46a74d2dbae1151249",
+  "integrity": "sha512-eYVPQUR2ssRhtjxF8yE2Y2DGViIQnJ5KYWLzgt9IDipAyTZJtUfpZK4CxKjxjCogpBi38Jmf0MC5uMJsaiykJA==",
   "build": "git archive exact commit; npm ci --include=dev --ignore-scripts; npm run build; npm pack --json",
   "license": "MIT",
   "model": {

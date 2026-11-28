@@ -711,6 +711,12 @@ function AudioSection() {
  * turning this on trades ~10s+ per note for punctuation fixes.
  */
 /** Background learning has one honest switch; safety is never optional. */
+/** The languages the server can infer, by the name each calls itself. */
+const OWNER_LANGUAGE_NAMES: Record<string, string> = { en: 'English', pt: 'Português', es: 'Español', fr: 'Français', de: 'Deutsch', it: 'Italiano' };
+function ownerLanguageName(code: string): string {
+  return OWNER_LANGUAGE_NAMES[code] ?? code;
+}
+
 function AutoSkillsSection() {
   const [settings, setSettings] = useState<SettingsDTO | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -719,6 +725,9 @@ function AutoSkillsSection() {
   useSettingsLoad('settings', () => settingsService.read(), setSettings);
 
   if (settings === undefined) return null;
+  const chosen = settings.ownerLanguage ?? '';
+  // A code chosen elsewhere (the API) that this list does not name is still shown.
+  const languages = chosen === '' || OWNER_LANGUAGE_NAMES[chosen] !== undefined ? Object.keys(OWNER_LANGUAGE_NAMES) : [...Object.keys(OWNER_LANGUAGE_NAMES), chosen];
 
   async function save(patch: Partial<SettingsDTO>): Promise<void> {
     if (settings === undefined || busy) return;
@@ -727,7 +736,7 @@ function AutoSkillsSection() {
     try {
       setSettings(await settingsService.update(patch));
     } catch {
-      setError(t('settings.autoSkills.saveFailed'));
+      setError(t(patch.ownerLanguage === undefined ? 'settings.autoSkills.saveFailed' : 'settings.ownerLanguage.saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -748,6 +757,21 @@ function AutoSkillsSection() {
 
         <p className="text-sm text-[var(--muted)]">{t('settings.autoSkills.protections')}</p>
         {error === undefined ? null : <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <Select
+          id="settings-owner-language"
+          data-testid="settings-owner-language"
+          label={t('settings.ownerLanguage.label')}
+          value={chosen}
+          disabled={busy}
+          onChange={(event) => void save({ ownerLanguage: event.target.value })}
+          className="w-full max-w-md"
+          hint={t('settings.ownerLanguage.hint')}
+        >
+          <option value="">{t('settings.ownerLanguage.automatic', { language: ownerLanguageName(settings.detectedOwnerLanguage ?? 'en') })}</option>
+          {languages.map((code) => <option key={code} value={code}>{ownerLanguageName(code)}</option>)}
+        </Select>
       </Card>
     </div>
   );

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { createTestApp, setupTestSession, type TestApp } from '../../testing/app-fixture.js';
+import { SettingsService } from '../../application/settings/settings-service.js';
+import { createSettingsRoutes } from './settings-routes.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -36,6 +38,7 @@ const DEFAULT_DOC = {
   voiceCleanup: false,
   voiceCleanupModel: '',
   autoSkillsEnabled: true,
+  ownerLanguage: '',
   piUpdatePolicy: 'recommended',
 };
 
@@ -243,5 +246,43 @@ describe('GET /v1/about', () => {
 
   it('needs a session', async () => {
     expect((await app.request('/v1/about')).status).toBe(401);
+  });
+});
+
+describe('the language the owner writes in', () => {
+  it('is saved as a correction, and cleared back to "infer it"', async () => {
+    const chosen = await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ ownerLanguage: 'pt' }) });
+    expect(chosen.status).toBe(200);
+    expect(await chosen.json()).toMatchObject({ ownerLanguage: 'pt' });
+    const cleared = await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ ownerLanguage: '' }) });
+    expect(await cleared.json()).toMatchObject({ ownerLanguage: '' });
+  });
+
+  it('refuses a value that is not a language code', async () => {
+    for (const ownerLanguage of ['Portuguese', 'pt-BR', 'PT', 5]) {
+      const response = await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ ownerLanguage }) });
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('survives a full save from a client older than the field', async () => {
+    await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ ownerLanguage: 'pt' }) });
+    const old = Object.fromEntries(Object.entries(DEFAULT_DOC).filter(([key]) => key !== 'ownerLanguage'));
+    const response = await authed('/v1/settings', { method: 'PUT', body: JSON.stringify({ ...old, voiceCleanup: true }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ownerLanguage: 'pt', voiceCleanup: true });
+  });
+
+  it('shows what the conversations say, and never stores it when a client sends it back', async () => {
+    const stored = new Map<string, unknown>();
+    const settings = new SettingsService({ get: (key: string) => stored.get(key), set: (key: string, value: unknown) => { stored.set(key, value); } } as never);
+    const routes = createSettingsRoutes({ settings, versions: { popAgentVersion: 't', nodeVersion: 't', piVersion: 't' }, detectedOwnerLanguage: () => 'pt' });
+    const read = await (await routes.request('/settings')).json() as Record<string, unknown>;
+    expect(read).toMatchObject({ ownerLanguage: '', detectedOwnerLanguage: 'pt' });
+    const put = await routes.request('/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(read) });
+    expect(put.status).toBe(200);
+    const patch = await routes.request('/settings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ detectedOwnerLanguage: 'es', voiceCleanup: true }) });
+    expect(await patch.json()).toMatchObject({ detectedOwnerLanguage: 'pt', voiceCleanup: true });
+    expect(JSON.stringify([...stored.values()])).not.toContain('detectedOwnerLanguage');
   });
 });

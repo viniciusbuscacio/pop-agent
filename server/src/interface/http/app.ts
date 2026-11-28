@@ -152,6 +152,8 @@ export interface AppDeps {
    * port with a live reader would buy nothing.
    */
   versions: AboutResponse;
+  /** What recent conversations say about the owner's language, for Settings to show. */
+  detectedOwnerLanguage?: () => string | undefined;
   /** Settings -> Server snapshot: measured on each read, so a function. */
   serverInfo: () => ServerInfoResponse;
   /** Settings -> Server danger zone (LOTE 6). See server-routes.ts. */
