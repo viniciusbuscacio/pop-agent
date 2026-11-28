@@ -4,7 +4,6 @@ import {
   parseReviewAnswer,
   reviewHash,
   runPolicyGate,
-  satisfiesEnglishContract,
   skillVersionHash,
   type ReviewEnvelope,
 } from './auto-skill-review.js';
@@ -47,9 +46,6 @@ describe('Auto-Skill deterministic policy gate', () => {
     expect(runPolicyGate(candidate)).toEqual({ allowed: true, reasons: [] });
   });
 
-  it('fails the English contract closed for non-Latin prose', () => {
-    expect(satisfiesEnglishContract({ ...candidate, body: '安全にファイルを確認する' })).toBe(false);
-  });
 });
 
 describe('review envelope binding', () => {

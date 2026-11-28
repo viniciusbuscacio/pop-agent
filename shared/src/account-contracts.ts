@@ -235,6 +235,7 @@ export interface SkillDistillationResultDTO {
     | 'contract_rejected'
     | 'evidence_rejected'
     | 'review_rejected'
+    | 'unreachable'
     | 'protected_duplicate'
     | 'rejected';
   targetSlug?: string;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4 — 2026-11-28
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Write automatic skills in the language of the conversation they came from, instead of English with translated triggers. The language is stored in the skill file (`language: pt`); a skill that is not in English also carries English triggers.
+- Stop rejecting automatic skills for not being English. A skill in a language the deterministic injection patterns do not read (anything but English and Portuguese) is still reviewed by the model, and the journal says so.
+- Ask the real router, before publishing an automatic skill, whether the conversation that produced it would have found it. When it would not, the trigger line is rewritten once from the owner's own words; a skill still not found is not published and is recorded as `unreachable`.
+
 ## 0.4.3 — 2026-11-28
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

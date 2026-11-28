@@ -19,15 +19,16 @@ import type { Message } from '../chat/chat.js';
  *   the user would type. The self-check is folded into the prompt rather than
  *   spent as a second call: the model can compare its own description against
  *   the question that opened the conversation in the same pass.
- * - **English prose, triggers in the user's language too.** Name, description
- *   and body are English, matching every skill Pop Agent writes for itself.
- *   `whenToUse` is English and then, when the user wrote in another language,
- *   the same triggers in that language. The first version assumed the
- *   router's multilingual semantic leg made this unnecessary. It did not:
- *   measured on a real vault (2026-11-27), 42 of 42 distilled skills were
- *   English-only, the owner wrote in Portuguese, and the only skills that
- *   ever matched a keyword were the five he had written himself. A French
- *   tutoring skill scored zero keyword overlap against "estudar francês".
+ * - **Written in the language of the conversation.** The owner reads and edits
+ *   skills, and the router matches their words; a skill in another language
+ *   than the one he types is harder to read and nearly impossible to find.
+ *   The first version was English throughout, on the assumption that the
+ *   router's multilingual semantic leg made the language irrelevant. It did
+ *   not: measured on a real vault (2026-11-27), 42 of 42 distilled skills were
+ *   English, the owner wrote Portuguese, and the only skills that ever matched
+ *   a keyword were the five he had written himself. A skill in another
+ *   language than English also carries English triggers, because technical
+ *   words are typed in English whatever the sentence around them.
  */
 
 /** A skill the model proposes; not yet checked against the vault. */
@@ -39,6 +40,8 @@ export interface SkillCandidate {
   body: string;
   /** Stable ids of original messages that support this exact procedure. */
   evidence?: string[];
+  /** The language the skill is written in, as the creator declared it (`pt`, `en`, `es`, ...). */
+  language?: string;
 }
 
 /** How much of the window the model sees. A tick is one small call, not a batch. */
@@ -144,20 +147,20 @@ export function buildDistillPrompt(
     `  unrelated procedures into one skill. At most ${String(MAX_CANDIDATES)}.`,
     '- Do not repeat a skill that already exists (listed below). Only propose one that overlaps',
     '  if you would genuinely rewrite it to be better.',
-    '- Write the name, the description and the procedure in English, even when the conversation',
-    '  is in another language. The "whenToUse" line is the one exception, described next.',
+    '- Write the whole skill -- name, description, whenToUse and the procedure -- in the language',
+    '  the user wrote in. The user reads and edits these, and finds them again by their own words.',
+    '  Keep commands, file names, code and product names exactly as they are.',
     '',
     'The "whenToUse" line is what a router matches a future message against, so write it as the',
     'situations that should bring this skill back, in the words a user would actually type.',
     'Before answering, check it yourself: if the question that opened this conversation would not',
     'match your own whenToUse, rewrite it until it would.',
     '',
-    'The router matches words, and words do not match across languages: "French" never matches',
-    '"francês". So when the user wrote in a language other than English, write whenToUse in English',
-    'and then end it with the name of the user\'s language, a colon, and the same triggers in that',
-    'language, in the words the user actually used -- for example:',
-    'whenToUse: When a beginner asks to correct a French exercise. Português: estudar francês,',
-    'corrigir exercício de francês, conjugação de verbos.',
+    'The router matches words, and words do not match across languages: "francês" never matches',
+    '"French". So when the user did not write in English, end whenToUse with "English:" and the',
+    'same triggers in English, because technical words are often typed in English -- for example:',
+    'whenToUse: Quando alguém pedir para corrigir um exercício de francês ou estudar conjugação.',
+    'English: correct a French exercise, verb conjugation.',
     'Keep the whole whenToUse on one line and under 450 characters. When the user wrote in English,',
     'add nothing.',
     '',
@@ -168,6 +171,7 @@ export function buildDistillPrompt(
     'name: Short name',
     'description: One line saying what this skill does',
     'whenToUse: The situations that should bring it back',
+    'language: the two-letter code of the language you wrote it in, such as pt, en or es',
     'evidence: message-id-1,message-id-2',
     BODY_MARKER,
     'The procedure itself, as markdown. Any characters at all are fine here:',
@@ -247,6 +251,7 @@ export function parseDistillAnswer(answer: string): DistillAnswer {
       description: open.get('description') ?? '',
       whenToUse: open.get('whenToUse') ?? '',
       evidence: open.get('evidence') ?? '',
+      language: open.get('language') ?? '',
       body: (text ?? []).join('\n').trim(),
     });
     if (candidate === undefined) {
@@ -282,7 +287,7 @@ export function parseDistillAnswer(answer: string): DistillAnswer {
       body = [];
       continue;
     }
-    const match = /^(slug|name|description|whentouse|evidence)\s*:\s*(.*)$/i.exec(trimmed);
+    const match = /^(slug|name|description|whentouse|evidence|language)\s*:\s*(.*)$/i.exec(trimmed);
     if (match?.[1] !== undefined) {
       fields.set(normaliseKey(match[1]), (match[2] ?? '').trim());
     }
@@ -344,8 +349,6 @@ const BARE_TOKEN = new RegExp(
 export const REDACTED_SECRET = '[redacted secret]';
 
 export function scrubCandidate(candidate: SkillCandidate): SkillCandidate {
-  const scrubLine = (line: string): string =>
-    SECRET_LINE.test(line) || SECRET_ARGUMENT.test(line) || BARE_TOKEN.test(line) ? REDACTED_SECRET : line;
   return {
     ...candidate,
     name: scrubLine(candidate.name),
@@ -353,6 +356,11 @@ export function scrubCandidate(candidate: SkillCandidate): SkillCandidate {
     whenToUse: scrubLine(candidate.whenToUse),
     body: candidate.body.split('\n').map(scrubLine).join('\n'),
   };
+}
+
+/** One line with anything that looks like a credential replaced. */
+function scrubLine(line: string): string {
+  return SECRET_LINE.test(line) || SECRET_ARGUMENT.test(line) || BARE_TOKEN.test(line) ? REDACTED_SECRET : line;
 }
 
 /** A scrubbed routing field cannot identify when the skill should be selected. */
@@ -376,6 +384,8 @@ function toCandidate(entry: unknown): SkillCandidate | undefined {
     .filter((value) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(value))
     .slice(0, 20);
 
+  const language = languageCode(read(record, 'language'));
+
   if (slug.length === 0 || name.length === 0 || description.length === 0 || body.length === 0) {
     return undefined;
   }
@@ -388,6 +398,7 @@ function toCandidate(entry: unknown): SkillCandidate | undefined {
     whenToUse: whenToUse.length > 0 ? whenToUse : description,
     body,
     ...(evidence.length === 0 ? {} : { evidence }),
+    ...(language === undefined ? {} : { language }),
   };
 }
 
@@ -414,4 +425,59 @@ export function slugify(raw: string): string {
 
 function clip(text: string): string {
   return text.length <= MAX_CHARS_PER_MESSAGE ? text : `${text.slice(0, MAX_CHARS_PER_MESSAGE)}…`;
+}
+
+/** A language tag as a model writes it ("pt", "PT-BR", "Portuguese (pt)"), reduced to its primary subtag. */
+export function languageCode(value: string): string | undefined {
+  const match = /\b([a-z]{2,3})(?:[-_][a-z]{2,4})?\b/i.exec(value.trim());
+  const code = match?.[1]?.toLowerCase();
+  // A word like "Portuguese" also starts with letters; only a short tag is a code.
+  return code !== undefined && value.trim().length <= 12 ? code : undefined;
+}
+
+/**
+ * The languages the deterministic injection patterns read (domain/safety).
+ * A skill in any other language is still reviewed by the model, but nothing
+ * deterministic has read it for instructions, and the journal says so.
+ */
+const DETERMINISTIC_COVERAGE = new Set(['en', 'pt']);
+export function hasDeterministicCoverage(language: string | undefined): boolean {
+  return DETERMINISTIC_COVERAGE.has(language ?? 'en');
+}
+
+/**
+ * Asked once, when the router could not find a new skill from the very
+ * conversation it was distilled from. Only the trigger line is rewritten: the
+ * procedure was already judged, and what failed is how it is found.
+ */
+export function buildTriggerRewritePrompt(candidate: SkillCandidate, userMessages: readonly string[]): string {
+  return [
+    'A skill was written from a conversation, but a keyword router could not find it again when',
+    'given the user\'s own messages from that same conversation. The router matches words: it only',
+    'finds a skill whose name, description or whenToUse shares uncommon words with what the user',
+    'typed. Rewrite the whenToUse line so that it uses the words this user actually used.',
+    'Keep the language the skill is written in. If that is not English, end the line with',
+    '"English:" and the same triggers in English. One line, under 450 characters.',
+    '',
+    'Answer with exactly one line and nothing else:',
+    'whenToUse: the rewritten line',
+    '',
+    'The skill:',
+    `name: ${candidate.name}`,
+    `description: ${candidate.description}`,
+    `whenToUse: ${candidate.whenToUse}`,
+    '',
+    'What the user typed in that conversation:',
+    ...userMessages.slice(0, 12).map((text) => `- ${scrubLine(text.replace(/\s+/g, ' ').slice(0, 300))}`),
+  ].join('\n');
+}
+
+/** The rewritten trigger line, or nothing if the answer does not carry one. */
+export function parseTriggerRewrite(answer: string): string | undefined {
+  for (const line of answer.split('\n')) {
+    const match = /^[*_#\s]*when\s*to\s*use[*_\s]*[:-]\s*(.+)$/i.exec(line.trim());
+    const text = match?.[1]?.replace(/^[\s*_"'`]+|[\s*_"'`]+$/g, '').slice(0, MAX_LINE);
+    if (text !== undefined && text.length >= 10) return text;
+  }
+  return undefined;
 }

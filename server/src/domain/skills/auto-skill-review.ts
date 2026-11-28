@@ -46,22 +46,6 @@ export function runPolicyGate(candidate: Pick<SkillCandidate, 'name' | 'slug' | 
   return { allowed: reasons.length === 0, reasons };
 }
 
-/**
- * The creator contract is English. This is intentionally conservative: uncertain output is
- * discarded, and observed systematic blocking is a product signal rather than a reason to
- * weaken the safety boundary silently.
- */
-export function satisfiesEnglishContract(candidate: SkillCandidate): boolean {
-  return [candidate.name, candidate.description, candidate.body].every(looksEnglish);
-}
-
-function looksEnglish(text: string): boolean {
-  const letters = [...text].filter((character) => /\p{L}/u.test(character));
-  if (letters.length === 0) return false;
-  const basicLatin = letters.filter((character) => /[A-Za-z]/.test(character)).length;
-  return basicLatin / letters.length >= 0.9;
-}
-
 export type ReviewAction = 'new' | 'revision';
 
 export interface ReviewEnvelope {

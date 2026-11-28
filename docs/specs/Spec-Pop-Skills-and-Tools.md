@@ -159,9 +159,10 @@ advances without a model call.
 The fail-closed pipeline is:
 
 ```text
-eligibility → taint check → isolated creator → parse/schema/English contract
+eligibility → taint check → isolated creator → parse/schema
 → deterministic policy → secret scrub → normalization → dedup
-→ review envelope/hash → isolated reviewer → final validation
+→ router round trip (one trigger rewrite) → review envelope/hash
+→ isolated reviewer → final validation
 → recoverable publication → immediate vector indexing
 ```
 
@@ -171,14 +172,44 @@ must describe a complete, reusable procedure with a credible future trigger
 for this owner; one-off fixes already landed in product code are not reusable by
 default.
 
-Automatic skill name, description and body are English, and the English
-contract checks those three. `whenToUse` is English followed, when the owner
-wrote in another language, by that language's name and the same triggers in
-it (`… Português: estudar francês, corrigir exercício.`), on one line under 450
-characters. The routers match words, and words do not match across
-languages: on the vault measured on 2026-11-27 every distilled skill was
-English-only, the owner wrote in Portuguese, and no distilled skill could
-match a keyword. Owner-uploaded skills may use any language. Deterministic policy normalizes Unicode, removes zero-width text,
+An automatic skill is written in the language of the conversation it came
+from: name, description, `whenToUse` and body. The creator declares that
+language as a two- or three-letter code and it is stored in the skill's front
+matter (`language: pt`), surviving edits, toggles and restores that do not
+name one. When the language is not English, `whenToUse` ends with `English:`
+and the same triggers in English (`… English: study French, correct an
+exercise.`), on one line under 450 characters, because technical words are
+typed in English whatever the sentence around them. The earlier contract was
+English prose with owner-language triggers appended; on the vault measured on
+2026-11-27 every distilled skill was English, the owner wrote in Portuguese,
+and he could neither find nor comfortably read them.
+
+No language is rejected. The deterministic injection patterns read English
+and Portuguese only, so a skill published in any other language was judged by
+the reviewer model alone, and the journal records that
+(`language=de has no deterministic injection coverage`). The reviewer stays
+mandatory for every language.
+
+Before review, the real router is asked whether chat would have found the
+candidate. A second router process, with its own directory under the data
+directory (`skill-router-roundtrip`), indexes the routable vault plus the
+candidate and replays up to eight of the owner's turns from the source window
+as chat would have sent them: the message, the earlier ones as history, the
+conversation title as related text. The question is stricter than chat's:
+the candidate must match by keyword (chat's cut without its meaning-alone
+leg) and be among the first five. Chat's own cut admits up to twenty skills on
+meaning alone and proves little; on 75 source conversations of a real vault
+(2026-11-28) it also selected a skill from an unrelated conversation 39% of
+the time, where the stricter question kept 73 of the 75 real pairs and let 6%
+of unrelated ones through. One turn finding the candidate is enough. When none does, the creator is
+asked once to rewrite only the `whenToUse` line from the owner's own words;
+the rewrite passes policy, scrub and dedup again and the router is asked
+again. A candidate still not found is not published and its result is
+`unreachable`; the window advances and the attempt stays in the history. A
+router that cannot be asked (missing model, crash, timeout) holds nothing
+back.
+
+Owner-uploaded skills may use any language. Deterministic policy normalizes Unicode, removes zero-width text,
 enforces schema/size limits, blocks instruction-override/future-agent patterns
 and scrubs credentials. A deterministic veto cannot be rewritten or rescued by
 a model.

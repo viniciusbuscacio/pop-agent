@@ -34,6 +34,8 @@ export type DistillationDisposition =
   | 'contract_rejected'
   | 'evidence_rejected'
   | 'review_rejected'
+  /** The router could not find it from the conversation it came from, even after one rewrite of its triggers. */
+  | 'unreachable'
   | 'protected_duplicate'
   | 'rejected';
 

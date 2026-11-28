@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Message } from '../chat/chat.js';
 import {
   buildDistillPrompt,
+  buildTriggerRewritePrompt,
+  hasDeterministicCoverage,
+  languageCode,
+  parseTriggerRewrite,
   hasUnresolvedRunFailure,
   hasUsableRouting,
   parseDistillAnswer,
@@ -70,13 +74,12 @@ describe('unresolved run failures', () => {
 });
 
 describe('buildDistillPrompt', () => {
-  it('asks for English prose and for the triggers in the user\'s own language as well', () => {
+  it('asks for the whole skill in the user\'s language, with English triggers beside them', () => {
     const prompt = buildDistillPrompt([message('user', 'me ajude a estudar francês')], []);
-    expect(prompt).toContain('Write the name, the description and the procedure in English');
-    expect(prompt).not.toContain('Write every field in English');
-    // The instruction, an example of the shape, and the bound the parser enforces a little above.
-    expect(prompt).toContain('end it with the name of the user\'s language, a colon, and the same triggers');
-    expect(prompt).toContain('Português: estudar francês');
+    expect(prompt).toContain('Write the whole skill -- name, description, whenToUse and the procedure -- in the language');
+    expect(prompt).not.toContain('in English, even when the conversation');
+    expect(prompt).toContain('end whenToUse with "English:"');
+    expect(prompt).toContain('language: the two-letter code');
     expect(prompt).toContain('under 450 characters');
   });
 
@@ -332,5 +335,62 @@ describe('parseDistillAnswer and marker sloppiness', () => {
     const answer = ['=== SKILL ===', ...fields, '--- body ---', body, '=== END ==='].join('\n');
 
     expect(parseDistillAnswer(answer).candidates[0]?.body).toBe(body);
+  });
+});
+
+describe('the language a skill is written in', () => {
+  const block = (language: string): string => ['=== SKILL ===', 'slug: tutor-frances', 'name: Tutor de francês', 'description: Corrige exercícios de francês.', 'whenToUse: Quando pedir para estudar francês. English: study French.', language, 'evidence: m1', '--- body ---', '1. Corrija item por item.', '=== END ==='].filter((line) => line.length > 0).join('\n');
+
+  it('is read from the answer and kept with the candidate', () => {
+    expect(parseDistillAnswer(block('language: pt')).candidates[0]).toMatchObject({ slug: 'tutor-frances', name: 'Tutor de francês', language: 'pt' });
+    expect(parseDistillAnswer(block('language: PT-BR')).candidates[0]?.language).toBe('pt');
+  });
+
+  it('is simply absent when the creator did not say, or said something that is not a code', () => {
+    expect(parseDistillAnswer(block('')).candidates[0]).toBeDefined();
+    expect(parseDistillAnswer(block('')).candidates[0]?.language).toBeUndefined();
+    expect(parseDistillAnswer(block('language: the language of the user')).candidates[0]?.language).toBeUndefined();
+  });
+
+  it('reduces a tag to its primary subtag', () => {
+    expect(['pt', 'en-US', 'ES', 'zh_Hant', ' de '].map(languageCode)).toEqual(['pt', 'en', 'es', 'zh', 'de']);
+    expect(['', 'Portuguese language', '12'].map(languageCode)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('knows which languages the deterministic patterns read', () => {
+    expect([undefined, 'en', 'pt'].map(hasDeterministicCoverage)).toEqual([true, true, true]);
+    expect(['es', 'de', 'ja'].map(hasDeterministicCoverage)).toEqual([false, false, false]);
+  });
+});
+
+describe('rewriting a trigger line the router could not find', () => {
+  const candidate = { slug: 'tutor-frances', name: 'Tutor de francês', description: 'Corrige exercícios.', whenToUse: 'Para dúvidas de gramática.', body: 'corpo secreto do procedimento' };
+
+  it('shows the skill\'s routing fields and the owner\'s words, never the procedure', () => {
+    const prompt = buildTriggerRewritePrompt(candidate, ['me ajude a estudar francês', 'como conjugo être?']);
+    expect(prompt).toContain('whenToUse: Para dúvidas de gramática.');
+    expect(prompt).toContain('- me ajude a estudar francês');
+    expect(prompt).toContain('- como conjugo être?');
+    expect(prompt).not.toContain('corpo secreto');
+  });
+
+  it('bounds what it quotes and redacts a line that carries a credential', () => {
+    const prompt = buildTriggerRewritePrompt(candidate, ['x'.repeat(900), 'minha senha: password=hunter2hunter2', ...Array.from({ length: 20 }, (_, index) => `mensagem ${String(index)}`)]);
+    expect(prompt).not.toContain('hunter2');
+    expect(prompt).not.toContain('x'.repeat(301));
+    expect(prompt).toContain('- mensagem 9');
+    expect(prompt).not.toContain('- mensagem 10');
+  });
+
+  it('takes the one line it asked for, however it is decorated', () => {
+    expect(parseTriggerRewrite('whenToUse: Quando pedir para estudar francês. English: study French.')).toBe('Quando pedir para estudar francês. English: study French.');
+    expect(parseTriggerRewrite('Sure!\n**whenToUse:** "Quando pedir para corrigir exercício de francês."')).toBe('Quando pedir para corrigir exercício de francês.');
+    expect(parseTriggerRewrite('When to use - Quando pedir ajuda com francês')).toBe('Quando pedir ajuda com francês');
+  });
+
+  it('refuses an answer without the line, or with one too short to be a trigger', () => {
+    expect(parseTriggerRewrite('I cannot help with that.')).toBeUndefined();
+    expect(parseTriggerRewrite('whenToUse: ok')).toBeUndefined();
+    expect(parseTriggerRewrite('')).toBeUndefined();
   });
 });

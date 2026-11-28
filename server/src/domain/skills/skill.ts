@@ -36,6 +36,11 @@ export interface Skill {
    * means enabled -- no frontmatter noise for the default case.
    */
   enabled?: boolean;
+  /**
+   * The language the skill is written in, when its author said. A distilled
+   * skill is written in the language of the conversation it came from.
+   */
+  language?: string;
 }
 
 /**

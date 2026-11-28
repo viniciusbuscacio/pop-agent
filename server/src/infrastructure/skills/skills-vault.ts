@@ -145,11 +145,14 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
         }
       }
     }
+    // An edit that does not name a language keeps the one the skill had.
+    const language = input.language ?? current?.language;
     const content = serialize({
       ...input,
       source,
       ...(enabled === false ? { enabled: false } : {}),
       ...(seed === undefined ? {} : { seed }),
+      ...(language === undefined ? {} : { language }),
     });
 
     const existingFolder = this.discoverFolderSkills().find((entry) => entry.slug === input.slug);
@@ -396,6 +399,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
       source,
       ...(parsed.pinned ? { pinned: true } : {}),
       ...(parsed.enabled === false ? { enabled: false } : {}),
+      ...(parsed.language === undefined ? {} : { language: parsed.language }),
     };
   }
 
@@ -423,6 +427,7 @@ export class SkillsVault implements SkillsRepo, SkillArchiveRepo {
       source: parsed.source ?? 'user',
       ...(pinned ? { pinned: true } : {}),
       ...(parsed.enabled === false ? { enabled: false } : {}),
+      ...(parsed.language === undefined ? {} : { language: parsed.language }),
     };
   }
 
@@ -535,6 +540,7 @@ interface Parsed {
   enabled?: boolean;
   /** The seed marker written by seedDefaults; absent on user files and edits. */
   seed?: string;
+  language?: string;
 }
 
 const SOURCES = new Set<string>(['builtin', 'auto', 'user']);
@@ -569,6 +575,7 @@ export function parse(raw: string): Parsed {
     pinned: meta.get('pinned') === 'true',
     ...(meta.get('enabled') === 'false' ? { enabled: false as const } : {}),
     ...(seed === undefined ? {} : { seed }),
+    ...(/^[a-z]{2,3}$/.test(meta.get('language') ?? '') ? { language: meta.get('language')! } : {}),
   };
 }
 
@@ -581,6 +588,7 @@ function serialize(input: {
   pinned?: boolean;
   enabled?: boolean;
   seed?: string;
+  language?: string;
 }): string {
   const escape = (value: string): string => value.replace(/\r?\n/g, ' ').trim();
   return [
@@ -598,6 +606,7 @@ function serialize(input: {
     ...(input.pinned ? ['pinned: true'] : []),
     ...(input.enabled === false ? ['enabled: false'] : []),
     ...(input.seed === undefined ? [] : [`seed: ${input.seed}`]),
+    ...(input.language === undefined ? [] : [`language: ${input.language}`]),
     '---',
     '',
     input.body.trim(),

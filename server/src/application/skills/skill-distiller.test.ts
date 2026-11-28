@@ -175,6 +175,7 @@ function skillsRepo(initial: Skill[] = []): SkillsRepo & { written: SkillInput[]
         whenToUse: input.whenToUse,
         body: input.body,
         source: input.source ?? 'user',
+        ...(input.language === undefined ? {} : { language: input.language }),
       };
       skills.push(skill);
       return skill;
@@ -244,6 +245,8 @@ function harness(options: {
   vectors?: StoredSkillVector[];
   tailReads?: { count: number };
   completionTimeoutMs?: number;
+  reachable?: (candidate: { slug: string; whenToUse: string }, queries: readonly { message: string; history: string[]; related: string[] }[]) => Promise<boolean | undefined>;
+  rewrite?: string;
 } = {}): Harness {
   const marks = new MemoryMarks();
   const revisions = new MemoryRevisions();
@@ -281,6 +284,7 @@ function harness(options: {
           '=== END ===',
         ].join('\n')).join('\n'));
       }
+      if (request.prompt.startsWith('A skill was written from a conversation')) return Promise.resolve(options.rewrite ?? 'whenToUse: how do I deploy the blog, publish the blog');
       const answer = options.answer ?? ANSWER;
       return typeof answer === 'string' ? Promise.resolve(answer) : answer();
     },
@@ -288,6 +292,7 @@ function harness(options: {
     enabled: () => options.mode !== 'disabled',
     everyMs: () => 600_000,
     ...(options.completionTimeoutMs === undefined ? {} : { completionTimeoutMs: options.completionTimeoutMs }),
+    ...(options.reachable === undefined ? {} : { reachable: options.reachable }),
     onJournal: (line) => journal.push(line),
   });
 
@@ -311,6 +316,76 @@ describe('SkillDistiller', () => {
     expect(attempt?.errorMessage).toMatch(/did not answer/);
     // A provider failure is the one outcome that leaves the window to be read again.
     expect(world.marks.get('c1')).toBeUndefined();
+  });
+
+  it('asks the router what chat would have asked, turn by turn, before publishing', async () => {
+    const asked: { message: string; history: string[]; related: string[] }[][] = [];
+    world = harness({
+      chats: [{ ...chat('c1', LONG_AGO), title: 'Publicar o blog' }],
+      messages: { c1: [message('m1', 'how do I deploy the blog?'), { ...message('m2', 'run the build first'), role: 'assistant' }, message('m3', 'and then?')] },
+      reachable: (_candidate, queries) => { asked.push([...queries]); return Promise.resolve(true); },
+    });
+    await world.distiller.run();
+    expect(asked).toEqual([[
+      { message: 'how do I deploy the blog?', history: [], related: ['Publicar o blog'] },
+      { message: 'and then?', history: ['how do I deploy the blog?'], related: ['Publicar o blog'] },
+    ]]);
+    expect(world.marks.attempts()[0]?.results[0]?.disposition).toBe('published_new');
+  });
+
+  it('rewrites the triggers once when the router cannot find the skill, and publishes what it then finds', async () => {
+    const seen: string[] = [];
+    world = harness({
+      rewrite: 'whenToUse: Quando pedir para publicar o blog. English: deploy the blog.',
+      reachable: (candidate) => { seen.push(candidate.whenToUse); return Promise.resolve(seen.length > 1); },
+    });
+    await world.distiller.run();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe('Quando pedir para publicar o blog. English: deploy the blog.');
+    const [attempt] = world.marks.attempts();
+    expect(attempt?.results[0]?.disposition).toBe('published_new');
+    expect(world.skills.all()[0]?.whenToUse).toBe(seen[1]);
+    // The rewrite asked for one line, about the same skill, with the owner's own words.
+    const rewritePrompt = world.prompts.find((prompt) => prompt.startsWith('A skill was written from a conversation'))!;
+    expect(rewritePrompt).toContain('how do I deploy the blog?');
+  });
+
+  it('does not publish a skill the router still cannot find, and says why in the history', async () => {
+    world = harness({ reachable: () => Promise.resolve(false) });
+    await world.distiller.run();
+    const [attempt] = world.marks.attempts();
+    expect(attempt).toMatchObject({ state: 'completed', outcome: 'produced' });
+    expect(attempt?.results).toEqual([expect.objectContaining({ disposition: 'unreachable' })]);
+    expect(world.skills.all()).toEqual([]);
+    expect(world.journal.join('\n')).toContain('=unreachable');
+    // The window was read: the queue moves on, and the owner can retry it from the history.
+    expect(world.marks.get('c1')?.messageId).toBe('m1');
+  });
+
+  it('does not hold a skill back when the router could not be asked, or the rewrite is unusable', async () => {
+    world = harness({ reachable: () => Promise.resolve(undefined) });
+    await world.distiller.run();
+    expect(world.marks.attempts()[0]?.results[0]?.disposition).toBe('published_new');
+
+    world = harness({ reachable: () => Promise.reject(new Error('router down')) });
+    await world.distiller.run();
+    expect(world.marks.attempts()[0]?.results[0]?.disposition).toBe('published_new');
+
+    world = harness({ reachable: () => Promise.resolve(false), rewrite: 'I cannot help with that.' });
+    await world.distiller.run();
+    expect(world.marks.attempts()[0]?.results[0]?.disposition).toBe('unreachable');
+  });
+
+  it('keeps the language the creator declared with the published skill', async () => {
+    world = harness({ answer: ANSWER.replace('evidence:', 'language: pt\nevidence:') });
+    await world.distiller.run();
+    expect(world.skills.all()[0]?.language).toBe('pt');
+    expect(world.journal.join('\n')).not.toContain('no deterministic injection coverage');
+
+    world = harness({ answer: ANSWER.replace('evidence:', 'language: de\nevidence:') });
+    await world.distiller.run();
+    expect(world.skills.all()[0]?.language).toBe('de');
+    expect(world.journal.join('\n')).toContain('language=de has no deterministic injection coverage');
   });
 
   it('publishes a reviewed candidate directly as an active Auto-Skill', async () => {

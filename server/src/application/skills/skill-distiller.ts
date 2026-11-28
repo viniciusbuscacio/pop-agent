@@ -3,10 +3,13 @@ import { entityId } from '../../domain/ids.js';
 import { sanitize } from '../../domain/safety/sanitize.js';
 import {
   buildDistillPrompt,
+  buildTriggerRewritePrompt,
   candidateRoutingText,
+  hasDeterministicCoverage,
   hasUnresolvedRunFailure,
   hasUsableRouting,
   parseDistillAnswer,
+  parseTriggerRewrite,
   scrubCandidate,
   type SkillCandidate,
 } from '../../domain/skills/distillation.js';
@@ -16,11 +19,12 @@ import {
   parseReviewAnswer,
   reviewHash,
   runPolicyGate,
-  satisfiesEnglishContract,
   skillVersionHash,
   type ReviewEnvelope,
 } from '../../domain/skills/auto-skill-review.js';
 import { asksForSkill } from '../../domain/skills/skill-request.js';
+import { routingQuery, type RoutingQuery } from '../../domain/skills/routing-query.js';
+import { isGenericTitle } from '../../domain/chat/title.js';
 import type { ChatRepo } from '../ports/chat-repo.js';
 import type { Clock } from '../ports/clock.js';
 import type { Embedder } from '../ports/embedder.js';
@@ -126,6 +130,12 @@ export interface SkillDistillerDeps {
   enabled: () => boolean;
   everyMs: () => number;
   idleMs?: number;
+  /**
+   * Asks the real router whether a candidate can be found from the given
+   * queries: `true`, `false`, or `undefined` when the router could not be
+   * asked. Without it a skill is published unchecked.
+   */
+  reachable?: (candidate: SkillCandidate, queries: readonly RoutingQuery[]) => Promise<boolean | undefined>;
   /** How long one creator or reviewer completion may take; see {@link COMPLETION_TIMEOUT_MS}. */
   completionTimeoutMs?: number;
   onJournal?: (line: string) => void;
@@ -166,6 +176,9 @@ function bounded<T>(work: Promise<T>, ms: number): Promise<T> {
  * the cap only binds when there is genuinely a lot to say.
  */
 const MAX_ANSWER_TOKENS = 6_000;
+
+/** How many of the owner's turns the round trip replays: enough to cover the opening and where the procedure was asked for. */
+const ROUND_TRIP_MESSAGES = 8;
 
 export class SkillDistiller implements MaintenanceJob {
   readonly name = 'skill-distiller';
@@ -331,13 +344,13 @@ export class SkillDistiller implements MaintenanceJob {
     const stagedOperations: string[] = [];
     try {
       const evidenceIds = new Set(window.map((message) => message.id));
+      // What chat would have asked the router at each of the owner's turns.
+      const userTexts = window.filter((message) => message.role === 'user' && message.content.trim().length > 0).map((message) => message.content.trim());
+      const subject = isGenericTitle(chat.title) ? [] : [chat.title];
+      const queries = userTexts.slice(0, ROUND_TRIP_MESSAGES).map((text, index) => routingQuery(text, userTexts.slice(0, index).reverse(), subject));
       const results: DistillationResult[] = [];
       const prepared: PreparedCandidate[] = [];
       for (const raw of parsed.candidates) {
-        if (!satisfiesEnglishContract(raw)) {
-          results.push({ slug: raw.slug, disposition: 'contract_rejected' });
-          continue;
-        }
         if ((raw.evidence ?? []).length === 0 || raw.evidence?.some((id) => !evidenceIds.has(id))) {
           results.push({ slug: raw.slug, disposition: 'evidence_rejected' });
           continue;
@@ -353,8 +366,13 @@ export class SkillDistiller implements MaintenanceJob {
           continue;
         }
         const next = await this.prepare(candidate);
-        if ('result' in next) results.push(next.result);
-        else prepared.push(next);
+        if ('result' in next) {
+          results.push(next.result);
+          continue;
+        }
+        const found = await this.ensureReachable(next, queries, userTexts, chat.provider);
+        if ('result' in found) results.push(found.result);
+        else prepared.push(found);
       }
 
       if (prepared.length > 0) {
@@ -380,6 +398,9 @@ export class SkillDistiller implements MaintenanceJob {
           }
           const published = this.publish(entry);
           results.push({ ...published.result, reviewReasons: decision.reasons });
+          if (!hasDeterministicCoverage(entry.candidate.language)) {
+            journal(`chat=${chat.id} ${entry.candidate.slug} language=${entry.candidate.language ?? 'unknown'} has no deterministic injection coverage; reviewed by the model only`);
+          }
           if (published.operationId.length > 0) stagedOperations.push(published.operationId);
         }
       }
@@ -500,6 +521,44 @@ export class SkillDistiller implements MaintenanceJob {
   }
 
   /** Classifies a baseline-safe candidate before the independent review call. */
+  /**
+   * A skill the router cannot find from the conversation it came from is not
+   * published. It gets one more chance first: the creator rewrites only its
+   * trigger line from the words the owner used, and the router is asked
+   * again. A router that cannot be asked holds nothing back.
+   */
+  private async ensureReachable(
+    entry: PreparedCandidate,
+    queries: readonly RoutingQuery[],
+    userTexts: readonly string[],
+    provider: string | undefined,
+  ): Promise<PreparedCandidate | { result: DistillationResult }> {
+    const ask = this.deps.reachable;
+    if (ask === undefined || queries.length === 0) return entry;
+    const safely = async (candidate: SkillCandidate): Promise<boolean | undefined> => {
+      try { return await ask(candidate, queries); } catch { return undefined; }
+    };
+    if ((await safely(entry.candidate)) !== false) return entry;
+
+    const unreachable = { result: { slug: entry.candidate.slug, disposition: 'unreachable' as const } };
+    let answer: string;
+    try {
+      answer = await this.complete(
+        { prompt: buildTriggerRewritePrompt(entry.candidate, userTexts), maxTokens: 400 },
+        { ...(provider === undefined ? {} : { provider }), purpose: 'auto_skill_creator' },
+      );
+    } catch {
+      return unreachable;
+    }
+    const whenToUse = parseTriggerRewrite(answer);
+    if (whenToUse === undefined) return unreachable;
+    const rewritten = scrubCandidate({ ...entry.candidate, whenToUse });
+    if (!runPolicyGate(rewritten).allowed || !hasUsableRouting(rewritten)) return unreachable;
+    const again = await this.prepare(rewritten);
+    if ('result' in again) return again;
+    return (await safely(again.candidate)) === false ? unreachable : again;
+  }
+
   private async prepare(candidate: SkillCandidate): Promise<PreparedCandidate | { result: DistillationResult }> {
     const archived = this.deps.archive?.archived() ?? [];
     const archivedExact = archived.find(skill => skill.slug === candidate.slug || skillVersionHash(skill) === skillVersionHash({ ...candidate, slug: skill.slug }));
@@ -593,6 +652,7 @@ export class SkillDistiller implements MaintenanceJob {
         body: candidate.body,
         source: 'auto' as const,
         ...(current?.pinned === true ? { pinned: true } : {}),
+        ...(candidate.language === undefined ? {} : { language: candidate.language }),
       };
       const published = this.deps.skills.publishReviewed?.(input, {
         reviewHash: entry.hash,

@@ -27,6 +27,8 @@ export interface SkillInput {
   source?: SkillSource;
   /** Switched off by the user. Absent means enabled. */
   enabled?: boolean;
+  /** The language the skill is written in; kept across edits that do not say. */
+  language?: string;
 }
 
 /**

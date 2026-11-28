@@ -208,6 +208,34 @@ describe('SkillsVault', () => {
     });
   });
 
+describe('the language a skill is written in', () => {
+  const tutor = { slug: 'tutor-frances', name: 'Tutor de francês', description: 'Corrige exercícios.', whenToUse: 'Quando pedir para estudar francês.', body: '1. Corrija.' };
+
+  it('is written to the file and read back, for an auto skill and for the owner\'s', () => {
+    vault.write({ ...tutor, source: 'auto', language: 'pt' });
+    expect(vault.get('tutor-frances')?.language).toBe('pt');
+    expect(readFileSync(join(root, 'auto', 'tutor-frances', 'SKILL.md'), 'utf8')).toContain('\nlanguage: pt\n');
+    vault.write({ ...tutor, slug: 'minha', language: 'es' });
+    expect(new SkillsVault(root).get('minha')?.language).toBe('es');
+  });
+
+  it('survives an edit, a toggle and a restore that do not mention it', () => {
+    vault.write({ ...tutor, source: 'auto', language: 'pt' });
+    vault.write({ ...tutor, body: '1. Corrija item por item.' });
+    expect(vault.get('tutor-frances')).toMatchObject({ language: 'pt', source: 'user' });
+    vault.setEnabled('tutor-frances', false);
+    expect(vault.get('tutor-frances')).toMatchObject({ language: 'pt', enabled: false });
+  });
+
+  it('is absent for a file that never said, and for a value that is not a language code', () => {
+    vault.write(tutor);
+    expect(vault.get('tutor-frances')?.language).toBeUndefined();
+    expect(readFileSync(join(root, 'tutor-frances.md'), 'utf8')).not.toContain('language:');
+    expect(parse('---\nname: n\ndescription: d\nlanguage: Portuguese (Brazil)\n---\nbody').language).toBeUndefined();
+    expect(parse('---\nname: n\ndescription: d\nlanguage: pt\n---\nbody').language).toBe('pt');
+  });
+});
+
 describe('parse', () => {
   it('reads front matter and body', () => {
     const parsed = parse('---\nname: Test\ndescription: d\nwhenToUse: w\n---\n\n# body');

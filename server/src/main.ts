@@ -68,6 +68,7 @@ import { VoiceCleanup } from './application/voice/voice-cleanup.js';
 import { HybridMemory } from './application/memory/hybrid-memory.js';
 import { EmbeddingIndexer } from './application/memory/embedding-indexer.js';
 import { SkillRouterService } from './application/skills/skill-router-service.js';
+import { SkillRoundTrip } from './application/skills/skill-round-trip.js';
 import { ROUTING_HISTORY_MESSAGES } from './domain/skills/routing-query.js';
 import { isGenericTitle } from './domain/chat/title.js';
 import { OwnerTriggers } from './infrastructure/skills/owner-triggers.js';
@@ -266,21 +267,33 @@ const hybridMemory = new HybridMemory({
 });
 // The Skill Router (docs/specs/Spec-Pop-Skills-and-Tools.md): always on with the real engine,
 // from the model bundled in this checkout. Nothing here is operator configuration.
+const skillRouterConfig = agent === 'pi' ? routerConfig(resolve(import.meta.dirname, '../..')) : undefined;
+const skillVaultSource = new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation, new OwnerTriggers(join(context.dataDir, 'skill-triggers.json')));
 const skillShadow = (() => {
   if (agent !== 'pi') return undefined;
   const diagnostic = (event: object): void => console.log(`pop skill shadow: ${JSON.stringify(event)}`);
-  const config = routerConfig(resolve(import.meta.dirname, '../..'));
+  const config = skillRouterConfig;
   if (config === undefined) {
     diagnostic({ ...SHADOW_IDENTITY, timestamp: new Date().toISOString(), eventId: randomUUID(), mode: 'active', status: 'model-unavailable', reason: 'model-unavailable' });
     return undefined;
   }
   return new SkillShadowService({
-    source: new VaultShadowSource(join(context.dataDir, 'skills'), skillsVault, () => skillsVault.shadowMutation, new OwnerTriggers(join(context.dataDir, 'skill-triggers.json'))),
+    source: skillVaultSource,
     create: () => new ProcessShadowCandidate({ root: join(context.dataDir, SHADOW_DIRECTORY), model: config.model, vault: join(context.dataDir, 'skills'), cut: config.cut }),
     k: config.limit, cut: config.cut, identity: SHADOW_IDENTITY,
     diagnostic,
   });
 })();
+// Before a distilled skill is published, a second router process is asked
+// whether chat would have found it (docs/specs/Spec-Pop-Skills-and-Tools.md). Its own directory:
+// the live router's projection must not change under a conversation.
+const skillRoundTrip = skillRouterConfig === undefined
+  ? undefined
+  : new SkillRoundTrip({
+      source: skillVaultSource,
+      create: () => new ProcessShadowCandidate({ root: join(context.dataDir, 'skill-router-roundtrip'), model: skillRouterConfig.model, vault: join(context.dataDir, 'skills'), cut: skillRouterConfig.cut }),
+      cut: skillRouterConfig.cut,
+    });
 /**
  * The owner's messages before this one, most recent first, for the router to
  * read the current one in context. The message being answered is usually
@@ -669,6 +682,7 @@ const taskScheduler = new TaskScheduler({
           ...(ctx.provider === undefined ? {} : { provider: ctx.provider }),
           purpose: ctx.purpose,
         })).text,
+      ...(skillRoundTrip === undefined ? {} : { reachable: (candidate, queries) => skillRoundTrip.reachable(candidate, queries) }),
       clock: systemClock,
       enabled: () => settings.read().autoSkillsEnabled,
       everyMs: () => 10 * 60_000,
