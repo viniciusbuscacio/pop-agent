@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.8 — 2026-11-28
 
-Server and web; not built or installed.
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
 
 - Add "Allow use as" to the OpenAI API key provider card: Chat model (LLM), Audio transcription and Audio calls (shown, not available yet). Voice notes go to OpenAI only after Audio transcription is allowed there; the OpenAI choice in Settings → Voice is unavailable until then.
 - The refresh failure notice now names what could not be read (Files, a chat by title, a settings resource) instead of only "Some data could not be refreshed".
