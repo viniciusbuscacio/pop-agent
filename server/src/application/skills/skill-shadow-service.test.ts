@@ -14,7 +14,7 @@ describe('the skill router', () => {
   function active(overrides: Partial<ShadowCandidate> = {}, skills: Skill[] = [skill, other], waitMs?: number) {
     let revision = 'a';
     const events: ShadowDiagnostic[] = [];
-    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined), ...overrides };
+    const candidate = { initialize: vi.fn(async () => undefined), embed: vi.fn(async () => [] as number[][]), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined), ...overrides };
     const create = vi.fn(() => candidate);
     const service = new SkillShadowService({ identity, k: 5, ...(waitMs === undefined ? {} : { waitMs }), source: { revision: () => revision, snapshot: () => ({ revision, skills }) }, create, diagnostic: (event) => { events.push(event); } });
     return { service, events, candidate, create, change: () => { revision = 'b'; } };
@@ -37,7 +37,7 @@ describe('the skill router', () => {
 
   it('passes the configured cut to the candidate and reports it on every event', async () => {
     const cut = { keywordStrong: 8, keywordMin: 2, semanticZ: 2.5 };
-    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined) };
+    const candidate = { initialize: vi.fn(async () => undefined), embed: vi.fn(async () => [] as number[][]), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined) };
     const events: ShadowDiagnostic[] = [];
     const service = new SkillShadowService({ identity, k: 3, cut, source: { revision: () => 'a', snapshot: () => ({ revision: 'a', skills: [skill] }) }, create: () => candidate, diagnostic: (event) => { events.push(event); } });
     service.start(); await settle();
@@ -161,7 +161,7 @@ describe('the skill router', () => {
   it('recovers from failures after a cooldown instead of staying off until restart', async () => {
     let clock = 0;
     const events: ShadowDiagnostic[] = [];
-    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined) };
+    const candidate = { initialize: vi.fn(async () => undefined), embed: vi.fn(async () => [] as number[][]), query: vi.fn(async () => ({ slugs: ['git'], warnings: 0 })), close: vi.fn(async () => undefined) };
     candidate.initialize.mockRejectedValueOnce(new Error('private path')).mockRejectedValueOnce(new Error('private path')).mockRejectedValueOnce(new Error('private path'));
     const create = vi.fn(() => candidate);
     const service = new SkillShadowService({ identity, k: 5, waitMs: 50, now: () => clock, source: { revision: () => 'a', snapshot: () => ({ revision: 'a', skills: [skill] }) }, create, diagnostic: (event) => { events.push(event); } });
@@ -186,7 +186,7 @@ describe('the skill router', () => {
 
   it('never replaces a child whose exit it could not confirm', async () => {
     let clock = 0;
-    const candidate = { initialize: vi.fn(async () => undefined), query: vi.fn(async () => { throw new Error('boom'); }), close: vi.fn(async () => { throw new Error('still running'); }) };
+    const candidate = { initialize: vi.fn(async () => undefined), embed: vi.fn(async () => [] as number[][]), query: vi.fn(async () => { throw new Error('boom'); }), close: vi.fn(async () => { throw new Error('still running'); }) };
     const create = vi.fn(() => candidate);
     const events: ShadowDiagnostic[] = [];
     const service = new SkillShadowService({ identity, k: 5, waitMs: 50, now: () => clock, source: { revision: () => 'a', snapshot: () => ({ revision: 'a', skills: [skill] }) }, create, diagnostic: (event) => { events.push(event); } });

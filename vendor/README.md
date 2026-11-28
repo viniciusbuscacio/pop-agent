@@ -1,7 +1,7 @@
 # Independent Skill Router package
 
-The unpublished `@viniciusbuscacio/skill-router@0.1.0-dev.2` is packaged from exact
-commit `2bfa1cdcb83016675ded2559c9e804d9268f49b7`. The adjacent manifest records the
+The unpublished `@viniciusbuscacio/skill-router@0.1.0-dev.3` is packaged from exact
+commit `dbeb23589e1d436e343835975dbd269d8b70c8d5`. The adjacent manifest records the
 SHA-256 and npm SHA-512 integrity of the exact tracked tarball. MIT license is
 included both alongside and inside it. Research tooling/corpora/models are not
 packaged. This is not an npm publication.

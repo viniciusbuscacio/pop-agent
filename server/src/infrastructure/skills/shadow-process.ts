@@ -40,6 +40,12 @@ export class ProcessShadowCandidate implements ShadowCandidate {
     if (!Array.isArray(result.slugs) || result.slugs.some((slug) => typeof slug !== 'string') || typeof result.warnings !== 'number' || !Number.isSafeInteger(result.warnings) || result.warnings < 0 || result.slugs.length > k) throw new Error('mapping');
     return { slugs: result.slugs, warnings: result.warnings };
   }
+  async embed(texts: readonly string[]): Promise<number[][]> {
+    const result = await this.request({ type: 'embed', texts }, this.options.queryMs ?? 15_000, 'query-timeout');
+    const vectors = result.vectors;
+    if (!Array.isArray(vectors) || vectors.length !== texts.length || vectors.some((vector) => !Array.isArray(vector) || vector.length === 0 || vector.some((value) => typeof value !== 'number' || !Number.isFinite(value)))) throw new Error('mapping');
+    return vectors;
+  }
   private request(payload: object, timeout: number, timeoutReason: string): Promise<Response> {
     if (this.pending || !this.child?.connected || this.closing) return Promise.reject(new Error('notready'));
     return new Promise<Response>((resolve, reject) => {
@@ -82,4 +88,4 @@ export class ProcessShadowCandidate implements ShadowCandidate {
     return this.closing;
   }
 }
-interface Response { id: number; ok: boolean; slugs?: string[]; warnings?: number; code?: string }
+interface Response { id: number; ok: boolean; slugs?: string[]; warnings?: number; vectors?: number[][]; code?: string }

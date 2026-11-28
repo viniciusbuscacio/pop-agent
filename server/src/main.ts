@@ -68,6 +68,7 @@ import { VoiceCleanup } from './application/voice/voice-cleanup.js';
 import { HybridMemory } from './application/memory/hybrid-memory.js';
 import { EmbeddingIndexer } from './application/memory/embedding-indexer.js';
 import { SkillRouterService } from './application/skills/skill-router-service.js';
+import { RouterEmbedder } from './application/skills/router-embedder.js';
 import { BuiltinTriggerWriter } from './application/skills/builtin-trigger-writer.js';
 import { OwnerLanguage } from './application/settings/owner-language.js';
 import { SkillRoundTrip } from './application/skills/skill-round-trip.js';
@@ -255,7 +256,7 @@ const notesVault = new NotesVault(join(context.dataDir, 'notes'));
 // The skills vault (docs/specs/Spec-Pop-General.md §8): seeds the defaults on first boot.
 const skillsVault = new SkillsVault(join(context.dataDir, 'skills'), context.autoSkillPublications);
 
-// Local embeddings power semantic memory and skill routing (docs/specs/Spec-Pop-General.md §7, §8).
+// Local E5 embeddings power semantic memory (docs/specs/Spec-Pop-General.md §7).
 // Built only for the real agent -- the fake bridge never embeds anything -- and
 // the model downloads on first use into the data directory.
 const embedder =
@@ -317,11 +318,20 @@ function conversationSubject(chatId: string): string[] {
   const title = context.chats.get(chatId)?.title;
   return title === undefined || isGenericTitle(title) ? [] : [title];
 }
+// Skills are compared with the model that routes them, so "already exists"
+// and "would be selected" are judged by the same idea of similarity
+// (docs/specs/Spec-Pop-Skills-and-Tools.md). E5 above is for semantic memory only.
+const skillEmbedder = skillRouterConfig === undefined
+  ? undefined
+  : new RouterEmbedder({
+      source: skillVaultSource,
+      create: () => new ProcessShadowCandidate({ root: join(context.dataDir, 'skill-router-embed'), model: skillRouterConfig.model, vault: join(context.dataDir, 'skills'), cut: skillRouterConfig.cut }),
+    });
 const skillRouter = new SkillRouterService({
   ...(skillShadow === undefined ? {} : { selector: skillShadow }),
   archive: skillsVault,
   skills: skillsVault,
-  ...(embedder === undefined ? {} : { embedder }),
+  ...(skillEmbedder === undefined ? {} : { embedder: skillEmbedder }),
   vectors: context.skillVectors,
 });
 const indexer =
@@ -676,7 +686,7 @@ const taskScheduler = new TaskScheduler({
       marks: context.distillation,
       revisions: context.skillRevisions,
       skills: skillsVault,
-      ...(embedder === undefined ? {} : { embedder }),
+      ...(skillEmbedder === undefined ? {} : { embedder: skillEmbedder }),
       vectors: context.skillVectors,
       // The provider is inherited from the chat being distilled; a job with no
       // parent chat would fall through to the default. Same failover chain as

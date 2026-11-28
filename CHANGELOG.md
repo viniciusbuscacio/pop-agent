@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6 — 2026-11-28
+
+Server-only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Recognise a duplicate skill with the Skill Router's own model instead of E5, so "already exists" and "would be selected" share one idea of similarity. The threshold moves from 0.88 (E5) to 0.75 (static128), with the vocabulary bar unchanged; stored skill vectors are recomputed on first start. E5 remains for semantic memory.
+- Vendor `@viniciusbuscacio/skill-router` 0.1.0-dev.3, which adds `router.embed(texts)`.
+
 ## 0.4.5 — 2026-11-28
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

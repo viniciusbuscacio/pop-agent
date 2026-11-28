@@ -26,6 +26,8 @@ export interface ShadowSource {
 export interface ShadowCandidate {
   initialize(snapshot: ShadowSnapshot): Promise<void>;
   query(query: RoutingQuery, k: number, policy?: CandidatePolicy): Promise<{ slugs: string[]; warnings: number }>;
+  /** Unit vectors for the texts, from the model the router ranks with. */
+  embed(texts: readonly string[]): Promise<number[][]>;
   /** Must confirm process teardown before resolving; no replacement before then. */
   close(): Promise<void>;
 }

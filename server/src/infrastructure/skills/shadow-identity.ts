@@ -1,7 +1,7 @@
 /** Exact vendored package and model identity; checked against vendor/skill-router-manifest.json. */
 export const SHADOW_IDENTITY = {
-  "packageVersion": "0.1.0-dev.2",
-  "packageSha256": "43f3256488940d62bf9ece34112928aa67f3206be0909c46a74d2dbae1151249",
+  "packageVersion": "0.1.0-dev.3",
+  "packageSha256": "02c4d4a84a45af0b6306d6239e892fe8485a4dd8619675c62032546ab357dbf7",
   "modelFingerprint": "1369abc4733c59bdb844089cf3ffa9c0fea7605346a56863b62a43c704114c0e"
 } as const;
 export const SHADOW_DIRECTORY = 'skill-router-shadow-static128-v2';

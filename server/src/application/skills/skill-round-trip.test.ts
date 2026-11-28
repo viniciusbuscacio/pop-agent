@@ -14,6 +14,7 @@ function setup(answers: string[][], overrides: Partial<ShadowCandidate> = {}) {
   const router = {
     initialize: vi.fn(async (snapshot: ShadowSnapshot) => { initialized.push(snapshot); }),
     query: vi.fn(async () => ({ slugs: answers.shift() ?? [], warnings: 0 })),
+    embed: vi.fn(async () => [] as number[][]),
     close: vi.fn(async () => undefined),
     ...overrides,
   };

@@ -14,7 +14,7 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 function send(message: object): void {
   try { if (process.connected) process.send?.(message, () => undefined); } catch { /* Parent already closed. */ }
 }
-process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; cut?: HybridCut; prompt?: string; history?: string[]; related?: string[]; k?: number; policy?: CandidatePolicy }) => {
+process.on('message', (message: { id: number; type: string; snapshot?: ShadowSnapshot; root?: string; model?: string; vault?: string; cut?: HybridCut; prompt?: string; history?: string[]; related?: string[]; k?: number; policy?: CandidatePolicy; texts?: string[] }) => {
   if (busy) { send({ id: message.id, ok: false }); return; }
   busy = true;
   void (async () => {
@@ -54,6 +54,10 @@ process.on('message', (message: { id: number; type: string; snapshot?: ShadowSna
       const slugs = paths.map((path) => mapping.get(path));
       if (slugs.some((slug) => !slug)) throw new Error('mapping');
       send({ id: message.id, ok: true, slugs, warnings: result.warnings.length });
+    } else if (message.type === 'embed' && router && Array.isArray(message.texts)) {
+      // The same model the router ranks with, for comparing texts with each
+      // other; a host that recognises duplicate skills needs no second model.
+      send({ id: message.id, ok: true, vectors: await router.embed(strings(message.texts)) });
     } else if (message.type === 'close') {
       await router?.close();
       router = undefined;

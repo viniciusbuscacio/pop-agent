@@ -216,8 +216,16 @@ a model.
 
 ## Deduplication, review and publication
 
-Dedup requires both semantic similarity (currently cosine ≥ 0.88) and lexical
-vocabulary overlap (currently ≥ 0.25), plus exact/rewording checks. The complete
+Dedup requires both semantic similarity (currently cosine ≥ 0.75 on the
+router's static128 model) and lexical vocabulary overlap (currently ≥ 0.25),
+plus exact/rewording checks. Until 0.4.6 the cosine was E5's (≥ 0.88), a
+different model from the one that routes; one model now answers both "does
+this already exist" and "would this be selected". Measured 2026-11-28 on a
+real vault of 60 skills in English and in Portuguese: 3,600 pairs of distinct
+skills never exceeded 0.731, the 44 pairs that are one skill in two languages
+never fell below 0.848, and 0.75 with the overlap bar merged none of the
+former and recognised all of the latter. Rewordings of one skill produced by
+different conversations were not available to measure. The complete
 vault and archive remain comparison material. An archived match is a protected
 duplicate: automatic learning must not restore or revise it. The distiller
 refreshes missing archived vectors before comparing candidates.
@@ -536,9 +544,12 @@ Because nothing stands behind the router, it does not give up cheaply:
   actually finishes, and an answer that arrives after chat stopped waiting is
   neither announced nor reported.
 
-The server also keeps an E5 vector per skill (active and archived) current off
-the reply path. That index is not used for routing; the distiller dedups
-against it.
+The server also keeps a vector per skill (active and archived) current off
+the reply path, from the router's own model: a short-lived router process
+with its own directory (`skill-router-embed`) embeds the texts and exits.
+That index is not used for routing; the distiller dedups against it. Stored
+vectors of another length (the E5 ones from before 0.4.6) are dropped and
+recomputed. E5 remains for semantic memory only.
 
 ### Projection, process and diagnostics
 

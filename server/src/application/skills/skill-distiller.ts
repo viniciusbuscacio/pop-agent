@@ -89,12 +89,24 @@ export const MIN_INITIAL_CONTENT_CHARS = 500;
 
 /**
  * Cosine above which a candidate is judged to be the same skill as one that
- * already exists (§10: start at 0.90, log every comparison, retune with data).
+ * already exists, on the Skill Router's own model (static128).
+ *
+ * It was 0.88 on E5. Recognising a duplicate with one model while routing
+ * with another gave two ideas of "similar"; since 0.4.6 both use the
+ * router's. Measured 2026-11-28 on a real vault, 60 skills in English and the
+ * same skills in Portuguese: 3,600 pairs of distinct skills never exceeded
+ * 0.731, and the 44 pairs that are one skill in two languages never fell
+ * below 0.848. With the vocabulary bar below, 0.75 merged none of the
+ * distinct pairs and recognised all 44. Rewordings of one skill by different
+ * conversations were not available to measure; every comparison is logged so
+ * this can be retuned with data.
  */
-export const DEDUP_THRESHOLD = 0.88;
+export const DEDUP_THRESHOLD = 0.75;
 
 /**
- * ...and how much vocabulary they must share as well. Measured 08/08 over the
+ * ...and how much vocabulary they must share as well. The figures in this
+ * paragraph are from the E5 era and explain why the second bar exists; the
+ * bar itself is model-independent. Measured 08/08 over the
  * real vault: 378 pairs of distinct skills against 36 pairs of known
  * duplicates (the nine re-distillations the broken index let through).
  *

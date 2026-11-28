@@ -143,6 +143,17 @@ describe('isolated candidate process lifecycle', () => {
     await expect(candidate.close()).resolves.toBeUndefined();
     await expect(candidate.query(q('closed'), 20)).rejects.toThrow();
   });
+  it('returns the vectors the worker embeds, and refuses a malformed answer', async () => {
+    const root = temp(); const worker = join(root, 'worker.mjs');
+    writeFileSync(worker, `process.on('message', m => { if (m.type === 'init') process.send({id:m.id,ok:true}); else if (m.type === 'embed') process.send({id:m.id,ok:true,vectors: m.texts[0] === 'bad' ? [[1,'x']] : m.texts[0] === 'short' ? [] : m.texts.map((t) => [t.length, 0.5])}); else if (m.type === 'close') { process.send({id:m.id,ok:true}); process.disconnect(); } });`);
+    const candidate = new ProcessShadowCandidate({ root, model: root, workerUrl: pathToFileURL(worker) });
+    await candidate.initialize(snapshot);
+    try {
+      expect(await candidate.embed(['ab', 'abcd'])).toEqual([[2, 0.5], [4, 0.5]]);
+      await expect(candidate.embed(['bad'])).rejects.toThrow('mapping');
+      await expect(candidate.embed(['short'])).rejects.toThrow('mapping');
+    } finally { await candidate.close(); }
+  });
   it('shutdown kills in-flight work, confirms exit, and is idempotent', async () => {
     const root = temp(); const worker = join(root, 'worker.mjs'); const pidFile = join(root, 'pid');
     writeFileSync(worker, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); process.on('message', m => { if(m.type === 'init') process.send({id:m.id,ok:true}); else { while(true) {} } });`);
@@ -254,5 +265,23 @@ it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('routes a messag
     const changed = await candidate.query(q('now help me with growing tomatoes on my balcony', ['my bicycle has a puncture in the tyre', 'the bicycle tyre again']), 8, policy);
     expect(changed.slugs).toContain('tomatoes');
     expect(changed.warnings).toBe(0);
+  } finally { await candidate.close(); }
+}, 60_000);
+
+it.skipIf(!process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE'])('embeds texts with the real bundle: unit vectors, close for the same subject in two languages', async () => {
+  const root = temp(); const cache = process.env['POP_AGENT_TEST_STATIC128_MODEL_CACHE']!;
+  const candidate = new ProcessShadowCandidate({ root: join(root, 'shadow'), model: cache });
+  try {
+    await candidate.initialize(snapshot);
+    const [en, pt, other] = await candidate.embed([
+      'Reconcile credit card statements. Compare the statement total with payments, installments and refunds.',
+      'Conciliar faturas de cartão de crédito. Compare o total da fatura com pagamentos, parcelas e estornos.',
+      'Explain merge sort by tracing the merge step on a small list.',
+    ]);
+    const dot = (a: number[], b: number[]) => a.reduce((sum, value, index) => sum + value * b[index]!, 0);
+    expect(en).toHaveLength(128);
+    expect(dot(en!, en!)).toBeCloseTo(1, 4);
+    // The same subject in another language is far closer than another subject in the same one.
+    expect(dot(en!, pt!)).toBeGreaterThan(dot(en!, other!) + 0.2);
   } finally { await candidate.close(); }
 }, 60_000);
