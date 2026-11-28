@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.7 — 2026-11-28
 
-Server and web; not built or installed.
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
 
 - Add OpenAI as an optional, faster voice transcription engine (Settings → Voice → Voice processing). Whisper on the server stays the default and nothing changes for an existing installation until the owner switches. With OpenAI selected, voice notes and attached audio files are sent to OpenAI (`gpt-transcribe`) using the OpenAI API key; the ChatGPT subscription sign-in does not cover it, and the chat model is unaffected. There is no automatic fallback between the two engines.
 
