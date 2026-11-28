@@ -8,6 +8,8 @@ import { healthMonitor, type HealthState } from '../services/health';
 import { useDismiss } from '../lib/dismiss';
 import { refreshClientData } from '../services/client-sync';
 import { syncQueue } from '../services/sync-queue';
+import { describeSyncErrors } from '../services/sync-errors';
+import { useChatStore } from '../store/chat';
 import { chatCache } from '../services/chat-cache';
 import { refreshAppSoftware } from '../services/update-signal';
 import { useNotificationsStore } from '../store/notifications';
@@ -96,6 +98,13 @@ function useOpenSettings(): () => void {
     });
 }
 
+/** Says which resources a refresh could not read, so the notice can be acted on. */
+function refreshFailure(errors: readonly string[]): string {
+  const { chats, archived } = useChatStore.getState();
+  const items = describeSyncErrors(errors, (id) => [...chats, ...archived].find((chat) => chat.id === id)?.title);
+  return items.length ? t('shell.refreshFailedDetail', { items: items.join(', ') }) : t('shell.refreshFailed');
+}
+
 /** Retry a manual refresh quietly; only exhaustion posts a normal top toast. */
 export function RefreshButton() {
   const { busy: syncing, errors } = useSyncExternalStore(syncQueue.subscribe, syncQueue.getState);
@@ -108,7 +117,7 @@ export function RefreshButton() {
     setManual(true);
     try {
       await refreshClientData();
-      if (syncQueue.getState().errors.length) notify(t('shell.refreshFailed'));
+      if (syncQueue.getState().errors.length) notify(refreshFailure(syncQueue.getState().errors));
       else if (chatCache.storageFailed()) notify(t('shell.cacheLimited'));
       if (await refreshAppSoftware() === 'error') notify(t('settings.updates.checkFailed'));
     }
@@ -124,7 +133,7 @@ export function RefreshButton() {
       type="button"
       data-testid="shell-refresh"
       aria-label={t('shell.refresh')}
-      title={errors.length ? t('shell.refreshFailed') : chatCache.storageFailed() ? t('shell.cacheLimited') : t('shell.refresh')}
+      title={errors.length ? refreshFailure(errors) : chatCache.storageFailed() ? t('shell.cacheLimited') : t('shell.refresh')}
       disabled={busy}
       onClick={() => void refresh()}
       className="rounded-md p-2 text-[var(--key-fg-dim)] hover:bg-[var(--hover-overlay)]"

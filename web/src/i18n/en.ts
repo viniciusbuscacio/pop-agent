@@ -171,6 +171,7 @@ export const en = {
   'shell.empty.body': 'Choose a conversation on the left, or start a new one.',
   'shell.refresh': 'Reload app from server',
   'shell.refreshFailed': 'Some data could not be refreshed. Saved content is still available. Try again.',
+  'shell.refreshFailedDetail': 'Could not refresh: {items}. Saved content is still available. Try again.',
   'shell.cacheLimited': 'Browser storage is limited. Some conversations may need a connection to reopen.',
   'shell.settings': 'Settings',
   'shell.health.provider': 'LLM provider disconnected',
