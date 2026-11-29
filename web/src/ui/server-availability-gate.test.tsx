@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const health = vi.hoisted(() => {
@@ -56,5 +56,67 @@ describe('ServerAvailabilityGate', () => {
     act(() => health.set('ok'));
     expect(gate.hasAttribute('inert')).toBe(false);
     expect(gate.getAttribute('data-server-unavailable')).toBe('false');
+  });
+});
+
+
+describe('local offline exceptions', () => {
+  it.each(['offline', 'device-offline'])('allows only explicitly marked controls during %s', (kind) => {
+    health.set(kind);
+    const local = vi.fn();
+    const remote = vi.fn();
+    render(
+      <ServerAvailabilityGate>
+        <section>
+          <button onClick={remote}>Remote setting</button>
+          <div data-offline-local="true">
+            <button onClick={remote}>Unmarked model action</button>
+            <textarea aria-label="Draft" data-offline-local="true" />
+            <button data-offline-local="true" onClick={local}><span>Local send</span></button>
+            <button disabled data-offline-local="true">Locked local</button>
+          </div>
+        </section>
+      </ServerAvailabilityGate>,
+    );
+    const draft = screen.getByRole('textbox');
+    expect(draft.closest('[inert]')).toBeNull();
+    draft.focus();
+    expect(document.activeElement).toBe(draft);
+    fireEvent.change(draft, { target: { value: 'Offline draft' } });
+    expect((draft as HTMLTextAreaElement).value).toBe('Offline draft');
+    fireEvent.click(screen.getByText('Local send'));
+    expect(local).toHaveBeenCalledOnce();
+    for (const label of ['Remote setting', 'Unmarked model action']) {
+      const button = screen.getByText(label);
+      expect(button.closest('[inert]')).not.toBeNull();
+      fireEvent.click(button);
+    }
+    expect(remote).not.toHaveBeenCalled();
+    expect((screen.getByText('Locked local') as HTMLButtonElement).disabled).toBe(true);
+    act(() => health.set('ok'));
+    expect(screen.getByText('Remote setting').closest('[inert]')).toBeNull();
+    fireEvent.click(screen.getByText('Remote setting'));
+    expect(remote).toHaveBeenCalledOnce();
+  });
+
+  it('updates inert branches when controls mount or lose their marker offline', async () => {
+    health.set('offline');
+    const view = render(<ServerAvailabilityGate><button>Remote</button></ServerAvailabilityGate>);
+    expect(screen.getByTestId('server-availability-gate').hasAttribute('inert')).toBe(true);
+    view.rerender(<ServerAvailabilityGate><button>Remote</button><textarea aria-label="Draft" data-offline-local="true" /></ServerAvailabilityGate>);
+    await waitFor(() => expect(screen.getByRole('textbox').closest('[inert]')).toBeNull());
+    expect(screen.getByText('Remote').closest('[inert]')).not.toBeNull();
+    view.rerender(<ServerAvailabilityGate><button>Remote</button><textarea aria-label="Draft" /></ServerAvailabilityGate>);
+    await waitFor(() => expect(screen.getByTestId('server-availability-gate').hasAttribute('inert')).toBe(true));
+  });
+
+  it('preserves independently inert branches after recovery', () => {
+    health.set('offline');
+    render(<ServerAvailabilityGate><div inert><textarea aria-label="Locked draft" data-offline-local="true" /></div><button>Remote</button></ServerAvailabilityGate>);
+    const draft = screen.getByRole('textbox', { hidden: true });
+    expect(draft.closest('[inert]')).not.toBeNull();
+    act(() => health.set('ok'));
+    expect(draft.closest('[inert]')).not.toBeNull();
+    expect(screen.getByText('Remote').closest('[inert]')).toBeNull();
   });
 });

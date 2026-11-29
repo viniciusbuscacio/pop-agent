@@ -982,6 +982,7 @@ export function MenuItem({
   disabled = false,
   shortcut,
   role = 'menuitem',
+  offlineLocal = false,
 }: {
   label: string;
   onClick: () => void;
@@ -990,12 +991,14 @@ export function MenuItem({
   disabled?: boolean;
   shortcut?: string;
   role?: 'menuitem' | 'button';
+  offlineLocal?: boolean;
 }) {
   return (
     <button
       type="button"
       role={role}
       data-testid={testId}
+      data-offline-local={offlineLocal ? "true" : undefined}
       onClick={onClick}
       disabled={disabled}
       className={`flex items-center justify-between gap-6 px-4 py-1.5 text-left whitespace-normal break-words disabled:opacity-50 hover:bg-[var(--hover-overlay)] ${

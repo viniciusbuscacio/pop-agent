@@ -36,6 +36,14 @@ afterEach(() => {
 });
 
 describe('opt-in durable message admission', () => {
+  it('rejects a delayed send after explicit chat selection drift without admission', async () => {
+    const id = await chat();
+    const response = await send(id, { text: 'saved', clientMessageId: randomUUID(), expectedChat: { provider: 'changed', model: 'changed' } });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'delivery_context_changed' } });
+    expect(await history(id)).toHaveLength(0);
+  });
+
   it('preserves an already admitted queue identity when execution is stopped', async () => {
     const id = await chat();
     const clientMessageId = randomUUID();

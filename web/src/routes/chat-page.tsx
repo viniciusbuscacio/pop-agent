@@ -15,6 +15,7 @@ import { useChatStore } from '../store/chat';
 import { ChatMessage } from '../ui/chat-message';
 import { PopBubbleMark } from '../ui/pop-bubble-mark';
 import { Composer } from '../ui/composer';
+import { LocalDeliveries, useLocalDeliveries } from '../ui/local-delivery';
 import { RunStatusLine } from '../ui/run-status-line';
 import { resendSource } from '../lib/resend';
 import { useResendAction } from '../lib/resend-action';
@@ -36,7 +37,8 @@ export function ChatPage() {
   const confirm = useChatStore((state) => state.confirms[chatId]);
   const openChat = useChatStore((state) => state.openChat);
   const loadOlder = useChatStore(state => state.loadOlder);
-  const send = useChatStore((state) => state.send);
+  const send = useChatStore((state) => state.deliver);
+  const localDeliveries = useLocalDeliveries(chatId, messages, pending);
   const updateQueued = useChatStore((state) => state.updateQueued);
   const cancelQueued = useChatStore((state) => state.cancelQueued);
   const stop = useChatStore((state) => state.stop);
@@ -187,7 +189,7 @@ export function ChatPage() {
     () =>
       (messages ?? []).map((message, index, history) => {
         const source = resendSource(history, index);
-        const canResend = source !== undefined && idle && pending.length === 0 && !compacting;
+        const canResend = source !== undefined && idle && pending.length === 0 && localDeliveries.length === 0 && !compacting;
         return (
           <div key={message.id} data-context-message={message.id} className="min-w-0">
           <ChatMessage
@@ -206,7 +208,7 @@ export function ChatPage() {
           </div>
         );
       }),
-    [idle, messages, pending.length, resendingId, resend, compacting],
+    [idle, messages, pending.length, localDeliveries.length, resendingId, resend, compacting],
   );
   const streamedLength = (live?.content.length ?? 0) + (live?.thinking.length ?? 0);
   const transcriptWithCommands = useMemo(() => {
@@ -246,7 +248,7 @@ export function ChatPage() {
     } else {
       setShowJump(true);
     }
-  }, [localSystemMessages.length, messages?.length, pending.length, pending[0]?.id, streamedLength]);
+  }, [localSystemMessages.length, messages?.length, pending.length, pending[0]?.id, localDeliveries.length, streamedLength]);
 
   // "Is the reader at the bottom?" with aw's tolerance: generous enough that
   // a bounce or an address-bar resize keeps follow mode.
@@ -357,7 +359,7 @@ export function ChatPage() {
         if (!compacting && !editingPendingId) actions.push({id:'quote',label:t('context.quote'),run:()=>setQuoteRequest({chatId,text,id:crypto.randomUUID()})});
       }
       const source = resendSource(messages ?? [], index);
-      if (!selection && source && idle && pending.length===0 && !compacting && !resendingId) actions.push({id:'resend',label:t('chat.resend'),run:()=>resend(message.id,source)});
+      if (!selection && source && idle && pending.length===0 && localDeliveries.length === 0 && !compacting && !resendingId) actions.push({id:'resend',label:t('chat.resend'),run:()=>resend(message.id,source)});
     } else {
       actions.push({id:'new-chat',label:t('shell.newChat'),run:async()=>{const created=await createChat();void navigate(`/chat/${created.id}`);}});
     }
@@ -383,7 +385,7 @@ export function ChatPage() {
           className="relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
           style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
         >
-          {messages?.length === 0 && live === undefined && pending.length === 0 && voicePending === undefined && localSystemMessages.length === 0 ? (
+          {messages?.length === 0 && live === undefined && pending.length === 0 && localDeliveries.length === 0 && voicePending === undefined && localSystemMessages.length === 0 ? (
           <div
             data-testid="empty-chat-icon"
             aria-hidden="true"
@@ -409,6 +411,7 @@ export function ChatPage() {
             />
           ) : null}
 
+          <LocalDeliveries items={localDeliveries} />
           {pending.map((message, index) => (
             <div
               key={message.id}
@@ -570,6 +573,10 @@ export function ChatPage() {
           // streamed chunk both stay visible, even if the reader was above.
           jumpToLatest();
           return send(chatId, text, attachments, filePaths, delivery, executionMode);
+        }}
+        onSendVoice={(text, attachments, filePaths, recording, executionMode) => {
+          jumpToLatest();
+          return send(chatId, text, attachments, filePaths, 'steer', executionMode, recording);
         }}
         onUpdateQueued={(messageId, text, attachments, filePaths) =>
           updateQueued(chatId, messageId, text, attachments, filePaths)

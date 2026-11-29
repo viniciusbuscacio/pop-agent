@@ -22,11 +22,13 @@ import { healthMonitor } from '../services/health';
  * Coming back is worth a word too -- an outage that ends in silence leaves you
  * poking at the app to find out whether it is safe to type again.
  */
+const OUTAGE_DELAY_MS = 300_000;
 const RECOVERED_MS = 3_000;
 
 export function ConnectionBanner() {
   const state = useSyncExternalStore(healthMonitor.subscribe, healthMonitor.getState);
   const [recovered, setRecovered] = useState(false);
+  const [shown, setShown] = useState(false);
   // Only an outage we actually announced earns the "back online" note; a
   // healthy app that has never dropped must not flash one on every boot.
   const announced = useRef(false);
@@ -34,10 +36,11 @@ export function ConnectionBanner() {
   const down = state.kind === 'offline' || state.kind === 'device-offline';
 
   useEffect(() => {
+    setShown(false);
     if (down) {
-      announced.current = true;
       setRecovered(false);
-      return;
+      const timer = setTimeout(() => setShown(true), OUTAGE_DELAY_MS);
+      return () => clearTimeout(timer);
     }
     if (!announced.current) return;
     announced.current = false;
@@ -46,7 +49,11 @@ export function ConnectionBanner() {
     return () => clearTimeout(timer);
   }, [down]);
 
-  if (!down && !recovered) return null;
+  useEffect(() => {
+    if (down && shown) announced.current = true;
+  }, [down, shown]);
+
+  if (down ? !shown : !recovered) return null;
 
   return (
     <div

@@ -86,6 +86,7 @@ const sendSchema = z
   .object({
     text: z.string().max(MAX_MESSAGE_LENGTH),
     clientMessageId: z.string().uuid().optional(),
+    expectedChat: z.object({ provider: z.string().max(200), model: z.string().max(200) }).strict().optional(),
     deliveryDeadline: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     /** Default joins the live loop; follow_up is the explicit /queue command. */
     delivery: z.enum(['steer', 'follow_up']).optional(),
@@ -527,6 +528,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
       clientMessageId: parsed.data.clientMessageId,
       fingerprint: messageFingerprint({
         text: parsed.data.text,
+        expectedChat: parsed.data.expectedChat,
         attachments: parsed.data.attachments ?? [],
         filePaths: parsed.data.filePaths ?? [],
         delivery: parsed.data.delivery ?? 'steer',
@@ -554,6 +556,9 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     const requestedChat = deps.chats.get(chatId);
     if (requestedChat === undefined) return chatNotFound(c);
     if (requestedChat.archived) return chatArchived(c);
+    if (parsed.data.expectedChat && (requestedChat.provider !== parsed.data.expectedChat.provider || requestedChat.model !== parsed.data.expectedChat.model)) {
+      return apiError(c, 409, 'delivery_context_changed', 'The conversation model changed while this message was waiting. Its content remains saved on this device.');
+    }
 
     // An @-mentioned file joins the run as a normal attachment, resolved
     // server-side so the bytes never round-trip through the client. The path
@@ -652,7 +657,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     if (body === undefined) return badBody(c);
     const parsed = sendSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
-    if (parsed.data.clientMessageId !== undefined || parsed.data.deliveryDeadline !== undefined) {
+    if (parsed.data.clientMessageId !== undefined || parsed.data.deliveryDeadline !== undefined || parsed.data.expectedChat !== undefined) {
       return apiError(c, 400, 'invalid_field', 'Delivery identity is only supported for message admission.');
     }
     let attachmentBytes = (parsed.data.attachments ?? []).reduce(

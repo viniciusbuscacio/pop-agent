@@ -110,6 +110,7 @@ function renderPage() {
   );
 }
 
+const realDeliver = useChatStore.getState().deliver;
 beforeEach(() => {
   chatMessageRender.mockClear();
   listMessages.mockReset();
@@ -121,7 +122,7 @@ beforeEach(() => {
   runSessionCommand.mockReset();
   runSessionCommand.mockResolvedValue({ kind: 'compact', message: 'Context compacted.' });
   useChatStore.getState().reset();
-  useChatStore.setState({ chats: [chat], openChat: realOpenChat });
+  useChatStore.setState({ chats: [chat], openChat: realOpenChat, deliver: realDeliver });
   localStorage.clear();
 });
 
@@ -363,7 +364,7 @@ describe('chat transcript', () => {
 
   it('returns to the bottom when the reader sends a new message', async () => {
     const send = vi.fn(async () => undefined);
-    useChatStore.setState({ send });
+    useChatStore.setState({ deliver: send });
     renderPage();
     await waitFor(() => expect(screen.getByTestId('empty-chat-icon')).toBeTruthy());
 

@@ -100,7 +100,7 @@ polling. A mutation invalidates pre-mutation reads before its refresh; session
 boundaries discard late cache/network results and pending persistent writes.
 First-load failure shows a retryable error rather than false empty content;
 revalidation failure preserves the last-good tree, selection and scroll. Browser quota/eviction and explicit logout can remove
-it. Never persist provider secrets, passkey material, transient operations or
+it. Never persist provider secrets, passkey material, transient operations in snapshot caches or
 an authoritative online status. Preserve cache on failed refresh. Storage
 failure must not break the online app or cause an eviction/redownload loop.
 Logout/login boundaries invalidate asynchronous reads and writes.
@@ -151,3 +151,10 @@ content, even when background timers are throttled. Preserve every event and
 sequence order; terminal events flush preceding fragments. A single incoming
 fragment may exceed the threshold and must be delivered immediately. Stop clears
 both frame and timer callbacks and retained fragments.
+
+## Outbox isolation
+
+The chat outbox is separate from disposable snapshots and the read-only warmup
+queue. Its persisted operations use UUID-based server acceptance, not generic
+mutation replay. See Frontend for delivery deadlines, foreground limitations and
+login-namespace quarantine. Cache cleanup must not silently remove outbox input.

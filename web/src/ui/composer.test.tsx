@@ -33,6 +33,7 @@ function renderComposer(
     onSend?: ReturnType<typeof vi.fn>;
     onUpdateQueued?: ReturnType<typeof vi.fn>;
     onVoiceDraft?: (recording: unknown) => void;
+    onSendVoice?: ReturnType<typeof vi.fn>;
   } = {},
 ) {
   const onSend = props.onSend ?? vi.fn().mockResolvedValue(undefined);
@@ -813,4 +814,34 @@ it('quotes into the existing draft without sending and ignores requests for anot
  const textarea=document.querySelector('textarea')!;expect(document.activeElement).toBe(textarea);expect(textarea.selectionStart).toBe(textarea.value.length);
  cleanup();renderComposer({chatId:'chat-2',quoteRequest:{chatId:'chat-1',text:'stale',id:'quote-2'}});
  expect(localStorage.getItem('pop-agent.draft.chat-2')).toBeNull();
+});
+
+
+describe('durable voice submission', () => {
+  it('keeps raw audio and draft on local save failure and retries transcription-aware delivery', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('Quota exceeded')).mockResolvedValue(undefined);
+    const transcribe = vi.spyOn(providersService, 'transcribe');
+    const { onSend } = renderComposer({ onSendVoice: save });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'keep these words' } });
+    fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [new File(['audio'], 'memo.webm', { type: 'audio/webm' })] } });
+    expect(await screen.findByText('Quota exceeded')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'keep these words');
+    expect(screen.getByTestId('attachment-tray')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]?.[3]).toMatchObject({ name: 'memo.webm', voice: true });
+    expect(onSend).not.toHaveBeenCalled(); expect(transcribe).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveProperty('value', ''));
+  });
+  it('does not clear words typed while a local save is committing', async () => {
+    let commit = () => {};
+    const save = vi.fn(() => new Promise<void>(resolve => { commit = resolve; }));
+    renderComposer({ onSend: save });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'first' } });
+    fireEvent.click(screen.getByTestId('composer-send'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'second' } });
+    commit();
+    await waitFor(() => expect(screen.getByTestId('composer-send')).not.toHaveProperty('disabled', true));
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'second');
+  });
 });

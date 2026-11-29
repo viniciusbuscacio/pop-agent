@@ -69,7 +69,7 @@ export function ComposerActions({
   }, [page]);
 
   return <>
-    <Pressable ref={trigger} id="composer-add" type="button" data-testid="composer-actions" aria-label={t('chat.actions')}
+    <Pressable ref={trigger} id="composer-add" type="button" data-offline-local="true" data-testid="composer-actions" aria-label={t('chat.actions')}
       aria-haspopup="dialog" aria-expanded={page !== undefined} aria-controls={page ? 'composer-actions-panel' : undefined}
       disabled={locked} onClick={() => { if (page) close(); else { onOpen(); setPage('actions'); } }}
       className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--muted)] hover:bg-[var(--hover-overlay)]">
@@ -102,8 +102,8 @@ export function ComposerActions({
           </div>
           <MenuItem role="button" testId="composer-model" label={t('chat.model')} shortcut="›" onClick={() => setPage('models')} />
           <p className="truncate px-4 pb-2 text-xs text-[var(--muted)]" title={modelLabel}>{modelLabel}</p>
-          <MenuItem role="button" testId="composer-attach" label={t('chat.attach')} onClick={() => { onAttach(); close(); }} />
-          <MenuItem role="button" testId={voice === 'recording' ? 'composer-mic-stop' : 'composer-mic'}
+          <MenuItem offlineLocal role="button" testId="composer-attach" label={t('chat.attach')} onClick={() => { onAttach(); close(); }} />
+          <MenuItem offlineLocal role="button" testId={voice === 'recording' ? 'composer-mic-stop' : 'composer-mic'}
             label={voice === 'recording' ? t('chat.micStop') : t('chat.mic')}
             disabled={voice === 'transcribing'} onClick={() => { onVoice(); close(); }} />
           {busy ? <MenuItem role="button" testId="composer-menu-stop" label={t('chat.stop')} onClick={() => { onStop(); close(); }} /> : null}

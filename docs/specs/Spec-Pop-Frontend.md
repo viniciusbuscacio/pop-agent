@@ -503,27 +503,14 @@ Legacy `pop-agent.queued.*` localStorage entries are read only for one-time
 migration into the server-owned queue and are deleted only after accepted
 server state proves they are safe to remove.
 
-Voice uses the browser's `MediaRecorder`, uploads a data URI through the voice
-service and receives cleaned text. A successful transcription is sent together
-with any existing draft; if send/queue fails, the merged text becomes the
-recoverable draft. Audio is capped at 25 MB and only one transcription may run
-at a time. Leaving the chat stops an active recorder and its media tracks.
-
-While recording, the composer offers two controls, as a messenger does:
-**Discard recording**, which stops the microphone and transcribes and sends
-nothing, and **Send voice note**, which stops and sends. There is no separate
-Stop control for a recording.
-
-There is no "transcribing" state in the composer. As soon as a recording (or an
-attached audio file) is handed to transcription, whatever was typed or attached
-leaves the composer with it, the composer is empty and usable again, and the
-chat shows the recording at once as a voice note bubble with the ordinary
-`Working…` run status line beneath the transcript. That bubble is local to the
-device and has no transcript arrow yet. When the words arrive the message is
-sent and the real bubble replaces it. If transcription or the send fails, the
-local bubble disappears, the notice says why, and the words come back into the
-composer in front of anything typed meanwhile; the attachment tray is refilled
-unless it was reused.
+Voice uses the browser's `MediaRecorder`. In the chat route, completed recordings
+are committed to the device outbox before transcription or composer clearing.
+The outbox persists the transcription before final message delivery. The composer
+retains the raw recording in its attachment tray when local persistence fails.
+Capture in progress remains in memory: reload or OS termination can lose it.
+Audio is capped at 25 MB; leaving a chat stops its media tracks. Recording offers
+Discard recording and Send voice note. Long sessions and background capture are
+not part of this feature.
 
 A voice note is sent as a message whose text is the transcript and which
 carries the recording itself as an attachment flagged `voice`. The flag is
@@ -669,13 +656,15 @@ A connection banner above the route tree distinguishes:
 - internet available but personal server unreachable;
 - recovery (“Back online” briefly).
 
-An unreachable server is a full-width non-modal **Server reconnecting…** banner
-with a real retry and “Try now”, not a subtle status dot. Already loaded content
-stays readable, but the route tree is inert so no server-owned action can be
-started while success is impossible; the banner remains interactive. A failed
-send names the reconnect state and preserves its exact draft and attachments
-instead of showing the generic delivery error. A reachable but degraded server
-uses the sidebar health diagnosis for provider or DB trouble.
+Brief outages do not show a global banner. After five minutes of a continuously
+observed outage, show the existing non-modal reconnect banner. Only an outage
+actually announced earns the brief Back online message at recovery. Health
+measurement and retries remain immediate, independent of this presentation delay.
+
+Remote controls remain inert during outages. Individually marked local composer
+controls and local-delivery Resend remain usable, including attachment selection
+and voice capture. Do not mark entire mixed local/remote panels as offline-safe.
+Remote commands, model changes, queue edits and run cancellation are not buffered.
 
 Health cadence:
 
@@ -692,10 +681,9 @@ still proves the server answered. The health probe uses `no-store`; cached
 health is not health.
 
 The service worker may keep the shell readable offline, but no UI may imply
-that server-owned actions succeeded while disconnected. Mutation requests are
-not automatically replayed because a transport failure cannot prove that a
-non-idempotent request was never committed; the unlocked user retries after
-recovery. Failed send/draft state must remain recoverable.
+that server-owned actions succeeded while disconnected. Arbitrary mutations are not automatically replayed. Existing-chat owner messages
+use the dedicated durable outbox and opt-in idempotent acceptance contract below.
+Failed send/draft state must remain recoverable.
 
 ## PWA installation
 
@@ -1061,3 +1049,35 @@ token/cache/tool counts, four-decimal estimated dollar cost, mode, chat ID and
 opaque session ID. Unknown and partial values stay explicit, not invented zeros
 or context limits. Busy sessions retain existing command locks and report their
 safe error. `/session` remains backward compatible.
+
+## Durable local chat delivery
+
+Existing-chat text, voice and uploaded attachments are saved in a separate
+IndexedDB outbox before clearing input. A committed local write is not server
+acceptance. Storage denial or quota failures retain input and report failure.
+The current implementation stores attachment data URIs, not file handles.
+
+Delivery keeps immutable UUID/payload, execution mode, client identity and stable
+machine selector. A changed explicit chat model/provider selection rejects new
+admission rather than silently rerouting. Default selections and already accepted
+server queue execution continue to follow existing server settings semantics.
+
+Use the existing Working indicator initially, then Trying to reconnect after
+15 seconds when disconnected. Each manual send has a persisted five-minute
+wall-clock delivery window. Expiry stops automatic attempts and retains payload
+with Resend; Resend renews the window but preserves UUID and input. A missing
+acknowledgement is not proof of rejection and must not cancel an accepted run.
+The first failed/expired message blocks later local messages in that chat.
+
+Processing is foreground-only, with bounded requests and backoff. Saving new
+input must not wait on a network-held lock. Web Locks coordinate processing
+where available; the server receipt remains the duplicate-admission boundary.
+SSE/snapshot identity reconciles local bubbles without creating artificial runs.
+
+Outbox ownership follows the login namespace, isolated from later logins. Session
+expiration/logout pauses delivery; records remain quarantined under the prior
+namespace and are not automatically imported by a new login. A recovery UI for
+these records remains a release-acceptance gap, not a guarantee of resumed sends.
+Cold offline startup requires a previously installed shell and remembered session.
+New conversations and non-message mutations still need the server. Device eviction
+and explicit browser data removal cannot be prevented by requesting persistence.

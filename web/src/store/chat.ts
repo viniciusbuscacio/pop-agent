@@ -13,6 +13,10 @@ import { ApiError } from '../services/api';
 import { chatCache } from '../services/chat-cache';
 import { chatsService } from '../services/chats';
 import { session } from '../services/session';
+import { healthMonitor } from '../services/health';
+import { clientEnvironment } from '../services/api';
+import { selectedLocalConnection } from '../services/local-connection-selection';
+import { outbox, DELIVERY_WINDOW_MS } from '../services/outbox';
 
 /**
  * Everything the chat UI reads. The interesting part is what happens between a
@@ -65,6 +69,7 @@ interface ChatState {
     delivery?: MessageDelivery,
     executionMode?: ExecutionMode,
   ) => Promise<void>;
+  deliver: (chatId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[], delivery?: MessageDelivery, executionMode?: ExecutionMode, voice?: AttachmentDTO) => Promise<void>;
   updateQueued: (chatId: string, messageId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[]) => Promise<void>;
   cancelQueued: (chatId: string, messageId: string) => Promise<void>;
   stop: (chatId: string) => Promise<void>;
@@ -192,6 +197,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async createChat() {
+    const health = healthMonitor.getState();
+    if (navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline') throw new Error('Connect to the server to create a new conversation. Existing conversations can save messages on this device.');
     const chat = await chatsService.create();
     // SSE can beat the POST response, so creation is an upsert rather than an
     // append. The initiating client and every other client use the same path.
@@ -373,6 +380,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         failures: without(current.failures, chatId),
       };
+    });
+  },
+
+  async deliver(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal', voice) {
+    const namespace = session.filesCacheNamespace();
+    const chat = get().chats.find(entry => entry.id === chatId);
+    if (!namespace || !chat) throw new Error('Open an existing conversation before saving a message.');
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const client = clientEnvironment();
+    await outbox.enqueue({
+      id, namespace, chatId, createdAt: now, windowStartedAt: now, deadline: now + DELIVERY_WINDOW_MS,
+      payload: { clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
+      localConnection: selectedLocalConnection() ?? null,
+      client: { kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      ...(voice ? { voice } : {}), attempts: 0, nextAttemptAt: now,
     });
   },
 

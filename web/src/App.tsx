@@ -7,6 +7,7 @@ import { LoadingState } from './ui/loading-state';
 import { setSessionLostHandler } from './services/api';
 import { authService } from './services/auth';
 import { eventStream } from './services/events';
+import { startOutbox } from './services/outbox-sync';
 import { startClientSync } from './services/client-sync';
 import { session } from './services/session';
 import { useAuthStore } from './store/auth';
@@ -72,9 +73,10 @@ function Boot() {
   useEffect(() => {
     if (status !== 'signed-in') { uiControl.stop(); return; }
     const stopSync = startClientSync();
+    const stopOutbox = startOutbox();
     eventStream.start();
     const stopUiControl = startAutomaticUiControl();
-    return () => { eventStream.stop(); stopSync(); stopUiControl(); };
+    return () => { eventStream.stop(); stopOutbox(); stopSync(); stopUiControl(); };
   }, [status]);
 
   useEffect(() => {

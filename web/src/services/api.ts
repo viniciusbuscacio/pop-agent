@@ -135,6 +135,9 @@ const LOCAL_RECONNECT_DELAYS_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000, 5_0
 
 interface ApiRequestOptions<T> {
   method?: string; body?: unknown; onboardingToken?: string; uiKey?: string; signal?: AbortSignal;
+  /** Outbox freezes routing and client context; null explicitly means server-only. */
+  localConnection?: string | null;
+  frozenClient?: { kind: string; platform: string; timeZone: string };
   conditional?: { etag: string; value: T };
   onEtag?: (etag: string | null) => void;
 }
@@ -182,6 +185,11 @@ async function performApiRequest<T>(
   const isCurrentSession = (): boolean => session.generation() === generation && session.token() === token;
   const client = clientEnvironment();
   const headers: Record<string, string> = clientHeaders(client);
+  if (init.frozenClient) {
+    headers[CLIENT_HEADER] = init.frozenClient.kind;
+    headers[CLIENT_PLATFORM_HEADER] = init.frozenClient.platform;
+    headers['x-pop-time-zone'] = init.frozenClient.timeZone;
+  }
   if (init.uiKey !== undefined) headers['X-Pop-UI-Key'] = init.uiKey;
   const method = init.method ?? 'GET';
   if (init.conditional && method === 'GET') headers['if-none-match'] = init.conditional.etag;
@@ -193,7 +201,7 @@ async function performApiRequest<T>(
   // Capture one stable selector for the whole operation. A reconnect changes
   // only the server-side transport ID; retries must neither lose local routing
   // nor jump to a different machine selected in another UI interaction.
-  const localConnection = selectedLocalConnection();
+  const localConnection = init.localConnection === undefined ? selectedLocalConnection() : init.localConnection ?? undefined;
   if (localConnection !== undefined) headers[LOCAL_CONNECTION_HEADER] = localConnection;
   const reconnectDelays =
     client.kind === 'pwa' &&

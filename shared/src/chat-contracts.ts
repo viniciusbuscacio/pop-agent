@@ -187,6 +187,8 @@ export interface SendMessageRequest {
 
 /** Opt-in durable admission. Retries must preserve all input except deliveryDeadline. */
 export interface IdempotentSendMessageRequest extends SendMessageRequest {
+  /** Refuse a delayed new admission if the conversation selection changed. */
+  expectedChat?: { provider: string; model: string };
   clientMessageId: string;
   /** Epoch milliseconds; expired new requests are refused, accepted retries still reconcile. */
   deliveryDeadline?: number;

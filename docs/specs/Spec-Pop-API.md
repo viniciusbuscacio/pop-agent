@@ -312,3 +312,8 @@ usage or cost values are nullable; status distinguishes reported/estimated,
 partial and unavailable totals. No model prompt is submitted or transcript row
 created. Existing busy/queued locks return `409 run_in_progress`; adapter errors
 use a fixed safe message. The existing `session` command response is unchanged.
+
+Keyed sends may include `expectedChat: {provider, model}`. New admission rejects
+selection drift with `delivery_context_changed`; the expectation is fingerprinted.
+Receipt lookup still precedes this check, so accepted retries remain accepted.
+This compares explicit conversation selections, not future changes to defaults.

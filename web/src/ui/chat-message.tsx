@@ -20,6 +20,7 @@ function ChatMessageView({
   onChangeModel,
   systemTone = 'default',
   settled = false,
+  localResend = false,
 }: {
   message: Pick<MessageDTO, 'role' | 'content' | 'thinking' | 'tools' | 'attachments' | 'notice' | 'a2aAuthor'>;
   onResend?: () => void;
@@ -28,6 +29,7 @@ function ChatMessageView({
   systemTone?: 'default' | 'info';
   /** Settled history enables syntax highlighting and stops unfinished Loop spinners. */
   settled?: boolean;
+  localResend?: boolean;
 }) {
   const showThinking = useThinkingStore((state) => state.show);
 
@@ -99,7 +101,7 @@ function ChatMessageView({
           </div>
         ) : null}
         {attachments.length > 0 ? <Attachments attachments={attachments} /> : null}
-        {onResend ? <ActionButton testId="message-resend" disabled={resending} onClick={onResend}>{t(resending ? 'chat.resending' : 'chat.resend')}</ActionButton> : null}
+        {onResend ? <ActionButton offlineLocal={localResend} testId="message-resend" disabled={resending} onClick={onResend}>{t(resending ? 'chat.resending' : 'chat.resend')}</ActionButton> : null}
       </div>
     );
   }
@@ -209,11 +211,13 @@ function SystemNoticeCard({
 
 function ActionButton({
   testId,
+  offlineLocal = false,
   disabled = false,
   onClick,
   children,
 }: {
   testId: string;
+  offlineLocal?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -222,6 +226,7 @@ function ActionButton({
     <Pressable
       type="button"
       data-testid={testId}
+      data-offline-local={offlineLocal ? "true" : undefined}
       disabled={disabled}
       onClick={onClick}
       className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--screen-fg)] hover:bg-[var(--hover-overlay)] disabled:opacity-60"

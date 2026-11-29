@@ -1,3 +1,4 @@
+import { healthMonitor } from '../services/health';
 import {
   useEffect,
   useRef,
@@ -66,6 +67,7 @@ export function Composer({
   modelPickerRequest = 0,
   quoteRequest,
   onVoiceDraft,
+  onSendVoice,
 }: {
   chatId: string;
   busy: boolean;
@@ -78,6 +80,8 @@ export function Composer({
     delivery?: MessageDelivery,
     executionMode?: ExecutionMode,
   ) => Promise<void>;
+  /** Saves the raw recording durably; transcription belongs to the outbox. */
+  onSendVoice?: (text: string, attachments: AttachmentDTO[], filePaths: string[], recording: AttachmentDTO, executionMode: ExecutionMode) => Promise<void>;
   onUpdateQueued: (messageId: string, text: string, attachments: AttachmentDTO[], filePaths?: string[]) => Promise<void>;
   onEditingDone: () => void;
   onStop: () => void;
@@ -417,10 +421,28 @@ export function Composer({
     const typed = textRef.current.trim();
     const sentAttachments = attachmentsRef.current;
     const sentMentions = mentionsRef.current;
+    const recording: AttachmentDTO = { name, type: /^data:([^;,]+)/.exec(dataUri)?.[1] ?? 'audio/webm', dataUri, voice: true };
+    if (onSendVoice) {
+      try {
+        if (sentAttachments.length + sentMentions.length >= MAX_ATTACHMENTS ||
+          sentAttachments.reduce((bytes, item) => bytes + dataUriPayloadBytes(item.dataUri), 0) + dataUriPayloadBytes(dataUri) > MAX_ATTACH_TOTAL_BYTES) {
+          throw new Error('Remove an attachment before sending this recording.');
+        }
+        await onSendVoice(typed, sentAttachments, sentMentions.map(item => item.path), recording, executionMode);
+        if (textRef.current.trim() === typed) persist('');
+        setAttachments(current => current.filter(item => !sentAttachments.includes(item)));
+        setMentions(current => current.filter(item => !sentMentions.includes(item)));
+      } catch (error) {
+        // Keep the newly recorded audio too, not just the previous draft.
+        setAttachments(current => [...current, recording]);
+        setNotice(error instanceof Error ? error.message : 'Could not save this recording on the device.');
+      } finally { voiceJob.current = false; setVoice('idle'); }
+      return;
+    }
     persist('');
     setAttachments([]);
     setMentions([]);
-    onVoiceDraft?.({ name, type: /^data:([^;,]+)/.exec(dataUri)?.[1] ?? 'audio/webm', dataUri, voice: true });
+    onVoiceDraft?.(recording);
     // On failure nothing is lost: the words come back in front of anything
     // typed meanwhile, and the tray is refilled unless it was reused.
     const restore = (words: string): void => {
@@ -547,6 +569,9 @@ export function Composer({
 
   async function submit(): Promise<void> {
     if (locked) return;
+    if (isDisconnected() && (editingQueuedId !== undefined || /^\/(compact|session|info|name|export|fork|model)(?:\s|$)/i.test(text.trim()))) {
+      setNotice('This action needs a server connection. Your draft was kept.'); return;
+    }
     // Send while talking means "stop, transcribe and send" (aw's errand).
     if (voice === 'recording') {
       autoSendRef.current = true;
@@ -596,12 +621,15 @@ export function Composer({
       if (editingQueuedId !== undefined) {
         await onUpdateQueued(editingQueuedId, outgoing.text, attachments, filePaths);
       } else {
-        await onSend(outgoing.text, attachments, filePaths, outgoing.delivery, executionMode);
+        const savedVoice = attachments.find(item => item.voice && item.type.startsWith('audio/'));
+        if (savedVoice && onSendVoice) {
+          await onSendVoice(outgoing.text, attachments.filter(item => item !== savedVoice), filePaths, savedVoice, executionMode);
+        } else await onSend(outgoing.text, attachments, filePaths, outgoing.delivery, executionMode);
       }
       remember(text);
-      persist('');
-      setAttachments([]);
-      setMentions([]);
+      if (textRef.current === text) persist('');
+      setAttachments(current => current.filter(item => !attachments.includes(item)));
+      setMentions(current => current.filter(item => !mentions.includes(item)));
       setEditingQueuedId(undefined);
       onEditingDone();
     } catch (error) {
@@ -654,6 +682,9 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (isDisconnected() && (event.key === 'Enter' || event.key === 'Tab') && (slashMode === 'models' || slashQuery !== undefined)) {
+      event.preventDefault(); setNotice('Connect before using commands. Your draft was kept.'); return;
+    }
     if (slashMode === 'models') {
       const count = models.length + 1;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -746,7 +777,7 @@ export function Composer({
       void submit();
       return;
     }
-    if (event.key === 'Escape' && busy) {
+    if (event.key === 'Escape' && busy && !isDisconnected()) {
       event.preventDefault();
       onStop();
     }
@@ -781,6 +812,7 @@ export function Composer({
               <span className="truncate">@{mention.name}</span>
               <Pressable
                 type="button"
+                data-offline-local="true"
                 aria-label={t('chat.attachRemove', { name: mention.name })}
                 onClick={() =>
                   setMentions((current) => current.filter((entry) => entry.path !== mention.path))
@@ -808,6 +840,7 @@ export function Composer({
               <span className="truncate">{attachment.name}</span>
               <Pressable
                 type="button"
+                data-offline-local="true"
                 aria-label={t('chat.attachRemove', { name: attachment.name })}
                 onClick={() =>
                   setAttachments((current) => current.filter((_, at) => at !== index))
@@ -891,6 +924,7 @@ export function Composer({
           multiple
           className="hidden"
           data-testid="composer-file-input"
+          data-offline-local="true"
           onChange={(event) => {
             addFiles(event.target.files);
             event.target.value = '';
@@ -931,6 +965,7 @@ export function Composer({
             id="composer-input"
             inputRef={area}
             data-testid="composer-input"
+            data-offline-local="true"
             rows={1}
             value={text}
             disabled={locked}
@@ -965,10 +1000,10 @@ export function Composer({
           {voice === 'recording' ? (
             // Like any messenger: throw the recording away, or send it.
             <>
-              <IconButton testId="composer-recording-discard" label={t('chat.micDiscard')} onClick={discardRecording}>
+              <IconButton local testId="composer-recording-discard" label={t('chat.micDiscard')} onClick={discardRecording}>
                 <CloseIcon />
               </IconButton>
-              <IconButton testId="composer-recording-send" label={t('chat.micSend')} primary onClick={() => void toggleRecording()}>
+              <IconButton local testId="composer-recording-send" label={t('chat.micSend')} primary onClick={() => void toggleRecording()}>
                 <SendIcon />
               </IconButton>
             </>
@@ -978,6 +1013,7 @@ export function Composer({
             </IconButton>
           ) : (
             <IconButton
+              local={editingQueuedId === undefined}
               testId="composer-send"
               label={editingQueuedId !== undefined ? t('chat.queueSave') : busy ? t('chat.queue') : t('chat.send')}
               primary
@@ -1000,12 +1036,13 @@ function sendFailureNotice(error: unknown): string {
     if (error.code === 'local_connection_unavailable') return t('chat.localMachineOffline');
     if (error.code === 'local_connection_unknown') return t('chat.localMachineReset');
   }
-  return t('chat.sendFailed');
+  return error instanceof Error ? error.message : t('chat.sendFailed');
 }
 
 /** aw's 34px icon button, in Pop Agent's rounder skin. */
 function IconButton({
   testId,
+  local = false,
   label,
   onClick,
   disabled = false,
@@ -1014,6 +1051,7 @@ function IconButton({
   children,
 }: {
   testId: string;
+  local?: boolean;
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -1031,6 +1069,7 @@ function IconButton({
     <Pressable
       type="button"
       data-testid={testId}
+      data-offline-local={local ? "true" : undefined}
       aria-label={label}
       title={label}
       disabled={disabled}
@@ -1163,4 +1202,9 @@ function CloseIcon() {
       <path d="M18 6 6 18M6 6l12 12" />
     </svg>
   );
+}
+
+function isDisconnected(): boolean {
+  const state = healthMonitor.getState();
+  return navigator.onLine === false || state.kind === 'offline' || state.kind === 'device-offline';
 }
