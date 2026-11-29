@@ -1097,5 +1097,7 @@ New chat works offline: the client makes the conversation id, lists the
 conversation from localStorage and `POST /v1/chats {id}` adopts it idempotently
 before its first message is delivered or as soon as the server is healthy.
 The New chat button and conversation rows stay usable while disconnected.
+A tap on anything else while disconnected shows the toast "Server offline" (at
+most every four seconds), since the banner stays silent for five minutes.
 Other non-message mutations still need the server. Device eviction
 and explicit browser data removal cannot be prevented by requesting persistence.

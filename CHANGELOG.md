@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.17 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Tapping something that needs the server while it is unreachable now says "Server offline" instead of doing nothing.
+
 ## 0.4.16 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

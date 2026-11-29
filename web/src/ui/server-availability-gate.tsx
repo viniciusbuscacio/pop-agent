@@ -1,9 +1,14 @@
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react';
 import { healthMonitor } from '../services/health';
+import { useNotificationsStore } from '../store/notifications';
+import { t } from '../i18n';
 
 // Opt in individual local compose/delivery controls, never a whole composer:
 // its model, plan and stop actions still require the server.
 const LOCAL_CONTROL = 'button[data-offline-local="true"], a[data-offline-local="true"], input[data-offline-local="true"], textarea[data-offline-local="true"]';
+
+const OUTSIDE_GATE = '[data-testid="connection-banner"], [data-testid="toasts"]';
+const EXPLAIN_EVERY_MS = 4_000;
 
 /** Keep remote branches inert while explicitly marked local controls stay usable. */
 export function ServerAvailabilityGate({ children, bypass = false }: { children: ReactNode; bypass?: boolean }) {
@@ -41,6 +46,25 @@ export function ServerAvailabilityGate({ children, bypass = false }: { children:
       observer.disconnect();
       restore();
     };
+  }, [unavailable]);
+
+  // An inert control swallows the tap without a word, and the banner waits five
+  // minutes. Say why nothing happened, in the usual toast, at most every few seconds.
+  useEffect(() => {
+    if (!unavailable) return;
+    let last = 0;
+    const explain = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(LOCAL_CONTROL) && !target.closest('[inert]')) return;
+      if (target.closest(OUTSIDE_GATE)) return;
+      const now = Date.now();
+      if (now - last < EXPLAIN_EVERY_MS) return;
+      last = now;
+      useNotificationsStore.getState().notify(t('connection.blocked'));
+    };
+    document.addEventListener('click', explain, true);
+    return () => document.removeEventListener('click', explain, true);
   }, [unavailable]);
 
   const guard = (event: SyntheticEvent) => {

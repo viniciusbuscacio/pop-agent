@@ -190,6 +190,7 @@ export const en = {
   'connection.deviceOfflineDetail':
     'This device has no internet connection. Pop Agent reconnects on its own once it does.',
   'connection.back': 'Back online.',
+  'connection.blocked': 'Server offline',
   'connection.retry': 'Try now',
 
 

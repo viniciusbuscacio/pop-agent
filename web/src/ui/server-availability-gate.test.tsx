@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useNotificationsStore } from '../store/notifications';
 
 const health = vi.hoisted(() => {
   let state: { kind: string } = { kind: 'ok' };
@@ -37,6 +38,29 @@ describe('ServerAvailabilityGate', () => {
     health.set('offline');
     render(<ServerAvailabilityGate bypass><button type="button">Try again</button></ServerAvailabilityGate>);
     expect(screen.getByTestId('server-availability-gate').hasAttribute('inert')).toBe(false);
+  });
+
+  it('says "Server offline" when a blocked control is tapped, but not for local ones', () => {
+    const notify = vi.fn<(message: string) => void>();
+    useNotificationsStore.setState({ notify });
+    render(
+      <ServerAvailabilityGate>
+        <div data-testid="surface">
+          <button type="button">Server action</button>
+          <button type="button" data-offline-local="true">Send</button>
+        </div>
+      </ServerAvailabilityGate>,
+    );
+    fireEvent.click(screen.getByTestId('surface'));
+    expect(notify).not.toHaveBeenCalled();
+
+    act(() => health.set('offline'));
+    fireEvent.click(screen.getByText('Send'));
+    expect(notify).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('surface'));
+    fireEvent.click(screen.getByTestId('surface'));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith('Server offline');
   });
 
   it('keeps loaded content visible but inert until the server reconnects', () => {
