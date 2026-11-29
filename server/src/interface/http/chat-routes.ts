@@ -1,3 +1,6 @@
+import { messageFingerprint, type MessageDeliveryService } from '../../application/chat/message-delivery-service.js';
+import type { MessageReceipt } from '../../application/ports/message-receipt-repo.js';
+import type { MessageReceiptResponse } from '@pop-agent/shared';
 import { validTimeZone } from '../../application/chat/channel-note.js';
 import { Hono, type Context } from 'hono';
 import { getConnInfo } from '@hono/node-server/conninfo';
@@ -82,6 +85,8 @@ const confirmSchema = z.object({ runId: z.string().min(1).max(80), allow: z.bool
 const sendSchema = z
   .object({
     text: z.string().max(MAX_MESSAGE_LENGTH),
+    clientMessageId: z.string().uuid().optional(),
+    deliveryDeadline: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     /** Default joins the live loop; follow_up is the explicit /queue command. */
     delivery: z.enum(['steer', 'follow_up']).optional(),
     executionMode: z.enum(['normal', 'plan']).optional(),
@@ -104,6 +109,9 @@ const sendSchema = z
   })
   .strict()
   .superRefine((message, context) => {
+    if (message.deliveryDeadline !== undefined && message.clientMessageId === undefined) {
+      context.addIssue({ code: 'custom', path: ['deliveryDeadline'], message: 'A delivery deadline requires a client message ID.' });
+    }
     if (
       message.text.trim().length === 0 &&
       (message.attachments?.length ?? 0) === 0 &&
@@ -198,6 +206,7 @@ export interface ChatRoutesDeps {
   chats: ChatService;
   files: FilesService;
   runs: RunService;
+  messageDelivery: MessageDeliveryService;
   queuedMessages: QueuedMessageService;
   sessionCommands: SessionCommandService;
   providers: ProviderService;
@@ -512,7 +521,37 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     const parsed = sendSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
 
-    const requestedChat = deps.chats.get(c.req.param('id'));
+    const chatId = c.req.param('id');
+    const client = readClient(c);
+    const key = parsed.data.clientMessageId === undefined ? undefined : {
+      clientMessageId: parsed.data.clientMessageId,
+      fingerprint: messageFingerprint({
+        text: parsed.data.text,
+        attachments: parsed.data.attachments ?? [],
+        filePaths: parsed.data.filePaths ?? [],
+        delivery: parsed.data.delivery ?? 'steer',
+        executionMode: parsed.data.executionMode ?? 'normal',
+        localConnectionId: c.req.header(LOCAL_CONNECTION_HEADER) ?? '',
+        client: client === undefined ? null : {
+          kind: client.kind, platform: client.platform, timeZone: client.timeZone,
+        },
+      }),
+    };
+    // Reconcile before mutable chat/file/device checks. An accepted request stays
+    // accepted after archive, file removal, queue editing or machine disconnect.
+    if (key !== undefined) {
+      const inspected = deps.messageDelivery.inspect(chatId, key, parsed.data.deliveryDeadline);
+      if (inspected.kind === 'accepted') return c.json(toReceiptDto(inspected.receipt), 202);
+      if (inspected.kind === 'mismatch') return apiError(c, 409, 'message_id_conflict', 'This message ID was already accepted with different input.');
+      if (inspected.kind === 'expired') return apiError(c, 409, 'delivery_expired', 'The delivery window expired without accepting this message.');
+    }
+    const acceptedResponse = () => {
+      if (key === undefined) throw new Error('Missing message delivery key');
+      const inspected = deps.messageDelivery.inspect(chatId, key);
+      if (inspected.kind !== 'accepted') throw new Error('Missing committed message receipt');
+      return c.json(toReceiptDto(inspected.receipt), 202);
+    };
+    const requestedChat = deps.chats.get(chatId);
     if (requestedChat === undefined) return chatNotFound(c);
     if (requestedChat.archived) return chatArchived(c);
 
@@ -549,12 +588,14 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
       });
     }
 
-    const client = readClient(c);
     const selected = selectLocalConnection(c, deps.localConnections, client);
     if (!selected.ok) {
       return rejectLocalSelection(c, selected, client, deps.onRejectedLocalSelection);
     }
-    const chatId = c.req.param('id');
+    // Large file resolution may cross the deadline. Recheck immediately before admission.
+    if (key !== undefined && deps.messageDelivery.inspect(chatId, key, parsed.data.deliveryDeadline).kind === 'expired') {
+      return apiError(c, 409, 'delivery_expired', 'The delivery window expired without accepting this message.');
+    }
     const origin = {
       ...(client === undefined ? {} : { client }),
       ...(selected.connectionId === undefined ? {} : { localConnectionId: selected.connectionId }),
@@ -563,12 +604,13 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
       chatId,
       parsed.data.text,
       [...sentAttachments(parsed.data.attachments), ...referenced],
-      { ...origin, executionMode: parsed.data.executionMode ?? 'normal' },
+      { ...origin, executionMode: parsed.data.executionMode ?? 'normal', ...(key === undefined ? {} : { deliveryKey: key }) },
     );
     if (!result.ok) {
       if (result.reason === 'chat_not_found') return chatNotFound(c);
       if (result.reason === 'chat_archived') return chatArchived(c);
       if (result.reason === 'llm_stopped') {
+        if (key !== undefined) return acceptedResponse();
         return apiError(c, 503, 'llm_stopped', 'The LLM is stopped by the operator (Settings → Server).');
       }
       const queued = deps.queuedMessages.enqueue(chatId, {
@@ -578,7 +620,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
         attachments: sentAttachments(parsed.data.attachments),
         filePaths: parsed.data.filePaths ?? [],
         ...origin,
-      });
+      }, key);
       if (!queued.ok) {
         if (queued.reason === 'chat_not_found') return chatNotFound(c);
         if (queued.reason === 'chat_archived') return chatArchived(c);
@@ -589,6 +631,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
           'This chat already has 1,024 pending messages.',
         );
       }
+      if (key !== undefined) return acceptedResponse();
       return c.json(
         {
           queued: true as const,
@@ -600,6 +643,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     }
 
     // 202: accepted and started. The answer arrives on the stream.
+    if (key !== undefined) return acceptedResponse();
     return c.json({ runId: result.runId, userMessageId: result.userMessageId }, 202);
   });
 
@@ -608,6 +652,9 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     if (body === undefined) return badBody(c);
     const parsed = sendSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
+    if (parsed.data.clientMessageId !== undefined || parsed.data.deliveryDeadline !== undefined) {
+      return apiError(c, 400, 'invalid_field', 'Delivery identity is only supported for message admission.');
+    }
     let attachmentBytes = (parsed.data.attachments ?? []).reduce(
       (total, attachment) => total + (dataUriByteLength(attachment.dataUri) ?? 0),
       0,
@@ -843,8 +890,22 @@ function toModelDto(model: ModelInfo): ModelDTO {
   };
 }
 
+function toReceiptDto(receipt: MessageReceipt): MessageReceiptResponse {
+  const acceptance = receipt.acceptance;
+  return {
+    accepted: true,
+    clientMessageId: receipt.clientMessageId,
+    receipt: acceptance.kind === 'run'
+      ? { kind: 'run', runId: acceptance.runId, userMessageId: acceptance.userMessageId }
+      : acceptance.kind === 'queued'
+        ? { kind: 'queued', queuedMessageId: acceptance.queuedMessageId }
+        : { kind: 'llm_stopped', userMessageId: acceptance.userMessageId },
+  };
+}
+
 function toQueuedMessageDto(message: QueuedMessage): QueuedMessageDTO {
   return {
+    ...(message.clientMessageId === undefined ? {} : { clientMessageId: message.clientMessageId }),
     id: message.id,
     chatId: message.chatId,
     text: message.text,
@@ -859,6 +920,7 @@ function toQueuedMessageDto(message: QueuedMessage): QueuedMessageDTO {
 
 function toMessageDto(message: Message): MessageDTO {
   return {
+    ...(message.clientMessageId === undefined ? {} : { clientMessageId: message.clientMessageId }),
     id: message.id,
     chatId: message.chatId,
     role: message.role,

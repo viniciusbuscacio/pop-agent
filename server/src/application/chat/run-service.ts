@@ -111,11 +111,13 @@ export class RunService {
 
     const now = new Date(this.deps.clock.now()).toISOString();
 
+    const clientMessageId = options.deliveryKey?.clientMessageId ?? options.clientMessageId;
     // Refused, but not silently: the user's words and the reason nothing
     // answered are both history now (the flag is deliberate, not a crash).
     if (this.llmHalted) {
-      this.deps.chats.appendMessage({
+      const user: Message = {
         id: newMessageId(),
+        ...(clientMessageId === undefined ? {} : { clientMessageId }),
         chatId,
         role: 'user',
         content: text,
@@ -123,8 +125,8 @@ export class RunService {
         tools: [],
         attachments,
         createdAt: now,
-      });
-      this.deps.chats.appendMessage({
+      };
+      this.deps.journal.recordStopped(user, {
         id: newMessageId(),
         chatId,
         role: 'system',
@@ -133,13 +135,13 @@ export class RunService {
         tools: [],
         attachments: [],
         createdAt: now,
-      });
-      this.deps.chats.touch(chatId, now);
+      }, options.deliveryKey);
       return { ok: false, reason: 'llm_stopped' };
     }
 
     const userDraft: Message = {
       id: newMessageId(),
+      ...(clientMessageId === undefined ? {} : { clientMessageId }),
       chatId,
       role: 'user',
       content: text,
@@ -197,6 +199,7 @@ export class RunService {
       },
       userDraft,
       options.queuedMessageId,
+      options.deliveryKey,
     );
     this.runs.set(run.runId, run);
     this.runIdByChat.set(chatId, run.runId);
@@ -784,6 +787,7 @@ export class RunService {
       attachments: steering.attachments,
       createdAt,
       ...(steering.client === undefined ? {} : { client: steering.client }),
+      ...(steering.clientMessageId === undefined ? {} : { clientMessageId: steering.clientMessageId }),
     };
     if (!this.deps.journal.commitSteeringSegment(
       run.runId,

@@ -159,6 +159,48 @@ run or pending FIFO input; archive-others performs the same preflight across all
 candidates and never partially archives them. Setting `archived: false` remains
 allowed.
 
+### Opt-in idempotent message admission
+
+Owner-session `POST /v1/chats/:id/messages` accepts an optional UUID
+`clientMessageId` and optional epoch-millisecond `deliveryDeadline` (the deadline
+requires the ID). Keyed requests return HTTP 202 with
+`{ accepted: true, clientMessageId, receipt }`. The immutable receipt is one of:
+
+- `{ kind: "run", runId, userMessageId }`;
+- `{ kind: "queued", queuedMessageId }`;
+- `{ kind: "llm_stopped", userMessageId }`: history accepted, execution refused.
+
+The key is scoped to this installation and chat, not a session token. Acceptance
+and receipt commit together. Repeating an accepted request returns its original
+receipt even after queue consumption/edit/cancellation, run completion, archive,
+or changes to referenced Files or local-machine availability. It never replays
+execution. Receipts have no time-based expiry; deleting the chat removes them,
+and subsequent sends to that missing chat cannot recreate it.
+
+A server-computed SHA-256 fingerprint binds text, ordered attachment data and
+metadata, ordered Files paths, delivery mode, execution mode, requested stable
+machine selector, and normalized client kind/platform/time zone. Object key
+ordering and explicit default modes do not change the fingerprint. IP address,
+token renewal and delivery deadline do not participate. Changing bound input for
+an accepted ID returns 409 `message_id_conflict` without mutation. File paths
+bind the reference, not a client-side content snapshot. Chat model/provider and
+server defaults retain their existing semantics; this prerequisite does not
+freeze pre-admission context for an offline client.
+
+At or after the supplied deadline a new request returns 409 `delivery_expired`
+without admission. An existing receipt is returned even after the deadline.
+The deadline uses the server clock; clients must account for clock skew. A manual
+retry may renew it without changing the logical UUID. An absent receipt after a
+network timeout is not proof of refusal: a request may still arrive. A delivery
+window never limits run duration or cancels an accepted run.
+
+Replay still requires a valid owner session, normal input shape and size checks.
+The receipt is consulted before mutable archive, file and device validation.
+There is no generic mutation replay, and queue PUT rejects delivery identity
+fields. Legacy requests without an ID keep the existing run/queue response and
+`llm_stopped` HTTP 503 behavior; they are not safe to retry automatically.
+The browser does not yet invoke this opt-in contract automatically.
+
 ## SSE contract
 
 The client first POSTs for a CSPRNG ticket valid for one connection and 30

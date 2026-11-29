@@ -5,6 +5,8 @@ import type {
   RunProjection,
 } from '../../application/ports/run-journal-repo.js';
 import type { Db } from './types.js';
+import type { MessageDeliveryKey } from '../../application/ports/message-receipt-repo.js';
+import { insertMessageReceipt } from './sqlite-message-receipt-repo.js';
 
 interface JournalRow {
   run_id: string;
@@ -37,8 +39,12 @@ export class SqliteRunJournalRepo implements RunJournalRepo {
     return rows.map(toEntry);
   }
 
-  admit(entry: RunJournalEntry, user: Message, consumedQueuedMessageId?: string): Message {
+  admit(entry: RunJournalEntry, user: Message, consumedQueuedMessageId?: string, deliveryKey?: MessageDeliveryKey): Message {
     return this.db.transaction(() => {
+      if (deliveryKey !== undefined) insertMessageReceipt(this.db, {
+        ...deliveryKey, chatId: entry.chatId,
+        acceptance: { kind: 'run', runId: entry.runId, userMessageId: user.id },
+      });
       insertMessage(this.db, user);
       this.db
         .prepare(
@@ -59,6 +65,18 @@ export class SqliteRunJournalRepo implements RunJournalRepo {
       }
       this.db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(entry.updatedAt, entry.chatId);
       return user;
+    })();
+  }
+
+  recordStopped(user: Message, notice: Message, deliveryKey?: MessageDeliveryKey): void {
+    this.db.transaction(() => {
+      if (deliveryKey !== undefined) insertMessageReceipt(this.db, {
+        ...deliveryKey, chatId: user.chatId,
+        acceptance: { kind: 'llm_stopped', userMessageId: user.id },
+      });
+      insertMessage(this.db, user);
+      insertMessage(this.db, notice);
+      this.db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(user.createdAt, user.chatId);
     })();
   }
 
@@ -127,13 +145,13 @@ function insertMessage(db: Db, message: Message): void {
   db.prepare(
     `INSERT INTO messages
        (id, chat_id, role, content, thinking, tools_json, attachments_json, created_at,
-        client, client_platform, client_ip, notice_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        client, client_platform, client_ip, notice_json, client_message_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     message.id, message.chatId, message.role, message.content, message.thinking,
     JSON.stringify(message.tools), JSON.stringify(message.attachments), message.createdAt,
     message.client?.kind ?? null, message.client?.platform ?? null, message.client?.ip ?? null,
-    JSON.stringify(message.notice ?? {}),
+    JSON.stringify(message.notice ?? {}), message.clientMessageId ?? null,
   );
 }
 

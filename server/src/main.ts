@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { MessageDeliveryService } from './application/chat/message-delivery-service.js';
 import { SHADOW_DIRECTORY, SHADOW_IDENTITY } from './infrastructure/skills/shadow-identity.js';
 import { SkillShadowService } from './application/skills/skill-shadow-service.js';
 import { VaultShadowSource } from './infrastructure/skills/shadow-source.js';
@@ -880,6 +881,7 @@ const app = createApp({
   secretKey: context.secretKey,
   runs,
   queuedMessages,
+  messageDelivery: new MessageDeliveryService(context.messageReceipts, systemClock),
   sessionCommands,
   tasks,
   taskScheduler,

@@ -103,7 +103,8 @@ export interface AppDeps {
   /** Signs Files download links; derived key, from `secret.key` (§9, §14). */
   secretKey: Buffer;
   runs: RunService;
-  /** One server-owned follow-up per conversation. */
+  messageDelivery: import('../../application/chat/message-delivery-service.js').MessageDeliveryService;
+  /** Server-owned pending input per conversation. */
   queuedMessages: QueuedMessageService;
   sessionCommands: SessionCommandService;
   /** Background tasks (docs/specs/Spec-Pop-General.md §21): the rows, and the queue that runs them. */

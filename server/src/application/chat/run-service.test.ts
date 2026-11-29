@@ -510,6 +510,7 @@ describe('steering a live run', () => {
     expect(
       runs.offerSteering(chatId, {
         id: 'queued-A1b2C3d4E5f',
+        clientMessageId: '559f6d60-b8b3-4aa4-a595-c7954423bf91',
         text: 'change course',
         attachments: [],
       }),
@@ -530,8 +531,9 @@ describe('steering a live run', () => {
       runId: started.ok ? started.runId : '',
       seq: 1,
       assistant: { content: 'before' },
-      user: { content: 'change course' },
+      user: { content: 'change course', clientMessageId: '559f6d60-b8b3-4aa4-a595-c7954423bf91' },
     });
+    expect(repo.getMessages(chatId, { limit: 10 })[2]?.clientMessageId).toBe('559f6d60-b8b3-4aa4-a595-c7954423bf91');
   });
 
   it('offers multiple steering inputs before the next model call and accepts each by id', async () => {

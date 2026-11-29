@@ -14,6 +14,8 @@ export const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** Per-run knobs. Everything absent is the ordinary chat behaviour. */
 export interface StartRunOptions {
+  deliveryKey?: import('../ports/message-receipt-repo.js').MessageDeliveryKey;
+  clientMessageId?: string;
   /** Original server receipt time for a durable queued message. */
   receivedAt?: string;
   /**
@@ -131,6 +133,7 @@ export interface RunDeps {
 
 export interface PendingSteering {
   id: string;
+  clientMessageId?: string;
   text: string;
   prompt: string;
   attachments: Attachment[];
@@ -167,6 +170,7 @@ export interface PendingRun {
 }
 
 export interface SteeringInput {
+  clientMessageId?: string;
   receivedAt?: string;
   id: string;
   text: string;

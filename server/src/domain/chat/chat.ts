@@ -88,6 +88,7 @@ export type SystemNotice =
 
 export interface Message {
   id: string;
+  clientMessageId?: string;
   chatId: string;
   role: MessageRole;
   content: string;

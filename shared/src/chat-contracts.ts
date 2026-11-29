@@ -64,6 +64,8 @@ export type SystemNoticeDTO =
   | { kind: 'run-failure'; failed: ModelAttemptDTO };
 
 export interface MessageDTO {
+  /** Present for an idempotently accepted owner message. */
+  clientMessageId?: string;
   a2aAuthor?: 'owner' | 'agent' | 'unknown';
   id: string;
   chatId: string;
@@ -98,6 +100,7 @@ export type MessageDelivery = 'steer' | 'follow_up';
 export type ExecutionMode = 'normal' | 'plan';
 
 export interface QueuedMessageDTO {
+  clientMessageId?: string;
   id: string;
   chatId: string;
   text: string;
@@ -180,6 +183,23 @@ export interface SendMessageRequest {
   attachments?: AttachmentDTO[];
   /** Files already in Files, referenced by @ in the composer, by path. */
   filePaths?: string[];
+}
+
+/** Opt-in durable admission. Retries must preserve all input except deliveryDeadline. */
+export interface IdempotentSendMessageRequest extends SendMessageRequest {
+  clientMessageId: string;
+  /** Epoch milliseconds; expired new requests are refused, accepted retries still reconcile. */
+  deliveryDeadline?: number;
+}
+
+/** Keyed sends return this immutable receipt rather than the legacy run/queue response. */
+export interface MessageReceiptResponse {
+  accepted: true;
+  clientMessageId: string;
+  receipt:
+    | { kind: 'run'; runId: string; userMessageId: string }
+    | { kind: 'queued'; queuedMessageId: string }
+    | { kind: 'llm_stopped'; userMessageId: string };
 }
 
 /** 202 response of `POST /v1/chats/:id/messages`: started now, or safely queued. */

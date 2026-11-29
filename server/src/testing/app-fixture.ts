@@ -47,6 +47,8 @@ import { FilesService } from '../application/files/files-service.js';
 import { migrate } from '../infrastructure/db/migrate.js';
 import { SqliteChatRepo } from '../infrastructure/db/sqlite-chat-repo.js';
 import { SqliteQueuedMessageRepo } from '../infrastructure/db/sqlite-queued-message-repo.js';
+import { MessageDeliveryService } from '../application/chat/message-delivery-service.js';
+import { SqliteMessageReceiptRepo } from '../infrastructure/db/sqlite-message-receipt-repo.js';
 import { SqliteRunJournalRepo } from '../infrastructure/db/sqlite-run-journal-repo.js';
 import { SqliteTaskRepo } from '../infrastructure/db/sqlite-task-repo.js';
 import { SqliteUsageRepo } from '../infrastructure/db/sqlite-usage-repo.js';
@@ -480,6 +482,7 @@ export function createTestApp(
     secretKey: Buffer.from('test-artifact-signing-key-000000'),
     runs,
     queuedMessages,
+    messageDelivery: new MessageDeliveryService(new SqliteMessageReceiptRepo(db), clock),
     sessionCommands,
     tasks,
     taskScheduler,

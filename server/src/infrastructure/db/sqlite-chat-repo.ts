@@ -282,8 +282,8 @@ export class SqliteChatRepo implements ChatRepo {
     const insert = this.db.prepare(
       `INSERT INTO messages
          (id, chat_id, role, content, thinking, tools_json, attachments_json, created_at,
-          client, client_platform, client_ip, notice_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          client, client_platform, client_ip, notice_json, client_message_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let current = message;
     for (let attempt = 0; ; attempt += 1) {
@@ -301,6 +301,7 @@ export class SqliteChatRepo implements ChatRepo {
           current.client?.platform ?? null,
           current.client?.ip ?? null,
           JSON.stringify(current.notice ?? {}),
+          current.clientMessageId ?? null,
         );
         return current;
       } catch (error) {
@@ -369,6 +370,7 @@ interface ChatRow {
 
 interface MessageRow {
   id: string;
+  client_message_id: string | null;
   chat_id: string;
   role: string;
   content: string;
@@ -401,6 +403,7 @@ function toChat(row: ChatRow): Chat {
 
 function toMessage(row: MessageRow): Message {
   return {
+    ...(row.client_message_id == null ? {} : { clientMessageId: row.client_message_id }),
     id: row.id,
     chatId: row.chat_id,
     role: row.role === 'assistant' ? 'assistant' : row.role === 'system' ? 'system' : 'user',

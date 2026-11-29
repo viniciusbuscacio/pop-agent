@@ -211,6 +211,7 @@ export function toStreamEvent(event: RunEvent): StreamEvent {
 
 function toWireMessage(message: import('../../domain/chat/chat.js').Message) {
   return {
+    ...(message.clientMessageId === undefined ? {} : { clientMessageId: message.clientMessageId }),
     id: message.id,
     chatId: message.chatId,
     role: message.role,
@@ -226,6 +227,7 @@ function toWireMessage(message: import('../../domain/chat/chat.js').Message) {
 
 function toWireQueuedMessage(message: import('../../application/ports/queued-message-repo.js').QueuedMessage) {
   return {
+    ...(message.clientMessageId === undefined ? {} : { clientMessageId: message.clientMessageId }),
     id: message.id,
     chatId: message.chatId,
     text: message.text,

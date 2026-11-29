@@ -10,6 +10,7 @@ import type {
   QueuedMessageRepo,
 } from '../ports/queued-message-repo.js';
 import type { RunService } from './run-service.js';
+import type { MessageDeliveryKey } from '../ports/message-receipt-repo.js';
 
 export interface QueueInput {
   text: string;
@@ -54,7 +55,7 @@ export class QueuedMessageService {
     return this.deps.repo.list(chatId);
   }
 
-  enqueue(chatId: string, input: QueueInput): QueueWriteResult {
+  enqueue(chatId: string, input: QueueInput, deliveryKey?: MessageDeliveryKey): QueueWriteResult {
     const chat = this.deps.chats.get(chatId);
     if (chat === undefined) return { ok: false, reason: 'chat_not_found' };
     if (chat.archived) return { ok: false, reason: 'chat_archived' };
@@ -66,6 +67,7 @@ export class QueuedMessageService {
       id: newQueuedMessageId(),
       chatId,
       ...input,
+      ...(deliveryKey === undefined ? {} : { clientMessageId: deliveryKey.clientMessageId }),
       deliveryMode: input.deliveryMode ?? 'steer',
       executionMode: input.executionMode ?? 'normal',
       createdAt: now,
@@ -75,7 +77,7 @@ export class QueuedMessageService {
     // Services are synchronous around this repository, so count + create cannot
     // interleave inside this process. The id conflict fallback is still reported
     // as full rather than silently losing an accepted input.
-    if (!this.deps.repo.create(message)) return { ok: false, reason: 'queue_full' };
+    if (!this.deps.repo.create(message, deliveryKey)) return { ok: false, reason: 'queue_full' };
     const head = this.deps.repo.get(chatId) ?? message;
     this.announce(head, chatId, undefined, { kind: 'upsert', message });
     this.offerSteering(chatId);
@@ -133,6 +135,7 @@ export class QueuedMessageService {
       if (referenced === undefined) break;
       if (!this.deps.runs.offerSteering(chatId, {
         id: queued.id,
+        ...(queued.clientMessageId === undefined ? {} : { clientMessageId: queued.clientMessageId }),
         receivedAt: queued.createdAt,
         text: queued.text,
         attachments: [...queued.attachments, ...referenced],
@@ -195,6 +198,7 @@ export class QueuedMessageService {
           : { localConnectionId: queued.localConnectionId }),
         executionMode: queued.executionMode,
         queuedMessageId: queued.id,
+        ...(queued.clientMessageId === undefined ? {} : { clientMessageId: queued.clientMessageId }),
         receivedAt: queued.createdAt,
       },
     );

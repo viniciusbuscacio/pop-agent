@@ -38,6 +38,8 @@ import { SqliteLlmRunsRepo } from './db/sqlite-llm-runs-repo.js';
 import { SqliteMemoryRepo } from './db/sqlite-memory-repo.js';
 import { SqlitePushRepo } from './db/sqlite-push-repo.js';
 import { SqliteQueuedMessageRepo } from './db/sqlite-queued-message-repo.js';
+import { SqliteMessageReceiptRepo } from './db/sqlite-message-receipt-repo.js';
+import type { MessageReceiptRepo } from '../application/ports/message-receipt-repo.js';
 import { SqliteRunJournalRepo } from './db/sqlite-run-journal-repo.js';
 import { SqliteSecretsRepo } from './db/sqlite-secrets-repo.js';
 import { SqliteUsageRepo } from './db/sqlite-usage-repo.js';
@@ -100,6 +102,7 @@ export interface AppContext {
   webauthn: WebAuthnRepo;
   /** The health endpoint's cheap liveness query (docs/specs/Spec-Pop-General.md §13). */
   pingDb: () => void;
+  messageReceipts: MessageReceiptRepo;
 }
 
 /**
@@ -129,6 +132,7 @@ export function bootstrap(): AppContext {
     chats: new SqliteChatRepo(db),
     queuedMessages: new SqliteQueuedMessageRepo(db),
     runJournal: new SqliteRunJournalRepo(db),
+    messageReceipts: new SqliteMessageReceiptRepo(db),
     fileProvenance: new SqliteFileProvenanceRepo(db),
     attachmentCatalog: new SqliteAttachmentCatalogRepo(db),
     llmRuns: new SqliteLlmRunsRepo(db),

@@ -4,9 +4,12 @@ import type {
 } from '../../application/ports/queued-message-repo.js';
 import type { Attachment, MessageClient } from '../../domain/chat/chat.js';
 import type { Db } from './types.js';
+import type { MessageDeliveryKey } from '../../application/ports/message-receipt-repo.js';
+import { insertMessageReceipt } from './sqlite-message-receipt-repo.js';
 
 interface QueueRow {
   id: string;
+  client_message_id: string | null;
   chat_id: string;
   text: string;
   delivery_mode: 'steer' | 'follow_up';
@@ -52,17 +55,23 @@ export class SqliteQueuedMessageRepo implements QueuedMessageRepo {
     return (rows as QueueRow[]).map(toMessage);
   }
 
-  create(message: QueuedMessage): boolean {
-    const result = this.db
-      .prepare(
-        `INSERT INTO queued_messages
-           (id, chat_id, text, delivery_mode, execution_mode, attachments_json, file_paths_json,
-            client_json, local_connection_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO NOTHING`,
-      )
-      .run(...values(message));
-    return result.changes === 1;
+  create(message: QueuedMessage, deliveryKey?: MessageDeliveryKey): boolean {
+    return this.db.transaction(() => {
+      const result = this.db
+        .prepare(
+          `INSERT INTO queued_messages
+             (id, chat_id, text, delivery_mode, execution_mode, attachments_json, file_paths_json,
+              client_json, local_connection_id, created_at, updated_at, client_message_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO NOTHING`,
+        )
+        .run(...values(message));
+      if (result.changes === 1 && deliveryKey !== undefined) insertMessageReceipt(this.db, {
+        ...deliveryKey, chatId: message.chatId,
+        acceptance: { kind: 'queued', queuedMessageId: message.id },
+      });
+      return result.changes === 1;
+    })();
   }
 
   update(message: QueuedMessage): boolean {
@@ -106,6 +115,7 @@ function values(message: QueuedMessage): unknown[] {
     message.localConnectionId ?? null,
     message.createdAt,
     message.updatedAt,
+    message.clientMessageId ?? null,
   ];
 }
 
@@ -116,6 +126,7 @@ function toMessage(row: QueueRow): QueuedMessage {
   return {
     id: row.id,
     chatId: row.chat_id,
+    ...(row.client_message_id === null ? {} : { clientMessageId: row.client_message_id }),
     text: row.text,
     deliveryMode: row.delivery_mode,
     executionMode: row.execution_mode,

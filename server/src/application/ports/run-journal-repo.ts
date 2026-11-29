@@ -5,6 +5,8 @@ import type {
   ToolRecord,
 } from '../../domain/chat/chat.js';
 
+import type { MessageDeliveryKey } from './message-receipt-repo.js';
+
 export type RunJournalState = 'queued' | 'running';
 
 /** Durable projection of one admitted run, independent from pi's JSONL session. */
@@ -48,7 +50,11 @@ export interface RunJournalRepo {
     entry: RunJournalEntry,
     user: Message,
     consumedQueuedMessageId?: string,
+    deliveryKey?: MessageDeliveryKey,
   ): Message;
+
+  /** Stopped LLM still accepts history; commit both messages and its receipt together. */
+  recordStopped(user: Message, notice: Message, deliveryKey?: MessageDeliveryKey): void;
 
   /** Must commit before any bridge call because tools may have side effects. */
   markRunning(runId: string, at: string): boolean;
