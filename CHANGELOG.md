@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.16 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- New chat works without the server: the conversation starts on the device, you can write in it at once, and the server adopts it (same conversation, numbered like any other) when it answers. Its messages wait in the outbox like any others.
+- While a message is on its way, Working…, Trying to reconnect… and Connected appear in the chat's usual status line above the composer, not under the message. Only a message that stopped (not sent after five minutes, or refused) says so under itself, with Resend and Discard.
+- Conversations in the list can be opened while the server is unreachable.
+
 ## 0.4.15 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

@@ -291,7 +291,6 @@ export const en = {
   'chat.delivery.storageUnavailable': 'This device could not save the message. Your draft was kept.',
   'chat.delivery.signedOut': 'Sign in before sending a message.',
   'chat.delivery.resendFailed': 'Could not try again. The message is still saved on this device.',
-  'chat.delivery.newChatOffline': 'A new conversation needs the server. Existing conversations keep your messages until it is back.',
   'chat.delivery.tooManyForRecording': 'Remove an attachment before sending this recording.',
   'chat.delivery.needsServer': 'This needs the server. Your draft was kept.',
   'chat.compacting': 'Compacting context…',

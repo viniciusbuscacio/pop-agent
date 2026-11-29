@@ -18,6 +18,7 @@ import { clientEnvironment } from '../services/api';
 import { selectedLocalConnection } from '../services/local-connection-selection';
 import { outbox, outboxOwner, OutboxUnavailable, DELIVERY_WINDOW_MS } from '../services/outbox';
 import { t } from '../i18n';
+import { localChats } from '../services/local-chats';
 
 /**
  * Everything the chat UI reads. The interesting part is what happens between a
@@ -182,7 +183,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { chats } = await chatsService.list(false, signal);
     if (generation !== session.generation() || signal?.aborted || revision !== listRead) return;
     if (events !== listEvents) throw new Error('Chat list changed during synchronization');
-    set({ chats, listsLoaded: true });
+    // A conversation started offline is not on the server yet; keep it listed.
+    const known = new Set(chats.map(chat => chat.id));
+    set({ chats: [...localChats.list().filter(chat => !known.has(chat.id)), ...chats], listsLoaded: true });
     void chatCache.putLists(chats, get().archived);
   },
 
@@ -199,8 +202,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   async createChat() {
     const health = healthMonitor.getState();
-    if (navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline') throw new Error(t('chat.delivery.newChatOffline'));
-    const chat = await chatsService.create();
+    const disconnected = navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline';
+    // Without the server the conversation starts here under an id the server
+    // adopts later; a request that dies on the way (not a refusal) does the same.
+    const chat = disconnected
+      ? localChats.start(t('shell.newChat'))
+      : await chatsService.create().catch((error: unknown) => {
+          if (error instanceof ApiError) throw error;
+          return localChats.start(t('shell.newChat'));
+        });
     // SSE can beat the POST response, so creation is an upsert rather than an
     // append. The initiating client and every other client use the same path.
     // A chat created by this client is known to have an empty transcript. Seed
@@ -227,6 +237,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
    * older than the snapshot's `seq` are dropped in {@link apply}.
    */
   async openChat(chatId, background = false, signal, textOnly = background) {
+    // Started offline and not adopted yet: there is nothing to read from the server.
+    if (localChats.has(chatId)) {
+      if (get().messages[chatId] === undefined) set((state) => ({ messages: { ...state.messages, [chatId]: [] } }));
+      return;
+    }
     const generation = session.generation();
     const read = (chatReads.get(chatId) ?? 0) + 1;
     chatReads.set(chatId, read);

@@ -1,10 +1,23 @@
 import { useChatStore } from '../store/chat';
 import { outbox, outboxOwner } from './outbox';
+import { healthMonitor } from './health';
+import { localChats } from './local-chats';
 
 /** Delivery receipts never manufacture a live run; snapshots/SSE own execution. */
 export function startOutbox(): () => void {
   const namespace = outboxOwner();
   if (!namespace) return () => undefined;
+  localChats.onAdopted(chat => {
+    useChatStore.setState(state => ({ chats: [chat, ...state.chats.filter(entry => entry.id !== chat.id)] }));
+  });
+  // Conversations started offline are listed at once, and adopted by the
+  // server as soon as it answers, even before anything is written in them.
+  const known = new Set(useChatStore.getState().chats.map(chat => chat.id));
+  const missing = localChats.list().filter(chat => !known.has(chat.id));
+  if (missing.length > 0) useChatStore.setState(state => ({ chats: [...missing, ...state.chats] }));
+  const adopt = () => { if (healthMonitor.getState().kind === 'ok') void localChats.ensureAll(); };
+  const stopAdopting = healthMonitor.subscribe(adopt);
+  adopt();
   const stop = outbox.start(namespace, item => {
     void useChatStore.getState().openChat(item.chatId, true).catch(() => undefined);
   });
@@ -19,5 +32,5 @@ export function startOutbox(): () => void {
   const unsubscribe = useChatStore.subscribe(reconcile);
   // Also catches SSE which won the race with the local durable write.
   const unsubscribeOutbox = outbox.subscribe(reconcile);
-  return () => { unsubscribe(); unsubscribeOutbox(); stop(); };
+  return () => { unsubscribe(); unsubscribeOutbox(); stopAdopting(); stop(); };
 }

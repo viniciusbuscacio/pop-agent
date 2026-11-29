@@ -198,6 +198,7 @@ export function ChatList() {
             <Button
               type="button"
               data-testid="shell-new-chat"
+              data-offline-local="true"
               className="flex-1"
               disabled={creating}
               onClick={() => void startChat()}
@@ -654,6 +655,7 @@ function ChatRow({
       <NavLink
         to={`/chat/${chat.id}`}
         data-testid="chat-row"
+        data-offline-local="true"
         onKeyDown={menuKeyboard}
       onContextMenu={(event) => {
         if (nativeContext(event.target, false)) return;

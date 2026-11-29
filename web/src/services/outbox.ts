@@ -4,6 +4,7 @@ import { session } from './session';
 import { healthMonitor } from './health';
 import { OUTBOX_OWNER, outboxStorage, type OutboxItem, type OutboxStorage } from './outbox-storage';
 import { t } from '../i18n';
+import { localChats } from './local-chats';
 
 export const DELIVERY_WINDOW_MS = 300_000;
 export const RECONNECT_NOTICE_MS = 15_000;
@@ -32,10 +33,13 @@ export function deliveryStatus(item: OutboxItem, now: number, disconnected: bool
 }
 
 export interface OutboxTransport {
+  /** A conversation started offline exists on the server before anything is sent to it. */
+  ensureChat(chatId: string, signal: AbortSignal): Promise<void>;
   transcribe(item: OutboxItem, signal: AbortSignal): Promise<string>;
   send(item: OutboxItem, signal: AbortSignal): Promise<MessageReceiptResponse>;
 }
 const transport: OutboxTransport = {
+  ensureChat: (chatId, signal) => localChats.ensure(chatId, signal),
   async transcribe(item, signal) {
     const response = await apiRequest<{ ok: boolean; text?: string; message?: string }>('/transcribe', {
       method: 'POST', body: { dataUri: item.voice?.dataUri }, signal, localConnection: item.localConnection,
@@ -133,6 +137,7 @@ export class Outbox {
     this.controllers.forEach(controller => controller.abort());
     this.items = []; this.emit();
     await this.storage.clear();
+    localChats.clear();
   }
   /** The owner gives up on one unsent message; later ones in that chat move on. */
   async discard(id: string): Promise<void> {
@@ -209,6 +214,7 @@ export class Outbox {
     const timeout = Math.min(item.deadline - now, 20_000 + Math.ceil(size / 32_768) * 1_000);
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
+      await this.network.ensureChat(item.chatId, controller.signal);
       if (item.voice && item.transcript === undefined) {
         const transcript = await this.network.transcribe(item, controller.signal);
         if (!this.current(item.namespace)) return;

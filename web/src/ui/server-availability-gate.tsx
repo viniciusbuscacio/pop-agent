@@ -3,7 +3,7 @@ import { healthMonitor } from '../services/health';
 
 // Opt in individual local compose/delivery controls, never a whole composer:
 // its model, plan and stop actions still require the server.
-const LOCAL_CONTROL = 'button[data-offline-local="true"], input[data-offline-local="true"], textarea[data-offline-local="true"]';
+const LOCAL_CONTROL = 'button[data-offline-local="true"], a[data-offline-local="true"], input[data-offline-local="true"], textarea[data-offline-local="true"]';
 
 /** Keep remote branches inert while explicitly marked local controls stay usable. */
 export function ServerAvailabilityGate({ children, bypass = false }: { children: ReactNode; bypass?: boolean }) {

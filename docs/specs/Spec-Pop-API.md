@@ -161,6 +161,11 @@ allowed.
 
 ### Opt-in idempotent message admission
 
+`POST /v1/chats` takes no body, or `{ id }` with a client-made id
+(`chat-` plus 11 base62 characters) for a conversation started offline. A new id
+creates that conversation (201); a known id returns it unchanged (200), so the
+request is safe to repeat. Any other shape is a 400.
+
 Owner-session `POST /v1/chats/:id/messages` accepts an optional UUID
 `clientMessageId` and optional epoch-millisecond `deliveryDeadline` (the deadline
 requires the ID). Keyed requests return HTTP 202 with

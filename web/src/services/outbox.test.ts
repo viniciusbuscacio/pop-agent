@@ -33,6 +33,7 @@ beforeEach(() => {
     clear: vi.fn(async () => { rows.clear(); }),
   };
   network = {
+    ensureChat: vi.fn(async () => undefined),
     transcribe: vi.fn(async () => 'transcribed words'),
     send: vi.fn(async (row: OutboxItem) => accepted(row.id, { kind: 'run', runId: 'run', userMessageId: 'user' })),
   };

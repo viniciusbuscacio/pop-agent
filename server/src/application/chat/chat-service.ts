@@ -45,13 +45,14 @@ export class ChatArchiveBusyError extends Error {
 export class ChatService {
   constructor(private readonly deps: ChatDeps) {}
 
-  create(): Chat {
+  /** `id` is a client-made id for a conversation started offline; the caller checked it is free. */
+  create(id: string = newChatId()): Chat {
     const now = new Date(this.deps.clock.now()).toISOString();
     // The deterministic starter (docs/specs/Spec-Pop-General.md §14): "Chat N", lowest free N
     // among the living chats, so a brand-new sidebar is already readable.
     const starter = nextChatTitle(this.deps.chats.list({ archived: false }).map((c) => c.title));
     const chat = this.deps.chats.create({
-      id: newChatId(),
+      id,
       title: starter,
       model: '',
       provider: '',

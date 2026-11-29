@@ -9,6 +9,11 @@ afterEach(() => {
 });
 
 describe('RunStatusLine', () => {
+  it('says where an unsent message stands in the same place as a run', () => {
+    render(<RunStatusLine status="running" label="Trying to reconnect…" />);
+    expect(screen.getByTestId('run-status-line').textContent).toContain('Trying to reconnect…');
+    expect(screen.getByTestId('working-indicator')).toBeTruthy();
+  });
   it('shows a static queue status without an activity glyph', () => {
     render(<RunStatusLine status="queued" />);
 

@@ -35,6 +35,22 @@ afterEach(() => {
   chats.length = 0;
 });
 
+describe('a conversation started offline', () => {
+  it('is adopted under the id the client made, once, and bad ids are refused', async () => {
+    const id = 'chat-AbCdEfGhIjK';
+    const first = await request('/v1/chats', { id });
+    expect(first.status).toBe(201);
+    expect((await first.json() as { id: string }).id).toBe(id);
+    const again = await request('/v1/chats', { id });
+    expect(again.status).toBe(200);
+    const list = await (await request('/v1/chats?archived=false')).json() as { chats: { id: string }[] };
+    expect(list.chats.filter(entry => entry.id === id)).toHaveLength(1);
+    expect((await request('/v1/chats', { id: '../etc' })).status).toBe(400);
+    const plain = await fixture.app.request('/v1/chats', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    expect(plain.status).toBe(201);
+  });
+});
+
 describe('opt-in durable message admission', () => {
   it('rejects a delayed send after explicit chat selection drift without admission', async () => {
     const id = await chat();

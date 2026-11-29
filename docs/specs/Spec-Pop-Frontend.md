@@ -1079,10 +1079,11 @@ product has a single owner and IndexedDB is per origin. An expired session
 pauses delivery and the next sign-in resumes the saved messages. The owner's own
 Sign out discards them, so unsent words do not stay on a device they left.
 
-Presentation is the existing Working indicator under the local bubble, in the
-string catalogue: Working…, then Trying to reconnect… after 15 seconds without
-the server, Connected once it answers again, and only after the five-minute
-window "Server offline. This message was not sent." with Resend. A stopped
+Progress is shown in the chat's one run status line above the composer, never
+under the message: Working…, then Trying to reconnect… after 15 seconds without
+the server, and Connected once it answers again. Only a stopped message speaks
+under its own bubble: after the five-minute window "Server offline. This message
+was not sent." with Resend. A stopped
 message (expired or refused) also offers Discard, after confirmation; a message
 that may still be accepted cannot be discarded. A later message says it waits
 only while an earlier one in that chat has stopped. The connection banner
@@ -1092,5 +1093,9 @@ A device that cannot store the message (private mode, quota, blocked database)
 sends it the direct way, as before the outbox; a recording is then transcribed
 and sent by the composer. The outbox is never a prerequisite for sending online.
 Cold offline startup requires a previously installed shell and remembered session.
-New conversations and non-message mutations still need the server. Device eviction
+New chat works offline: the client makes the conversation id, lists the
+conversation from localStorage and `POST /v1/chats {id}` adopts it idempotently
+before its first message is delivered or as soon as the server is healthy.
+The New chat button and conversation rows stay usable while disconnected.
+Other non-message mutations still need the server. Device eviction
 and explicit browser data removal cannot be prevented by requesting persistence.

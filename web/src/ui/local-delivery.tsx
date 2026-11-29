@@ -4,7 +4,6 @@ import { outbox, deliveryPhase, deliveryStatus } from '../services/outbox';
 import { t } from '../i18n';
 import { healthMonitor } from '../services/health';
 import { ChatMessage } from './chat-message';
-import { WorkingIndicator } from './run-status-line';
 import { Pressable } from './controls';
 
 export function useLocalDeliveries(chatId: string, messages: MessageDTO[] | undefined, pending: QueuedMessageDTO[]) {
@@ -18,6 +17,27 @@ function blockedAhead(items: ReturnType<typeof useLocalDeliveries>, index: numbe
   return items.slice(0, index).some(item => !item.receipt && (item.blocked === true || now >= item.deadline));
 }
 
+/**
+ * The text for the chat's status line while messages are on their way:
+ * Working…, Trying to reconnect… or Connected. Undefined when nothing is moving.
+ */
+export function useDeliveryLabel(items: ReturnType<typeof useLocalDeliveries>): string | undefined {
+  const health = useSyncExternalStore(healthMonitor.subscribe, healthMonitor.getState);
+  const [now, setNow] = useState(Date.now);
+  const moving = items.length > 0;
+  useEffect(() => {
+    if (!moving) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [moving]);
+  const disconnected = health.kind === 'offline' || health.kind === 'device-offline';
+  const head = items.find(item => !['refused', 'expired'].includes(deliveryPhase(item, now, disconnected)));
+  if (head === undefined || blockedAhead(items, items.indexOf(head), now)) return undefined;
+  const phase = deliveryPhase(head, now, disconnected);
+  return phase === 'accepted' ? t('chat.delivery.working') : deliveryStatus(head, now, disconnected);
+}
+
 export function LocalDeliveries({ items }: { items: ReturnType<typeof useLocalDeliveries> }) {
   const health = useSyncExternalStore(healthMonitor.subscribe, healthMonitor.getState);
   const [now, setNow] = useState(Date.now);
@@ -28,8 +48,8 @@ export function LocalDeliveries({ items }: { items: ReturnType<typeof useLocalDe
     {items.map((item, index) => <div key={item.id} data-testid="local-delivery" className="flex flex-col gap-2">
       <ChatMessage localResend message={{ role: 'user', content: item.payload.text, attachments: item.payload.attachments ?? [], thinking: '', tools: [] }}
         {...(!item.receipt && (item.blocked || now >= item.deadline) ? { onResend: () => { void outbox.resend(item.id).catch(() => setError(t('chat.delivery.resendFailed'))); } } : {})} />
-      <p role="status" className="text-right text-xs text-[var(--muted)]">
-        {['working', 'reconnecting', 'connected'].includes(deliveryPhase(item, now, disconnected)) ? <WorkingIndicator /> : null}{' '}
+      {/* Progress lives in the chat's one status line; only a stopped message speaks here. */}
+      {['refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) || (index > 0 && blockedAhead(items, index, now)) ? <p role="status" data-testid="local-delivery-status" className="text-right text-xs text-[var(--muted)]">
         {index > 0 && blockedAhead(items, index, now) ? t('chat.delivery.waitingEarlier') : deliveryStatus(item, now, disconnected)}
         {['refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) ? <>
           {' '}
@@ -38,7 +58,7 @@ export function LocalDeliveries({ items }: { items: ReturnType<typeof useLocalDe
             {t('chat.delivery.discard')}
           </Pressable>
         </> : null}
-      </p>
+      </p> : null}
     </div>)}
     {error || outbox.error ? <p role="alert" className="text-right text-xs text-[var(--danger)]">{error ?? outbox.error}</p> : null}
   </div>;

@@ -82,6 +82,7 @@ const MAX_ATTACHMENTS = 8;
 
 const confirmSchema = z.object({ runId: z.string().min(1).max(80), allow: z.boolean() }).strict();
 
+const createChatSchema = z.object({ id: z.string().regex(/^chat-[A-Za-z0-9]{11}$/).optional() }).strict();
 const sendSchema = z
   .object({
     text: z.string().max(MAX_MESSAGE_LENGTH),
@@ -347,7 +348,23 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     return c.json({ chats: deps.chats.list({ archived }).map(toChatDto) });
   });
 
-  routes.post('/chats', (c) => c.json(toChatDto(deps.chats.create()), 201));
+  // A client that started a conversation offline names it; repeating the
+  // request returns that conversation instead of making another.
+  routes.post('/chats', async (c) => {
+    // Older clients send no body at all; only a present one has to be JSON.
+    const raw = await c.req.text();
+    let body: unknown = {};
+    if (raw.trim().length > 0) {
+      try { body = JSON.parse(raw) as unknown; } catch { return badBody(c); }
+    }
+    const parsed = createChatSchema.safeParse(body);
+    if (!parsed.success) return schemaError(c, parsed.error);
+    if (parsed.data.id === undefined) return c.json(toChatDto(deps.chats.create()), 201);
+    const existing = deps.chats.get(parsed.data.id);
+    return existing === undefined
+      ? c.json(toChatDto(deps.chats.create(parsed.data.id)), 201)
+      : c.json(toChatDto(existing), 200);
+  });
 
   routes.post('/chats/archive-others', async (c) => {
     const body = await readJson(c);

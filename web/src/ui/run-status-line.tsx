@@ -11,7 +11,7 @@ const WORKING_FRAME_MS = 140;
  * separate question of whether the run is still alive. The animation is local
  * presentation -- the server sends run lifecycle, never spinner frames.
  */
-export function RunStatusLine({ status }: { status: 'queued' | 'running' | 'approval' }) {
+export function RunStatusLine({ status, label }: { status: 'queued' | 'running' | 'approval'; /** Replaces "Working…" while a message is still on its way to the server. */ label?: string }) {
 
   return (
     <div
@@ -22,7 +22,7 @@ export function RunStatusLine({ status }: { status: 'queued' | 'running' | 'appr
       {status === 'running' ? (
         <>
           <WorkingIndicator />
-          <span>{t('chat.working')}</span>
+          <span>{label ?? t('chat.working')}</span>
         </>
       ) : (
         <span>{status === 'approval' ? t('chat.waitingApproval') : t('chat.waitingTurn')}</span>

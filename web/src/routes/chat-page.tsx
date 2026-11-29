@@ -15,7 +15,7 @@ import { useChatStore } from '../store/chat';
 import { ChatMessage } from '../ui/chat-message';
 import { PopBubbleMark } from '../ui/pop-bubble-mark';
 import { Composer } from '../ui/composer';
-import { LocalDeliveries, useLocalDeliveries } from '../ui/local-delivery';
+import { LocalDeliveries, useDeliveryLabel, useLocalDeliveries } from '../ui/local-delivery';
 import { RunStatusLine } from '../ui/run-status-line';
 import { resendSource } from '../lib/resend';
 import { useResendAction } from '../lib/resend-action';
@@ -39,6 +39,7 @@ export function ChatPage() {
   const loadOlder = useChatStore(state => state.loadOlder);
   const send = useChatStore((state) => state.deliver);
   const localDeliveries = useLocalDeliveries(chatId, messages, pending);
+  const deliveryLabel = useDeliveryLabel(localDeliveries);
   const updateQueued = useChatStore((state) => state.updateQueued);
   const cancelQueued = useChatStore((state) => state.cancelQueued);
   const stop = useChatStore((state) => state.stop);
@@ -551,6 +552,9 @@ export function ChatPage() {
       <div data-testid="run-status-slot" className="h-7 shrink-0">
         {live !== undefined ? (
           <RunStatusLine status={confirm === undefined ? live.status : 'approval'} />
+        ) : deliveryLabel !== undefined ? (
+          // Still on its way to the server: same place, same sign as a run.
+          <RunStatusLine status="running" label={deliveryLabel} />
         ) : voicePending !== undefined ? (
           // The note's words are being worked out: the same sign as a run.
           <RunStatusLine status="running" />
