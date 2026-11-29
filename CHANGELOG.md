@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.12 — 2026-11-29
+
+Web only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Settings on a wide screen: the section list on the left and the open section on the right now scroll independently, and the header stays in place.
+- "Allow use as" for the OpenAI API key moved from the provider card into its Edit screen, as switches saved with Save and discarded with Cancel. The card shows a read-only "Used for" line. A key being added while another provider is configured starts with Chat model off.
+
 ## 0.4.11 — 2026-11-29
 
 Web only; client components stay at 0.2.107. Built and installed locally, not published.

@@ -49,6 +49,11 @@ describe('Settings navigation', () => {
     expect(screen.getByTestId('settings-tab-server').querySelector('svg.lucide-server')).toBeTruthy();
     expect(screen.getByTestId('settings-header').className).toContain('bg-[var(--bg)]');
     expect(screen.getByTestId('settings-scroll').className).toContain('overflow-y-auto');
+    // Wide screens: the page itself stops scrolling; the index and the
+    // open section each scroll on their own.
+    expect(screen.getByTestId('settings-scroll').className).toContain('md:overflow-y-hidden');
+    expect(screen.getByRole('navigation', { name: 'Settings' }).className).toContain('md:overflow-y-auto');
+    expect(screen.getByTestId('settings-content').className).toContain('md:overflow-y-auto');
     expect(screen.getByTestId('settings-search')).toBe(screen.getByRole('searchbox', { name: 'Search settings' }));
 
     await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'push');

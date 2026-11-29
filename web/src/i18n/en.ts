@@ -492,6 +492,9 @@ export const en = {
   'provider.uses.llm': 'Chat model (LLM)',
   'provider.uses.llmHint': 'Chats and background work may use this key, including as a paid fallback.',
   'provider.uses.transcription': 'Audio transcription',
+  'provider.uses.summary': 'Used for',
+  'provider.uses.llmShort': 'Chat model',
+  'provider.uses.none': 'Nothing',
   'provider.uses.transcriptionHint': 'Voice notes may be sent to this provider when it is chosen in Settings → Voice.',
   'provider.uses.calls': 'Audio calls',
   'provider.uses.callsHint': 'Not available yet.',
@@ -971,8 +974,8 @@ export const en = {
   'voice.engineKeyMissing':
     'No OpenAI API key is configured, so voice notes will fail. Add one under Models & Providers, or switch back to this server.',
   'voice.engineNotAllowed':
-    'The OpenAI provider is not allowed to transcribe audio, so voice notes will fail. Tick "Audio transcription" on it under Models & Providers, or switch back to this server.',
-  'voice.engineOpenaiUnavailable': 'OpenAI (allow "Audio transcription" on the OpenAI provider first)',
+    'The OpenAI provider is not allowed to transcribe audio, so voice notes will fail. Open Models & Providers, press Edit on OpenAI and switch on "Audio transcription", or switch back to this server.',
+  'voice.engineOpenaiUnavailable': 'OpenAI (switch on "Audio transcription" in the OpenAI provider first)',
   'voice.cleanup': 'Improve transcripts with AI',
   'voice.cleanupNote':
     'Off: the raw transcript is used as soon as whisper finishes. On: one model pass fixes punctuation and obvious mishears, at the cost of extra seconds per note.',

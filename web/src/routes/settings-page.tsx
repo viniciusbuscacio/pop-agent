@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArchiveRestore,
@@ -156,6 +156,12 @@ export function SettingsPage() {
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<SettingsDetail>();
   const activeEntry = SETTINGS_ENTRIES.find((entry) => entry.id === section);
+  // The section pane keeps its own scroll position on wide screens; a newly
+  // opened section starts at its top.
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (content.current !== null) content.current.scrollTop = 0;
+  }, [section]);
 
   function openSection(next: Section): void {
     void navigate(`/settings?section=${next}`, { state: location.state });
@@ -174,11 +180,14 @@ export function SettingsPage() {
     void navigate(settingsReturnTo(location.state));
   }
 
+  // Phones scroll the whole page. Wide screens keep the header in place and
+  // scroll the index and the open section independently, so a long section
+  // never carries the index out of view.
   return (
-    <div data-testid="settings-scroll" className="h-dvh max-w-full overflow-x-clip overflow-y-auto">
+    <div data-testid="settings-scroll" className="h-dvh max-w-full overflow-x-clip overflow-y-auto md:flex md:flex-col md:overflow-y-hidden">
       <header
         data-testid="settings-header"
-        className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border)] bg-[var(--bg)] p-3"
+        className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--bg)] p-3"
       >
         <BackButton data-testid="settings-back-phone" aria-label={t('common.back')} onClick={goBackOnPhone} className="md:hidden" />
         <BackButton data-testid="settings-back-desktop" aria-label={t('common.back')} onClick={goBackOnDesktop} className="hidden md:grid" />
@@ -204,7 +213,7 @@ export function SettingsPage() {
 
       <div
         data-testid="settings-layout"
-        className="mx-auto grid w-full md:w-[98%] md:grid-cols-[21rem_minmax(0,1fr)]"
+        className="mx-auto grid w-full md:min-h-0 md:w-[98%] md:flex-1 md:grid-cols-[21rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
       >
         <SettingsIndex
           query={query}
@@ -216,7 +225,8 @@ export function SettingsPage() {
 
         <main
           data-testid="settings-content"
-          className={section === undefined ? 'hidden min-w-0 max-w-full md:block' : 'min-w-0 max-w-full p-4 md:p-6'}
+          ref={content}
+          className={section === undefined ? 'hidden min-w-0 max-w-full md:block md:overflow-y-auto' : 'min-w-0 max-w-full p-4 md:overflow-y-auto md:p-6'}
         >
           {section === undefined ? (
             <div className="flex min-h-[60dvh] items-center justify-center p-8 text-center text-sm text-[var(--muted)]">
@@ -261,7 +271,7 @@ function SettingsIndex({
   })).filter((group) => group.entries.length > 0);
 
   return (
-    <nav aria-label="Settings" className={`${className} min-w-0 max-w-full border-[var(--border)] p-4 md:min-h-[calc(100dvh-65px)] md:border-r md:p-5`}>
+    <nav aria-label="Settings" className={`${className} min-w-0 max-w-full border-[var(--border)] p-4 md:overflow-y-auto md:border-r md:p-5`}>
       <SearchField
         id="settings-search"
         data-testid="settings-search"

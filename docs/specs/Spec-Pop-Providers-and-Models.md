@@ -83,10 +83,15 @@ than an empty invalid setting.
 
 A provider whose API key can serve audio as well as chat — today only the
 built-in `openai` API-key provider, never the Codex subscription or a custom
-instance — shows **Allow use as** on its card, with independent choices:
+instance — offers **Allow use as** inside its Edit screen, as independent
+switches saved with the form's Save and discarded by Cancel. Its card carries no
+such controls; it only names the result in a read-only **Used for** line (the
+allowed uses, or "Nothing"). The choices are:
 
 - **Chat model (LLM)** is the provider's enabled state: the same value as the
-  card's switch, so it governs the priority list and paid failover.
+  card's switch, so it governs the priority list and paid failover. When the
+  key is being added and another provider is already configured, this switch
+  starts off.
 - **Audio transcription** (`PUT /v1/providers/:id/uses`, `{ transcription }`)
   permits voice notes to be sent with this key. It is off until the owner
   allows it and is reported as `transcriptionAllowed` only for such a provider.

@@ -260,7 +260,11 @@ Settings destinations.
 A destination deep-links as `/settings?section=<id>`. On a phone, Back returns
 from destination to Settings index and then to the unselected app list. On a
 wide screen, index and destination share a 98%-viewport split view and Back
-returns to the chat/explorer that opened Settings. Route state is preferred;
+returns to the chat/explorer that opened Settings. In that split view the
+header stays in place and the index and the destination scroll independently,
+each in its own pane, so a long destination never carries the index out of
+view; opening a destination starts it at its top. On a phone the page scrolls
+as one. Route state is preferred;
 the session's last active chat is the fallback after reload/direct entry.
 
 Settings navigation uses neutral icons and a subtle neutral selected-row surface,
@@ -547,8 +551,8 @@ enables the cloud engine: a full-document settings save from a client older
 than these fields keeps the stored engine and model. There is no fallback in
 either direction — a cloud failure never becomes a local run, and a local
 failure never sends audio out. The cloud engine uses the OpenAI API key stored
-for the `openai` provider, and only after the owner ticked **Audio
-transcription** under that provider's "Allow use as" (see
+for the `openai` provider, and only after the owner switched on **Audio
+transcription** under "Allow use as" in that provider's Edit screen (see
 [Spec-Pop-Providers-and-Models.md](Spec-Pop-Providers-and-Models.md)); until
 then the OpenAI choice is unavailable in Settings → Voice and a recording fails
 with the sentence that says where to allow it. The Codex subscription sign-in

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderStatusDTO } from '@pop-agent/shared';
@@ -307,11 +307,30 @@ describe('OpenAI API key card: allowed uses', () => {
     setEnabled.mockReset().mockResolvedValue({ providers: [CODEX, { ...OPENAI, enabled: true }] });
   });
 
-  it('shows the three uses only on the API key provider, with calls not available yet', async () => {
+  /** Opens the OpenAI editor: the card's own Edit, not the subscription's. */
+  async function openEditor(): Promise<void> {
+    const card = await screen.findByTestId('provider-card-openai');
+    await userEvent.click(within(card).getByTestId('provider-edit'));
+    await screen.findByTestId('provider-uses');
+  }
+
+  beforeEach(() => {
+    saveConfiguration.mockReset().mockResolvedValue({ providers: [CODEX, OPENAI] });
+  });
+
+  it('keeps the uses off the card, which only names what the key is used for', async () => {
     render(<ProvidersSection />);
 
-    await screen.findByTestId('provider-card-openai');
-    expect(screen.getAllByTestId('provider-uses')).toHaveLength(1);
+    const card = await screen.findByTestId('provider-card-openai');
+    expect(screen.queryByTestId('provider-uses')).toBeNull();
+    expect(within(card).getByTestId('provider-card-uses').textContent).toBe('Nothing');
+    expect(screen.getAllByTestId('provider-card-uses')).toHaveLength(1);
+  });
+
+  it('offers the three uses inside Edit, with calls not available yet', async () => {
+    render(<ProvidersSection />);
+    await openEditor();
+
     expect((screen.getByTestId('provider-use-llm') as HTMLInputElement).checked).toBe(false);
     expect((screen.getByTestId('provider-use-transcription') as HTMLInputElement).checked).toBe(false);
     const calls = screen.getByTestId('provider-use-calls') as HTMLInputElement;
@@ -319,21 +338,31 @@ describe('OpenAI API key card: allowed uses', () => {
     expect(calls.disabled).toBe(true);
   });
 
-  it('allows audio transcription without turning the key into a chat model', async () => {
+  it('applies audio transcription on Save without turning the key into a chat model', async () => {
     render(<ProvidersSection />);
+    await openEditor();
 
-    await userEvent.click(await screen.findByTestId('provider-use-transcription'));
+    await userEvent.click(screen.getByTestId('provider-use-transcription'));
+    expect(setUses).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('provider-save'));
 
     await waitFor(() => { expect(setUses).toHaveBeenCalledWith('openai', { transcription: true }); });
     expect(setEnabled).not.toHaveBeenCalled();
-    await waitFor(() => { expect((screen.getByTestId('provider-use-transcription') as HTMLInputElement).checked).toBe(true); });
-    expect((screen.getByTestId('provider-use-llm') as HTMLInputElement).checked).toBe(false);
+    const card = await screen.findByTestId('provider-card-openai');
+    expect(within(card).getByTestId('provider-card-uses').textContent).toBe('Audio transcription');
   });
 
-  it('lets the chat use be allowed from the same list', async () => {
+  it('applies the chat use on Save and changes nothing on Cancel', async () => {
     render(<ProvidersSection />);
+    await openEditor();
+    await userEvent.click(screen.getByTestId('provider-use-llm'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(setEnabled).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
 
-    await userEvent.click(await screen.findByTestId('provider-use-llm'));
+    await openEditor();
+    await userEvent.click(screen.getByTestId('provider-use-llm'));
+    await userEvent.click(screen.getByTestId('provider-save'));
 
     await waitFor(() => { expect(setEnabled).toHaveBeenCalledWith('openai', true); });
     expect(setUses).not.toHaveBeenCalled();

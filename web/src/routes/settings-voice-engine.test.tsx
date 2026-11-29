@@ -97,7 +97,7 @@ describe('Settings voice engine', () => {
 
     const select = await screen.findByTestId('voice-engine') as HTMLSelectElement;
     await waitFor(() => { expect(select.options[1]!.disabled).toBe(true); });
-    expect(select.options[1]!.textContent).toMatch(/allow "Audio transcription"/);
+    expect(select.options[1]!.textContent).toMatch(/switch on "Audio transcription"/);
   });
 
   it('says why voice notes fail when the permission was withdrawn after the choice', async () => {

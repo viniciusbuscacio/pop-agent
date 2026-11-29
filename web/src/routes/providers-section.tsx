@@ -21,7 +21,7 @@ import {
   BackButton,
   Button,
   Card,
-  CheckField,
+  SwitchField,
   FieldLabel,
   ModelPicker,
   Select,
@@ -252,18 +252,6 @@ function ProviderCard({
     return () => { active = false; };
   }, [provider.id, provider.defaultModel, listVersion]);
 
-  async function allowTranscription(allowed: boolean): Promise<void> {
-    setToggling(true);
-    setToggleError(undefined);
-    try {
-      onChanged(await providersService.setUses(provider.id, { transcription: allowed }));
-    } catch {
-      setToggleError(t('provider.enableFailed'));
-    } finally {
-      setToggling(false);
-    }
-  }
-
   async function toggleEnabled(): Promise<void> {
     setToggling(true);
     setToggleError(undefined);
@@ -321,45 +309,23 @@ function ProviderCard({
           <dd>{index + 1} · {t(!provider.enabled ? 'provider.priority.off' : index === 0 ? 'provider.card.firstChoice' : 'provider.card.fallback')}</dd>
           <dt className="text-[var(--muted)]">{t('provider.card.access')}:</dt>
           <dd>{t(provider.authType === 'oauth' ? 'provider.card.subscription' : 'provider.card.apiKey')}</dd>
+          {provider.transcriptionAllowed === undefined ? null : (
+            <>
+              <dt className="text-[var(--muted)]">{t('provider.uses.summary')}:</dt>
+              <dd data-testid="provider-card-uses">
+                {[
+                  ...(provider.enabled ? [t('provider.uses.llmShort')] : []),
+                  ...(provider.transcriptionAllowed ? [t('provider.uses.transcription')] : []),
+                ].join(', ') || t('provider.uses.none')}
+              </dd>
+            </>
+          )}
         </dl>
       </div>
 
       {provider.id === 'openai-codex' ? (
         <SubscriptionUsage providerId={provider.id} listVersion={listVersion} />
       ) : null}
-
-      {provider.transcriptionAllowed === undefined ? null : (
-        <fieldset className="flex min-w-0 flex-col gap-2" data-testid="provider-uses">
-          <legend className="mb-2 text-sm text-[var(--muted)]">{t('provider.uses')}</legend>
-          <CheckField
-            id={`provider-use-llm-${provider.id}`}
-            testId="provider-use-llm"
-            label={t('provider.uses.llm')}
-            hint={t('provider.uses.llmHint')}
-            disabled={toggling}
-            checked={provider.enabled}
-            onChange={() => void toggleEnabled()}
-          />
-          <CheckField
-            id={`provider-use-transcription-${provider.id}`}
-            testId="provider-use-transcription"
-            label={t('provider.uses.transcription')}
-            hint={t('provider.uses.transcriptionHint')}
-            disabled={toggling}
-            checked={provider.transcriptionAllowed}
-            onChange={(checked) => void allowTranscription(checked)}
-          />
-          <CheckField
-            id={`provider-use-calls-${provider.id}`}
-            testId="provider-use-calls"
-            label={t('provider.uses.calls')}
-            hint={t('provider.uses.callsHint')}
-            disabled
-            checked={false}
-            onChange={() => undefined}
-          />
-        </fieldset>
-      )}
 
       <div className={`grid gap-2 sm:flex sm:justify-end ${authErrorAt === undefined ? 'grid-cols-2' : 'grid-cols-[1fr_1fr_auto]'}`}>
         <Button
@@ -647,6 +613,13 @@ function ConfigureProvider({
   const [testing, setTesting] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  // What this key may be used for (only the OpenAI API key has the choice).
+  // A key being added is not offered to chat by default when another provider
+  // already answers, so a key meant for audio never becomes a paid fallback
+  // unnoticed; the owner switches it on here, in plain sight.
+  const hasUses = provider.transcriptionAllowed !== undefined;
+  const [useChat, setUseChat] = useState(provider.configured ? provider.enabled : configured.length === 0);
+  const [useTranscription, setUseTranscription] = useState(provider.transcriptionAllowed === true);
 
   // Adding puts the new one last unless asked otherwise; editing starts where
   // it already is. Positions are counted over configured providers only --
@@ -725,7 +698,10 @@ function ConfigureProvider({
     }
   }
 
-  /** One Save is one server request; a network failure cannot split the form. */
+  /**
+   * One Save is one server request for the configuration. The allowed uses of
+   * an OpenAI key follow as their own requests, only when they changed.
+   */
   async function save(): Promise<void> {
     if (saving || missingRequiredConfiguration) return;
     setSaving(true);
@@ -751,6 +727,17 @@ function ConfigureProvider({
           ...(isCustom ? { name: name.trim(), baseURL: normalizeBaseUrl(baseURL) } : {}),
         });
         onChanged(latest);
+        if (hasUses) {
+          let now = latest.providers.find((entry) => entry.id === provider.id);
+          if (now !== undefined && now.transcriptionAllowed !== useTranscription) {
+            const next = await providersService.setUses(provider.id, { transcription: useTranscription });
+            onChanged(next);
+            now = next.providers.find((entry) => entry.id === provider.id);
+          }
+          if (now !== undefined && now.enabled !== useChat) {
+            onChanged(await providersService.setEnabled(provider.id, useChat));
+          }
+        }
       }
       healthMonitor.refreshAfterProviderChange();
       (onSaved ?? onDone)();
@@ -948,6 +935,37 @@ function ConfigureProvider({
           </div>
         ) : null}
         </section>
+
+        {hasUses ? (
+          <fieldset className="flex min-w-0 flex-col gap-3" data-testid="provider-uses">
+            <legend className="mb-2 text-sm font-medium">{t('provider.uses')}</legend>
+            <SwitchField
+              id="provider-use-llm"
+              testId="provider-use-llm"
+              label={t('provider.uses.llm')}
+              hint={t('provider.uses.llmHint')}
+              checked={useChat}
+              onChange={setUseChat}
+            />
+            <SwitchField
+              id="provider-use-transcription"
+              testId="provider-use-transcription"
+              label={t('provider.uses.transcription')}
+              hint={t('provider.uses.transcriptionHint')}
+              checked={useTranscription}
+              onChange={setUseTranscription}
+            />
+            <SwitchField
+              id="provider-use-calls"
+              testId="provider-use-calls"
+              label={t('provider.uses.calls')}
+              hint={t('provider.uses.callsHint')}
+              disabled
+              checked={false}
+              onChange={() => undefined}
+            />
+          </fieldset>
+        ) : null}
 
         <div className="flex gap-2">
           <Button type="button" data-testid="provider-save" disabled={saving || missingRequiredConfiguration} onClick={() => void save()}>
