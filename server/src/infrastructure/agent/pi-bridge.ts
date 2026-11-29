@@ -1,5 +1,6 @@
 import { announcedSkills, skillAnnouncement, skillRevision } from '../../domain/skills/skill-envelope.js';
 import type { Skill } from '../../domain/skills/skill.js';
+import { agentAttachments } from '../../domain/chat/chat.js';
 import { withoutChannelNote } from '../../application/chat/channel-note.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -544,7 +545,8 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
     if (workspace === undefined || request.attachments.length === 0) return request.prompt;
 
     const saved: string[] = [];
-    for (const attachment of request.attachments) {
+    // A voice note's recording stays out: the agent reads its transcript.
+    for (const attachment of agentAttachments(request.attachments)) {
       const relative = saveAttachment(workspace, request.chatId, attachment);
       if (relative !== undefined) saved.push(`- ${relative} (${attachment.type})`);
     }

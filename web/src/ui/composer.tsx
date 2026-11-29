@@ -125,6 +125,7 @@ export function Composer({
   const picker = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const voiceJob = useRef(false);
+  const discardRef = useRef(false);
   // Live mirrors, because MediaRecorder.onstop closes over stale state (aw's
   // fix): what was typed or attached DURING the recording must survive it.
   const textRef = useRef('');
@@ -365,7 +366,7 @@ export function Composer({
         setVoice('transcribing');
         readAsDataUri(
           file,
-          (dataUri) => void transcribe(dataUri),
+          (dataUri) => void transcribe(dataUri, file.name),
           () => {
             voiceJob.current = false;
             setVoice('idle');
@@ -401,7 +402,7 @@ export function Composer({
     }
   }
 
-  async function transcribe(dataUri: string): Promise<void> {
+  async function transcribe(dataUri: string, name: string): Promise<void> {
     voiceJob.current = true;
     setVoice('transcribing');
     try {
@@ -419,7 +420,7 @@ export function Composer({
       try {
         await onSend(
           merged,
-          attachmentsRef.current,
+          withVoiceNote(attachmentsRef.current, mentionsRef.current.length, dataUri, name),
           mentionsRef.current.map((m) => m.path),
           'steer',
           executionMode,
@@ -443,6 +444,12 @@ export function Composer({
       voiceJob.current = false;
       setVoice('idle');
     }
+  }
+
+  /** Throws the recording in flight away: nothing is transcribed or sent. */
+  function discardRecording(): void {
+    discardRef.current = true;
+    recorder.current?.stop();
   }
 
   async function toggleRecording(): Promise<void> {
@@ -474,6 +481,11 @@ export function Composer({
       recording.onstop = () => {
         for (const track of stream.getTracks()) track.stop();
         recorder.current = null;
+        if (discardRef.current) {
+          discardRef.current = false;
+          setVoice('idle');
+          return;
+        }
         const blob = new Blob(chunks, { type: recording.mimeType || 'audio/webm' });
         if (blob.size > MAX_AUDIO_BYTES) {
           setNotice(t('chat.audioTooLarge', { name: 'Voice note' }));
@@ -484,7 +496,7 @@ export function Composer({
         setVoice('transcribing');
         readAsDataUri(
           blob,
-          (dataUri) => void transcribe(dataUri),
+          (dataUri) => void transcribe(dataUri, voiceNoteName(blob.type)),
           () => {
             voiceJob.current = false;
             setVoice('idle');
@@ -494,6 +506,7 @@ export function Composer({
       };
 
       recorder.current = recording;
+      discardRef.current = false;
       setNotice(undefined);
       setVoice('recording');
       recording.start();
@@ -943,9 +956,15 @@ export function Composer({
 
         <div data-testid="composer-toolbar" className="flex shrink-0 items-center justify-end gap-1 pr-1 pb-1.5">
           {voice === 'recording' ? (
-            <IconButton testId="composer-recording-stop" label={t('chat.micStop')} stop onClick={() => void toggleRecording()}>
-              <StopIcon />
-            </IconButton>
+            // Like any messenger: throw the recording away, or send it.
+            <>
+              <IconButton testId="composer-recording-discard" label={t('chat.micDiscard')} onClick={discardRecording}>
+                <CloseIcon />
+              </IconButton>
+              <IconButton testId="composer-recording-send" label={t('chat.micSend')} primary onClick={() => void toggleRecording()}>
+                <SendIcon />
+              </IconButton>
+            </>
           ) : busy && !canSend ? (
             <IconButton testId="composer-stop" label={t('chat.stop')} stop onClick={onStop}>
               <StopIcon />
@@ -1102,6 +1121,34 @@ function dataUriPayloadBytes(dataUri: string): number {
 }
 
 
+
+/** File name of a microphone recording, from the container the browser chose. */
+function voiceNoteName(mime: string): string {
+  const subtype = /^audio\/([a-z0-9]+)/i.exec(mime)?.[1]?.toLowerCase() ?? 'webm';
+  return `Voice note.${subtype === 'mpeg' ? 'mp3' : subtype}`;
+}
+
+/**
+ * The outgoing attachments with the recording itself added, so the bubble can
+ * play it back. It is left out -- the transcript still goes -- when it would
+ * push the message past the attachment limits.
+ */
+function withVoiceNote(
+  attachments: readonly AttachmentDTO[],
+  mentionCount: number,
+  dataUri: string,
+  name: string,
+): AttachmentDTO[] {
+  const bytes = attachments.reduce((total, item) => total + dataUriPayloadBytes(item.dataUri), 0);
+  if (
+    attachments.length + mentionCount >= MAX_ATTACHMENTS ||
+    bytes + dataUriPayloadBytes(dataUri) > MAX_ATTACH_TOTAL_BYTES
+  ) {
+    return [...attachments];
+  }
+  const type = /^data:([^;,]+)/.exec(dataUri)?.[1] ?? 'audio/webm';
+  return [...attachments, { name, type, dataUri, voice: true }];
+}
 
 function CloseIcon() {
   return (

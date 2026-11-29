@@ -162,6 +162,12 @@ export interface AttachmentDTO {
   name: string;
   type: string;
   dataUri: string;
+  /**
+   * True for a voice note's own recording: the message text is its transcript.
+   * It is stored for playback only and is never given to the agent or to Files.
+   * Older servers and clients omit it.
+   */
+  voice?: boolean;
 }
 
 /** Body of `POST /v1/chats/:id/messages` (docs/agent-flow.md). */

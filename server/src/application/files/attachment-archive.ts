@@ -9,6 +9,8 @@ export class AttachmentArchive {
   constructor(private readonly deps: { files: FilesService; repo: AttachmentCatalogRepo; provenance: FileProvenanceService }) {}
   save(message: Pick<Message, 'id' | 'chatId' | 'content' | 'createdAt' | 'attachments'>): AttachmentRecord[] {
     return message.attachments.flatMap((attachment, index) => {
+      // A voice note's recording is playback-only: its transcript is the message.
+      if (attachment.voice === true) return [];
       const match = /^data:[^;,]*;base64,([A-Za-z0-9+/=\r\n]*)$/u.exec(attachment.dataUri);
       if (match?.[1] === undefined) return [];
       const name = attachment.name.split(/[\\/]/u).at(-1)?.replace(/[^\p{L}\p{N}.() _-]/gu, '_').slice(0, 160).replace(/^\.+/u, '') || 'file';

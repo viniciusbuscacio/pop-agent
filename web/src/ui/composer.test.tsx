@@ -626,6 +626,21 @@ describe('pending message composition', () => {
     await waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
   });
 
+  it('sends a transcribed audio file as a voice note carrying its recording', async () => {
+    vi.spyOn(providersService, 'transcribe').mockResolvedValue({ ok: true, text: 'spoken words' });
+    const { onSend } = renderComposer();
+    const file = new File(['audio'], 'memo.webm', { type: 'audio/webm' });
+
+    fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
+
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    const [text, attachments] = onSend.mock.calls[0] as [string, { name: string; type: string; dataUri: string; voice?: boolean }[]];
+    expect(text).toBe('spoken words');
+    expect(attachments).toHaveLength(1);
+    expect(attachments[0]).toMatchObject({ name: 'memo.webm', type: 'audio/webm', voice: true });
+    expect(attachments[0]?.dataUri.startsWith('data:audio/webm')).toBe(true);
+  });
+
   it('requests a synchronized mode change and sends the controlled Plan value', async () => {
     const { onSend, onSetExecutionMode } = renderComposer({ executionMode: 'plan' });
     fireEvent.click(screen.getByTestId('composer-actions'));

@@ -697,6 +697,44 @@ export function RangeField({
   );
 }
 
+/**
+ * A bare playback position slider: no visible label or value, because the
+ * player around it shows the time. `onAccent` is for a bar drawn on an
+ * accent-coloured surface such as the owner's own bubble.
+ */
+export function SeekBar({
+  label,
+  value,
+  max,
+  disabled = false,
+  onAccent = false,
+  onSeek,
+  testId,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  disabled?: boolean;
+  onAccent?: boolean;
+  onSeek: (value: number) => void;
+  testId?: string;
+}) {
+  return (
+    <input
+      type="range"
+      aria-label={label}
+      data-testid={testId}
+      min={0}
+      max={max > 0 ? max : 1}
+      step="any"
+      value={Math.min(value, max > 0 ? max : 1)}
+      disabled={disabled}
+      onChange={(event) => onSeek(Number(event.target.value))}
+      className={`h-1 min-w-0 flex-1 cursor-pointer disabled:cursor-default disabled:opacity-50 ${onAccent ? 'accent-[var(--accent-fg)]' : 'accent-[var(--accent)]'}`}
+    />
+  );
+}
+
 export function SwitchField({
   id,
   label,

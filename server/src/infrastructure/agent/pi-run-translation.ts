@@ -255,7 +255,7 @@ export function withRuntimeIdentity(request: AgentRunRequest, prompt: string, no
 export function imagesFor(request: AgentRunRequest): PiImage[] {
   const images: PiImage[] = [];
   for (const attachment of request.attachments) {
-    if (!attachment.type.startsWith('image/')) continue;
+    if (attachment.voice === true || !attachment.type.startsWith('image/')) continue;
     const match = /^data:[^;,]*;base64,(.+)$/.exec(attachment.dataUri);
     if (match?.[1] === undefined) continue;
     images.push({ data: match[1], mimeType: attachment.type });

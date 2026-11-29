@@ -57,3 +57,8 @@ it('exposes description search and a stable image reference through the agent to
  expect(output).toContain('external-content');
  expect(output).toContain('Camel near a red wall');
 });
+it('leaves a voice note recording out of Files while archiving what was sent beside it', () => {
+  const voice = { name: 'Voice note.webm', type: 'audio/webm', dataUri: 'data:audio/webm;base64,YQ==', voice: true };
+  const saved = archive.save({ ...message, id: 'msg-voice', attachments: [voice, message.attachments[0]!] });
+  expect(saved.map((record) => record.name)).toEqual(['../../photo.png']);
+});

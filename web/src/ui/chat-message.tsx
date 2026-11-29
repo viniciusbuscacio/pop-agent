@@ -6,6 +6,7 @@ import { useThinkingStore } from '../store/thinking';
 import { ImagePreview, PdfPreview, PdfThumbnail } from './image-preview';
 import { Markdown } from './markdown';
 import { LoopCard } from './loop-card';
+import { VoiceNote } from './voice-note';
 
 /**
  * One turn of the conversation. The user's words go in a bubble on the right;
@@ -82,17 +83,22 @@ function ChatMessageView({
   }
 
   if (message.role === 'user') {
+    // A voice note shows its recording; the words it became sit behind the arrow.
+    const voiceNote = message.attachments.find((attachment) => attachment.voice === true);
+    const attachments = message.attachments.filter((attachment) => attachment !== voiceNote);
     return (
       <div className="flex min-w-0 flex-col items-end gap-2" data-testid="message-user">
         {message.a2aAuthor ? <span className="text-xs text-[var(--muted)]" title="Origin reported by the authenticated A2A peer">{message.a2aAuthor === 'owner' ? 'Remote user → Pop' : message.a2aAuthor === 'agent' ? 'Remote agent → Pop' : 'A2A peer → Pop'}</span> : null}
-        {message.content.length > 0 ? (
+        {voiceNote !== undefined ? (
+          <VoiceNote src={voiceNote.dataUri} transcript={message.content} />
+        ) : message.content.length > 0 ? (
           <div className={`max-w-[85%] rounded-2xl rounded-br-sm px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere] ${message.a2aAuthor
             ? 'bg-[var(--notice-bg)] text-[var(--screen-fg)] ring-1 ring-inset ring-[var(--notice-border)]'
             : 'user-bubble bg-[var(--accent)] text-[var(--accent-fg)]'}`}>
             {message.content}
           </div>
         ) : null}
-        {message.attachments.length > 0 ? <Attachments attachments={message.attachments} /> : null}
+        {attachments.length > 0 ? <Attachments attachments={attachments} /> : null}
         {onResend ? <ActionButton testId="message-resend" disabled={resending} onClick={onResend}>{t(resending ? 'chat.resending' : 'chat.resend')}</ActionButton> : null}
       </div>
     );

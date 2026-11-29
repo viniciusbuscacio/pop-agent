@@ -92,6 +92,8 @@ const sendSchema = z
             name: z.string().min(1).max(200),
             type: z.string().max(100),
             dataUri: z.string().startsWith('data:').max(MAX_ATTACHMENT_DATA_URI),
+            /** A voice note's recording: kept for playback, never given to the agent. */
+            voice: z.boolean().optional(),
           })
           .strict(),
       )
@@ -146,6 +148,22 @@ const sendSchema = z
       });
     }
   });
+
+/**
+ * The request's attachments as domain values. Only an audio payload may be a
+ * voice recording, so the flag cannot be used to hide another kind of file
+ * from the agent or from the Files archive.
+ */
+function sentAttachments(
+  attachments: readonly { name: string; type: string; dataUri: string; voice?: boolean | undefined }[] | undefined,
+): { name: string; type: string; dataUri: string; voice?: boolean }[] {
+  return (attachments ?? []).map(({ name, type, dataUri, voice }) => ({
+    name,
+    type,
+    dataUri,
+    ...(voice === true && type.startsWith('audio/') && dataUri.startsWith('data:audio/') ? { voice: true } : {}),
+  }));
+}
 
 function dataUriByteLength(dataUri: string): number | undefined {
   const comma = dataUri.indexOf(',');
@@ -544,7 +562,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     const result = deps.runs.startRun(
       chatId,
       parsed.data.text,
-      [...(parsed.data.attachments ?? []), ...referenced],
+      [...sentAttachments(parsed.data.attachments), ...referenced],
       { ...origin, executionMode: parsed.data.executionMode ?? 'normal' },
     );
     if (!result.ok) {
@@ -557,7 +575,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
         text: parsed.data.text,
         deliveryMode: parsed.data.delivery ?? 'steer',
         executionMode: parsed.data.executionMode ?? 'normal',
-        attachments: parsed.data.attachments ?? [],
+        attachments: sentAttachments(parsed.data.attachments),
         filePaths: parsed.data.filePaths ?? [],
         ...origin,
       });
@@ -627,7 +645,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     }
     const updated = deps.queuedMessages.update(chatId, messageId, {
       text: parsed.data.text,
-      attachments: parsed.data.attachments ?? [],
+      attachments: sentAttachments(parsed.data.attachments),
       filePaths: parsed.data.filePaths ?? [],
       ...(client === undefined ? {} : { client }),
       ...(selected.connectionId === undefined ? {} : { localConnectionId: selected.connectionId }),
@@ -856,6 +874,7 @@ function toMessageDto(message: Message): MessageDTO {
       name: attachment.name,
       type: attachment.type,
       dataUri: attachment.dataUri,
+      ...(attachment.voice === true ? { voice: true } : {}),
     })),
     createdAt: message.createdAt,
     ...(message.notice === undefined ? {} : { notice: message.notice }),

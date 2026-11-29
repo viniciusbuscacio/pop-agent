@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.10 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- A voice note now appears in the chat as a voice note: a small player with play/pause, a seek bar and the time, so the recording can be heard again, and a down arrow that opens the transcript. The agent still receives only the transcript; the recording is kept for playback and is not archived to Files, written to the workspace or sent to a model. Attached audio files get the same bubble. Voice notes sent before this version stay as text.
+- While recording, the composer shows Discard recording and Send voice note instead of a Stop button.
+
 ## 0.4.9 — 2026-11-28
 
 Server-only; client components stay at 0.2.107. Built and installed locally, not published.

@@ -45,6 +45,17 @@ beforeEach(async () => {
   token = await setupTestSession(app, PASSWORD);
 });
 
+it('keeps a voice recording on the message for playback and ignores the flag on other files', async () => {
+  const chat = await newChat();
+  const voice = { name: 'Voice note.webm', type: 'audio/webm', dataUri: 'data:audio/webm;base64,aGVsbG8=', voice: true };
+  const disguised = { name: 'note.txt', type: 'text/plain', dataUri: 'data:text/plain;base64,aGVsbG8=', voice: true };
+  const sent = await api(`/v1/chats/${chat.id}/messages`, { method: 'POST', body: { text: 'slow: spoken words', attachments: [voice, disguised] } });
+  expect(sent.status).toBe(202);
+  const full = await (await api(`/v1/chats/${chat.id}/messages`)).json() as { messages: MessageDTO[] };
+  expect(full.messages[0]?.attachments).toEqual([voice, { name: 'note.txt', type: 'text/plain', dataUri: disguised.dataUri }]);
+  fixture.runs.stopRun(chat.id);
+});
+
 it('warms transcript and queued attachment metadata without downloading bodies', async () => {
   const chat = await newChat();
   const attachment = { name: 'note.txt', type: 'text/plain', dataUri: 'data:text/plain;base64,aGVsbG8=' };

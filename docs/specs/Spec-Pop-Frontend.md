@@ -503,6 +503,25 @@ with any existing draft; if send/queue fails, the merged text becomes the
 recoverable draft. Audio is capped at 25 MB and only one transcription may run
 at a time. Leaving the chat stops an active recorder and its media tracks.
 
+While recording, the composer offers two controls, as a messenger does:
+**Discard recording**, which stops the microphone and transcribes and sends
+nothing, and **Send voice note**, which stops and sends. There is no separate
+Stop control for a recording.
+
+A voice note is sent as a message whose text is the transcript and which
+carries the recording itself as an attachment flagged `voice`. The flag is
+honoured only on an `audio/*` payload. The transcript bubble shows such a
+message as a voice note: a play/pause control drawn with the theme's send
+arrow, a seek bar, the time, and a down arrow that opens and closes the
+transcript text, which is folded by default. Other attachments of the same
+message render as usual. The recording exists for the owner's playback only:
+it is stored on the message row, but it is never archived to Files, written to
+the agent workspace or sent to a model — the agent reads the transcript. When a
+transcript was loaded without attachment payloads the player is disabled until
+the full message is fetched; the transcript text stays readable. If adding the
+recording would exceed the attachment count or byte limits, the transcript is
+sent without it. An attached audio file is treated the same way.
+
 Transcription has two engines, chosen in Settings → Voice (`voiceEngine`):
 
 - `local` (default): FFmpeg and whisper.cpp on the server's own CPU. Audio

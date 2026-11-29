@@ -57,6 +57,17 @@ export interface Attachment {
   name: string;
   type: string;
   dataUri: string;
+  /**
+   * A voice note's own recording. The message text is its transcript, which is
+   * what the agent reads; the audio is kept only so the owner can play it back,
+   * and is never archived to Files, written to the workspace or sent to a model.
+   */
+  voice?: boolean;
+}
+
+/** The attachments the agent and the Files archive may see: all but voice recordings. */
+export function agentAttachments(attachments: readonly Attachment[]): Attachment[] {
+  return attachments.filter((attachment) => attachment.voice !== true);
 }
 
 export interface ModelAttemptNotice {
