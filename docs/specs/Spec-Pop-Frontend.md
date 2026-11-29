@@ -1063,13 +1063,17 @@ admission rather than silently rerouting. Default selections and already accepte
 server queue execution continue to follow existing server settings semantics.
 
 Use the existing Working indicator initially, then Trying to reconnect after
-15 seconds when disconnected. Each manual send has a persisted five-minute
-wall-clock delivery window. Expiry stops automatic attempts and retains payload
+15 seconds when disconnected. Each manual send has a persisted 48-hour
+wall-clock delivery window, long enough for a flight with connections. Expiry stops automatic attempts and retains payload
 with Resend; Resend renews the window but preserves UUID and input. A missing
 acknowledgement is not proof of rejection and must not cancel an accepted run.
 The first failed/expired message blocks later local messages in that chat.
 
-Processing is foreground-only, with bounded requests and backoff. Saving new
+Processing is foreground-only, with bounded requests. The pause between failed
+attempts grows with the outage: up to 10 seconds in the first five minutes, one
+minute after that, five minutes after an hour, never longer. No request is made
+while the device reports no network. The network returning, the app coming back
+to the front or the server turning healthy retries at once, ignoring the pause. Saving new
 input must not wait on a network-held lock. Web Locks coordinate processing
 where available; the server receipt remains the duplicate-admission boundary.
 SSE/snapshot identity reconciles local bubbles without creating artificial runs.
@@ -1081,13 +1085,14 @@ Sign out discards them, so unsent words do not stay on a device they left.
 
 Progress is shown in the chat's one run status line above the composer, never
 under the message: Working…, then Trying to reconnect… after 15 seconds without
-the server, and Connected once it answers again. Only a stopped message speaks
-under its own bubble: after the five-minute window "Server offline. This message
-was not sent." with Resend. A stopped
-message (expired or refused) also offers Discard, after confirmation; a message
-that may still be accepted cannot be discarded. A later message says it waits
-only while an earlier one in that chat has stopped. The connection banner
-follows the same five-minute delay.
+the server, and Connected once it answers again. Under its own bubble a message speaks only when it waits or
+stopped: "Saved on this device." with Discard once it is trying to reconnect,
+and after the 48-hour window or a refusal the reason with Resend and Discard.
+Discard asks for confirmation and runs between attempts, never during one; an
+earlier attempt whose answer was lost may still have been accepted, and the
+conversation then shows the message as sent. A later message says it waits
+only while an earlier one in that chat has stopped. The connection banner keeps
+its own five-minute delay; it is unrelated to the delivery window.
 
 A device that cannot store the message (private mode, quota, blocked database)
 sends it the direct way, as before the outbox; a recording is then transcribed

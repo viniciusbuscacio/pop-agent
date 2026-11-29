@@ -49,9 +49,9 @@ export function LocalDeliveries({ items }: { items: ReturnType<typeof useLocalDe
       <ChatMessage localResend message={{ role: 'user', content: item.payload.text, attachments: item.payload.attachments ?? [], thinking: '', tools: [] }}
         {...(!item.receipt && (item.blocked || now >= item.deadline) ? { onResend: () => { void outbox.resend(item.id).catch(() => setError(t('chat.delivery.resendFailed'))); } } : {})} />
       {/* Progress lives in the chat's one status line; only a stopped message speaks here. */}
-      {['refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) || (index > 0 && blockedAhead(items, index, now)) ? <p role="status" data-testid="local-delivery-status" className="text-right text-xs text-[var(--muted)]">
-        {index > 0 && blockedAhead(items, index, now) ? t('chat.delivery.waitingEarlier') : deliveryStatus(item, now, disconnected)}
-        {['refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) ? <>
+      {['reconnecting', 'refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) || (index > 0 && blockedAhead(items, index, now)) ? <p role="status" data-testid="local-delivery-status" className="text-right text-xs text-[var(--muted)]">
+        {index > 0 && blockedAhead(items, index, now) ? t('chat.delivery.waitingEarlier') : deliveryPhase(item, now, disconnected) === 'reconnecting' ? t('chat.delivery.saved') : deliveryStatus(item, now, disconnected)}
+        {['reconnecting', 'refused', 'expired'].includes(deliveryPhase(item, now, disconnected)) ? <>
           {' '}
           <Pressable type="button" data-offline-local="true" data-testid="local-delivery-discard" className="underline underline-offset-2 hover:text-[var(--screen-fg)]"
             onClick={() => { if (window.confirm(t('chat.delivery.discardConfirm'))) void outbox.discard(item.id).catch(() => setError(t('chat.delivery.storageUnavailable'))); }}>

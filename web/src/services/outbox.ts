@@ -6,7 +6,18 @@ import { OUTBOX_OWNER, outboxStorage, type OutboxItem, type OutboxStorage } from
 import { t } from '../i18n';
 import { localChats } from './local-chats';
 
-export const DELIVERY_WINDOW_MS = 300_000;
+/** How long a saved message keeps trying on its own: long enough for a flight with connections. */
+export const DELIVERY_WINDOW_MS = 48 * 60 * 60 * 1_000;
+/**
+ * Pause between failed attempts: quick while an outage is probably a lift,
+ * a minute once it clearly is not, five after an hour. Never longer, and a
+ * change of circumstances (network back, app reopened) retries at once.
+ */
+export function retryDelay(attempts: number, waitedMs: number): number {
+  if (waitedMs >= 3_600_000) return 300_000;
+  if (waitedMs >= 300_000) return 60_000;
+  return Math.min(10_000, 1_000 * 2 ** Math.min(attempts, 4));
+}
 export const RECONNECT_NOTICE_MS = 15_000;
 /** Who may use the outbox right now: the signed-in owner, or nobody. */
 export function outboxOwner(): string | undefined {
@@ -76,6 +87,8 @@ export class Outbox {
   private controllers = new Set<AbortController>();
   private observed = new Set<string>();
   private notified = new Set<string>();
+  /** Something changed (network back, app in front again): skip the pause once. */
+  private urgent = false;
   private onAccepted: (item: OutboxItem) => void = () => undefined;
   error: string | undefined;
   constructor(private storage: OutboxStorage = outboxStorage, private network: OutboxTransport = transport) {}
@@ -94,16 +107,17 @@ export class Outbox {
   start(namespace: string, onAccepted: (item: OutboxItem) => void): () => void {
     this.namespace = namespace; this.active = true; this.observed.clear(); this.notified.clear(); this.onAccepted = onAccepted;
     const wake = () => { if (!document.hidden) void this.tick(); };
-    const visibility = () => { if (document.hidden) this.controllers.forEach(controller => controller.abort()); else wake(); };
+    const retryNow = () => { this.urgent = true; wake(); };
+    const visibility = () => { if (document.hidden) this.controllers.forEach(controller => controller.abort()); else retryNow(); };
     const timer = setInterval(wake, 1_000);
     document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('pageshow', wake);
-    window.addEventListener('online', wake);
-    const unsubscribe = healthMonitor.subscribe(wake);
-    wake();
+    window.addEventListener('pageshow', retryNow);
+    window.addEventListener('online', retryNow);
+    const unsubscribe = healthMonitor.subscribe(() => { if (healthMonitor.getState?.().kind === 'ok') retryNow(); else wake(); });
+    retryNow();
     return () => {
       clearInterval(timer); unsubscribe(); document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pageshow', wake); window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', retryNow); window.removeEventListener('online', retryNow);
       this.active = false; this.namespace = undefined; this.controllers.forEach(controller => controller.abort()); this.items = []; this.emit();
     };
   }
@@ -145,8 +159,10 @@ export class Outbox {
     if (!namespace) return;
     await this.locked(`delivery:${namespace}`, async () => {
       const item = (await this.storage.list(namespace)).find(entry => entry.id === id);
-      // Never while it may still be accepted: only a stopped delivery can be dropped.
-      if (!item || item.receipt || !(item.blocked === true || Date.now() >= item.deadline)) return;
+      // Taken under the delivery lock, so never in the middle of an attempt. An
+      // earlier attempt whose answer was lost may still have reached the server;
+      // the conversation then shows it as sent.
+      if (!item || item.receipt) return;
       await this.storage.remove(namespace, id);
     });
     await this.refresh(); void this.tick();
@@ -185,6 +201,7 @@ export class Outbox {
     const namespace = this.namespace;
     if (!namespace || !this.current(namespace) || this.running) return;
     this.running = true;
+    const urgent = this.urgent; this.urgent = false;
     try {
       await this.locked(`delivery:${namespace}`, async () => {
         const items = await this.storage.list(namespace);
@@ -198,15 +215,15 @@ export class Outbox {
           if (!item.receipt && !heads.has(item.chatId)) heads.set(item.chatId, item);
         }
         // Different chats progress independently even when one head is blocked.
-        await Promise.all([...heads.values()].map(item => this.deliver(item)));
+        await Promise.all([...heads.values()].map(item => this.deliver(item, urgent)));
       });
     } catch { this.error = t('chat.delivery.storageUnavailable'); }
     finally { this.running = false; await this.refresh(); }
   }
-  private async deliver(original: OutboxItem): Promise<void> {
+  private async deliver(original: OutboxItem, urgent = false): Promise<void> {
     let item = original;
     const now = Date.now();
-    if (!this.current(item.namespace) || item.blocked || now < item.nextAttemptAt || now >= item.deadline) return;
+    if (!this.current(item.namespace) || item.blocked || (now < item.nextAttemptAt && !urgent) || now >= item.deadline) return;
     if (navigator.onLine === false) return;
     const controller = new AbortController(); this.controllers.add(controller);
     // Allow large inline payloads more upload time, bounded by the original window.
@@ -235,7 +252,7 @@ export class Outbox {
       if (this.current(item.namespace)) { this.notified.add(item.id); this.notifyAccepted(item); }
     } catch (error) {
       const permanent = error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status);
-      item = { ...item, attempts: item.attempts + 1, nextAttemptAt: Date.now() + Math.min(10_000, 1_000 * 2 ** Math.min(item.attempts, 4)),
+      item = { ...item, attempts: item.attempts + 1, nextAttemptAt: Date.now() + retryDelay(item.attempts, Date.now() - item.windowStartedAt),
         uncertain: original.uncertain === true || (!permanent && item.uncertain === true),
         error: permanent ? error.message : t('chat.delivery.unconfirmed'), ...(permanent ? { blocked: true } : {}) };
       if (!this.observed.has(item.id)) await this.storage.put(item);

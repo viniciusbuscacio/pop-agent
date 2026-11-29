@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import type { MessageReceiptResponse } from '@pop-agent/shared';
-import { Outbox, OutboxUnavailable, DELIVERY_WINDOW_MS, deliveryStatus, type OutboxTransport } from './outbox';
+import { Outbox, OutboxUnavailable, DELIVERY_WINDOW_MS, deliveryStatus, retryDelay, type OutboxTransport } from './outbox';
 import { OUTBOX_OWNER, type OutboxItem, type OutboxStorage } from './outbox-storage';
 import { session } from './session';
 
@@ -68,20 +68,20 @@ describe('durable foreground chat delivery', () => {
     const second = item('two'); second.createdAt++; second.deadline += DELIVERY_WINDOW_MS; rows.set(second.id, second);
     vi.setSystemTime(first.deadline + 1); start(); await flush();
     expect(network.send).not.toHaveBeenCalled();
-    expect(deliveryStatus(first, Date.now(), true)).toBe('Server offline. This message was not sent.');
+    expect(deliveryStatus(first, Date.now(), true)).toBe('Not sent after two days without the server.');
     await box.resend(first.id); await flush();
     expect(network.send).toHaveBeenCalledTimes(1);
     expect(rows.get(first.id)?.payload).toEqual(first.payload);
     expect(rows.get(first.id)?.deadline).toBe(Date.now() + DELIVERY_WINDOW_MS);
     await box.tick(); await flush(); expect(network.send).toHaveBeenCalledTimes(2);
   });
-  it('stops retries at 300 seconds, distinguishes an unknown ACK, and does not cancel runs', async () => {
+  it('stops retries when the two-day window ends, distinguishes an unknown ACK, and does not cancel runs', async () => {
     network.send = vi.fn(async () => { throw new TypeError('network lost'); });
     start(); await box.enqueue(item()); await flush();
     expect(rows.get('one')?.uncertain).toBe(true);
     expect(deliveryStatus(rows.get('one')!, 24_999, true)).toBe('Working…');
     expect(deliveryStatus(rows.get('one')!, 25_000, true)).toBe('Trying to reconnect…');
-    vi.setSystemTime(310_000); await box.tick();
+    vi.setSystemTime(10_000 + DELIVERY_WINDOW_MS + 1); await box.tick();
     expect(network.send).toHaveBeenCalledTimes(1); expect(rows.has('one')).toBe(true);
   });
   it('preserves a definite rejection and blocks the FIFO without automatic retries', async () => {
@@ -92,14 +92,26 @@ describe('durable foreground chat delivery', () => {
     await box.enqueue(item('two')); await flush();
     expect(network.send).toHaveBeenCalledTimes(1);
   });
-  it('discards a refused message so the next one in that chat is sent, but never one still in flight', async () => {
+  it('discards a refused message so the next one in that chat is sent', async () => {
     network.send = vi.fn().mockRejectedValueOnce(new ApiError('chat_archived', 'Chat archived', 409))
       .mockImplementation(async (row: OutboxItem) => accepted(row.id, { kind: 'run', runId: 'run', userMessageId: 'user' }));
     start(); await box.enqueue(item()); await flush(); await box.enqueue(item('two')); await flush();
-    await box.discard('two'); expect(rows.has('two')).toBe(true);
     await box.discard('one'); await flush();
     expect(rows.has('one')).toBe(false);
     expect(rows.get('two')?.receipt?.receipt.kind).toBe('run');
+  });
+  it('spaces attempts out as the outage lasts, retries at once when the network returns, and lets a waiting message be discarded', async () => {
+    expect(retryDelay(0, 0)).toBe(1_000); expect(retryDelay(9, 60_000)).toBe(10_000);
+    expect(retryDelay(9, 300_000)).toBe(60_000); expect(retryDelay(9, 3_600_000)).toBe(300_000);
+    expect(DELIVERY_WINDOW_MS).toBe(172_800_000);
+    network.send = vi.fn(async () => { throw new TypeError('network lost'); });
+    start(); await box.enqueue(item()); await flush();
+    expect(network.send).toHaveBeenCalledTimes(1);
+    await box.tick(); expect(network.send).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('online')); await flush();
+    expect(network.send).toHaveBeenCalledTimes(2);
+    await box.discard('one');
+    expect(rows.has('one')).toBe(false);
   });
   it('quota failure rejects the save and does not attempt network delivery', async () => {
     storage.put = vi.fn(async () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.18 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- A message saved while the server is unreachable now keeps trying for two days instead of five minutes, so a flight no longer leaves a row of messages to resend one by one. Attempts are spaced out as the outage lasts (up to a minute after five minutes, up to five minutes after an hour), nothing is attempted while the device has no network, and the network returning or the app coming back to the front retries at once.
+- A message that is still waiting can be discarded: once it is trying to reconnect it shows "Saved on this device." with Discard.
+- The "server offline" banner still appears after five minutes; it no longer has anything to do with when messages stop.
+
 ## 0.4.17 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.
