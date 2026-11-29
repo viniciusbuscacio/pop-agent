@@ -978,9 +978,33 @@ memory-only update resource with stale-response/session protection.
 
 The Settings header exposes a wrapping, keyboard-accessible breadcrumb on all
 viewports: Settings > section > open detail. Ancestors return to their actual
-index/list without browser-history guessing. Provider configuration, device
-connection setup and skill editing publish their detail to the header; leaving
-or switching sections clears it. Existing Back and Cancel paths remain available.
+index/list without browser-history guessing. Provider configuration and device
+connection setup publish their detail to the header; leaving or switching
+sections clears it. Existing Back and Cancel paths remain available. Skills are
+managed on the Skills screen, not in Settings.
+
+Settings sub-screens follow one pattern:
+
+- A sub-screen is part of the address: `/settings?section=<id>&view=<view>`
+  (`add`, `add:<provider>`, `edit:<provider>`, `signin:<provider>` under
+  Models & Providers; `connect` under Devices). Reload and the browser's Back
+  keep the place; a view naming something that no longer exists falls back to
+  the section's list. The one exception is the recovery key shown after a
+  password change, which is never addressable and has no Back.
+- The header Back closes an open sub-screen first on every screen size, and
+  only then leaves the section (phone) or Settings (wide screen).
+- Every sub-screen opens with the same heading — Back, then its title — and the
+  section's own title and summary are hidden while it is open.
+- The result of an action is reported beside the control that caused it,
+  through one primitive: a failure is an alert in the danger colour, anything
+  else a quiet status line. A failed change is never silent.
+- Ending a provider sign-in asks for confirmation wherever it is offered
+  (Delete on the card and Disconnect in the editor).
+- Voice shows the whisper model choice only while the server engine is
+  selected.
+- Sizes use binary units (KiB, MiB, GiB) in every section. The Server clock is
+  shown in the server's reported time zone. About reports the pi agent version
+  that is running, not the one the build was bundled with.
 
 Server actions are separated into AI responses (Pause responses, Resume responses
 or Reset AI sessions) and Pop Agent server (Restart Pop Agent). Shutdown sits in

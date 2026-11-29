@@ -1,6 +1,6 @@
 import { useSettingsLoad } from '../ui/settings-sync';
 import { settingsResources } from '../services/settings-resources';
-import { useSettingsDetail } from './settings-breadcrumbs';
+import { SettingsSubscreenHeader, useSettingsDetail, useSettingsView } from './settings-breadcrumbs';
 import { useState, useSyncExternalStore } from 'react';
 import type { LocalMachineAccessDTO } from '@pop-agent/shared';
 import { clientEnvironment } from '../services/api';
@@ -15,7 +15,7 @@ import {
   selectLocalConnection,
   selectedLocalConnection,
 } from '../services/local-connection-selection';
-import { BackButton, Button, Card, LinkButton, Select, SwitchField } from '../ui/controls';
+import { Button, Card, LinkButton, Select, SwitchField } from '../ui/controls';
 
 const MAC_SETUP_COMMAND = [
   "pop_setup_dir=\"$(mktemp -d \"${TMPDIR:-/tmp}/pop-agent-setup.XXXXXX\")\" &&",
@@ -154,7 +154,10 @@ export function DevicesSection() {
   const [removeError, setRemoveError] = useState(false);
   const [changingAccess, setChangingAccess] = useState(false);
   const [accessError, setAccessError] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  // The connect guide is a sub-screen kept in the URL, like a provider editor.
+  const [view, setView] = useSettingsView();
+  const connecting = view === 'connect';
+  const setConnecting = (open: boolean): void => setView(open ? 'connect' : undefined);
   useSettingsDetail(connecting ? t('settings.devices.connect') : undefined, () => setConnecting(false));
   const [platform, setPlatform] = useState<InstallPlatform>(() => {
     const current = currentPlatform();
@@ -213,10 +216,7 @@ export function DevicesSection() {
 
   if (connecting) return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <BackButton aria-label="Back to Devices" onClick={() => setConnecting(false)} />
-        <h2 className="text-base font-semibold">{t('settings.devices.connect')}</h2>
-      </div>
+      <SettingsSubscreenHeader title={t('settings.devices.connect')} onBack={() => setConnecting(false)} />
       <PlatformChoice platform={platform} onChange={setPlatform} desktopOnly />
       <Card className="flex flex-col gap-3">
         <LocalAccessInstallInstructions

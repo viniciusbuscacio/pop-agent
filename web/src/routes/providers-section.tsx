@@ -1,4 +1,4 @@
-import { useSettingsDetail } from './settings-breadcrumbs';
+import { SettingsSubscreenHeader, useSettingsDetail, useSettingsView } from './settings-breadcrumbs';
 import { useSettingsLoad } from '../ui/settings-sync';
 import { healthMonitor } from '../services/health';
 import { useEffect, useRef, useState } from 'react';
@@ -18,15 +18,14 @@ import { chatsService } from '../services/chats';
 import { cachedSubscriptionUsage, cacheSubscriptionUsage } from '../services/subscription-usage-cache';
 import { settingsResources } from '../services/settings-resources';
 import {
-  BackButton,
   Button,
   Card,
+  StatusNote,
   SwitchField,
   FieldLabel,
   ModelPicker,
   Select,
   TextField,
-  Pressable,
   type ModelPickerOption,
 } from '../ui/controls';
 import { OAuthSection } from './oauth-section';
@@ -74,6 +73,46 @@ type View =
   | { kind: 'configure'; providerId: string; adding: true }
   | { kind: 'configure'; providerId: string; adding: false };
 
+const CUSTOM_DRAFT_ID = 'custom-draft';
+
+function customDraft(order: number): ProviderStatusDTO {
+  return {
+    id: CUSTOM_DRAFT_ID,
+    name: 'Custom provider',
+    authType: 'api-key',
+    configured: false,
+    source: null,
+    defaultModel: '',
+    serviceModel: '',
+    allowCustomModel: true,
+    baseURL: '',
+    custom: true,
+    order,
+    enabled: true,
+  };
+}
+
+/** `add`, `add:<id>`, `edit:<id>` and `signin:<id>`; anything else is the list. */
+function parseView(raw: string | undefined, setup: boolean): View {
+  if (raw === undefined) return { kind: setup ? 'pick' : 'list' };
+  if (raw === 'add') return { kind: 'pick' };
+  const cut = raw.indexOf(':');
+  const kind = cut < 0 ? raw : raw.slice(0, cut);
+  const providerId = cut < 0 ? '' : raw.slice(cut + 1);
+  if (providerId.length === 0) return { kind: 'list' };
+  if (kind === 'add') return { kind: 'configure', providerId, adding: true };
+  if (kind === 'edit') return { kind: 'configure', providerId, adding: false };
+  if (kind === 'signin') return { kind: 'sign-in', providerId };
+  return { kind: 'list' };
+}
+
+function encodeView(view: View): string | undefined {
+  if (view.kind === 'list') return undefined;
+  if (view.kind === 'pick') return 'add';
+  if (view.kind === 'sign-in') return `signin:${view.providerId}`;
+  return `${view.adding ? 'add' : 'edit'}:${view.providerId}`;
+}
+
 /** Set when a run failed with an auth-class error; cleared on new evidence. */
 function providerAuthErrorAt(provider: ProviderStatusDTO): string | undefined {
   return provider.authErrorAt;
@@ -81,14 +120,19 @@ function providerAuthErrorAt(provider: ProviderStatusDTO): string | undefined {
 
 export function ProvidersSection({ onSetupDone }: { onSetupDone?: () => void } = {}) {
   const [providers, setProviders] = useState<ProviderStatusDTO[]>([]);
-  const [view, setView] = useState<View>({ kind: onSetupDone === undefined ? 'list' : 'pick' });
+  // Inside Settings the open sub-screen lives in the URL, so reload and the
+  // browser's Back keep the place; during first-run setup it is local.
+  const [rawView, setRawView] = useSettingsView();
+  const view = parseView(rawView, onSetupDone !== undefined);
+  const setView = (next: View): void => setRawView(encodeView(next));
   const [loaded, setLoaded] = useState(false);
   const [listVersion, setListVersion] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   useSettingsDetail(
     onSetupDone !== undefined || view.kind === 'list' ? undefined
       : view.kind === 'pick' ? t('provider.add')
-      : providers.find((provider) => provider.id === view.providerId)?.name,
+      : providers.find((provider) => provider.id === view.providerId)?.name
+        ?? (view.providerId === CUSTOM_DRAFT_ID ? customDraft(0).name : undefined),
     () => setView({ kind: 'list' }),
   );
 
@@ -98,6 +142,15 @@ export function ProvidersSection({ onSetupDone }: { onSetupDone?: () => void } =
   useEffect(() => {
     if (resource.error) { setError(t('provider.loadFailed')); setLoaded(true); }
   }, [resource.error]);
+
+  // A link to a provider that no longer exists falls back to the list.
+  const orphaned = loaded
+    && (view.kind === 'configure' || view.kind === 'sign-in')
+    && view.providerId !== CUSTOM_DRAFT_ID
+    && !providers.some((provider) => provider.id === view.providerId);
+  useEffect(() => {
+    if (orphaned) setRawView(undefined);
+  }, [orphaned, setRawView]);
 
   /** Configured is the only thing this screen counts: it is what you have. */
   const configured = providers
@@ -127,26 +180,7 @@ export function ProvidersSection({ onSetupDone }: { onSetupDone?: () => void } =
         setup={onSetupDone !== undefined}
         onCancel={() => onSetupDone === undefined ? setView({ kind: 'list' }) : onSetupDone()}
         onPicked={(providerId) => {
-          if (providerId === 'custom') {
-            const draft: ProviderStatusDTO = {
-              id: 'custom-draft',
-              name: 'Custom provider',
-              authType: 'api-key',
-              configured: false,
-              source: null,
-              defaultModel: '',
-              serviceModel: '',
-              allowCustomModel: true,
-              baseURL: '',
-              custom: true,
-              order: providers.length + 1,
-              enabled: true,
-            };
-            setProviders((current) => [...current.filter((entry) => entry.id !== draft.id), draft]);
-            setView({ kind: 'configure', providerId: draft.id, adding: true });
-            return;
-          }
-          setView({ kind: 'configure', providerId, adding: true });
+          setView({ kind: 'configure', providerId: providerId === 'custom' ? CUSTOM_DRAFT_ID : providerId, adding: true });
         }}
       />
     );
@@ -162,11 +196,10 @@ export function ProvidersSection({ onSetupDone }: { onSetupDone?: () => void } =
   }
 
   if (view.kind === 'configure') {
-    const provider = providers.find((entry) => entry.id === view.providerId);
-    if (provider === undefined) {
-      setView({ kind: 'list' });
-      return null;
-    }
+    // A custom provider being added exists only on this screen until saved.
+    const provider = providers.find((entry) => entry.id === view.providerId)
+      ?? (view.providerId === CUSTOM_DRAFT_ID ? customDraft(providers.length + 1) : undefined);
+    if (provider === undefined) return null;
     return (
       <ConfigureProvider
         provider={provider}
@@ -175,9 +208,6 @@ export function ProvidersSection({ onSetupDone }: { onSetupDone?: () => void } =
         onChanged={absorb}
         {...(onSetupDone === undefined ? {} : { onSaved: onSetupDone })}
         onDone={() => {
-          if (provider.id === 'custom-draft') {
-            setProviders((current) => current.filter((entry) => entry.id !== provider.id));
-          }
           setView({ kind: onSetupDone === undefined ? 'list' : 'pick' });
         }}
       />
@@ -271,30 +301,15 @@ function ProviderCard({
       data-testid={`provider-card-${provider.id}`}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <Pressable
-          type="button"
-          role="switch"
-          data-testid="provider-toggle"
-          aria-checked={provider.enabled}
-          aria-label={provider.enabled ? t('provider.disable') : t('provider.enable')}
-          title={provider.enabled ? t('provider.disable') : t('provider.enable')}
+        <SwitchField
+          id={`provider-toggle-${provider.id}`}
+          testId="provider-toggle"
+          hideLabel
+          label={provider.enabled ? t('provider.disable') : t('provider.enable')}
+          checked={provider.enabled}
           disabled={toggling}
-          onClick={() => void toggleEnabled()}
-          className={`flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${
-            provider.enabled
-              ? 'border-transparent bg-[var(--accent)]'
-              : 'border-[var(--border)] bg-transparent'
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className={
-              provider.enabled
-                ? 'block h-3.5 w-3.5 translate-x-4 rounded-full bg-[var(--accent-fg)] transition-transform'
-                : 'block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-[var(--muted)] transition-transform'
-            }
-          />
-        </Pressable>
+          onChange={() => void toggleEnabled()}
+        />
         <p className="min-w-0 break-words text-base font-semibold" data-testid="provider-card-name">
           {provider.name}
         </p>
@@ -362,9 +377,7 @@ function ProviderCard({
         )}
       </div>
       {toggleError === undefined ? null : (
-        <p className="text-sm text-[var(--danger)]" data-testid="provider-toggle-error">
-          {toggleError}
-        </p>
+        <StatusNote failed testId="provider-toggle-error">{toggleError}</StatusNote>
       )}
     </Card>
   );
@@ -519,12 +532,7 @@ async function remove(
  * glyph to learn. Cancel stays: every Save has one (permanent house veto).
  */
 function StepHeader({ title, onBack }: { title: string; onBack: () => void }) {
-  return (
-    <div className="flex items-center gap-1">
-      <BackButton data-testid="provider-back" aria-label={t('common.back')} onClick={onBack} />
-      <h2 className="min-w-0 truncate text-base font-semibold">{title}</h2>
-    </div>
-  );
+  return <SettingsSubscreenHeader title={title} onBack={onBack} testId="provider-back" />;
 }
 
 /** Step one: which provider. A builtin already set up is not offered twice. */
@@ -612,6 +620,7 @@ function ConfigureProvider({
   const catalogRefreshPending = useRef(false);
   const [testing, setTesting] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
+  const [noteFailed, setNoteFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   // What this key may be used for (only the OpenAI API key has the choice).
   // A key being added is not offered to chat by default when another provider
@@ -675,6 +684,7 @@ function ConfigureProvider({
 
   async function test(): Promise<void> {
     setTesting(true);
+    setNoteFailed(false);
     setNote(undefined);
     try {
       const result = await providersService.test(
@@ -685,6 +695,7 @@ function ConfigureProvider({
       // works, in four seconds" are different findings, and the second one is
       // what tells you a provider is alive but not worth being first.
       if (!result.ok) {
+        setNoteFailed(true);
         setNote(result.message ?? t('provider.test.failed'));
       } else if (result.latencyMs === undefined) {
         setNote(t('provider.test.ok'));
@@ -692,6 +703,7 @@ function ConfigureProvider({
         setNote(t('provider.test.okLatency', { ms: Math.round(result.latencyMs) }));
       }
     } catch {
+      setNoteFailed(true);
       setNote(t('provider.test.failed'));
     } finally {
       setTesting(false);
@@ -705,10 +717,11 @@ function ConfigureProvider({
   async function save(): Promise<void> {
     if (saving || missingRequiredConfiguration) return;
     setSaving(true);
+    setNoteFailed(false);
     setNote(undefined);
     try {
       const normalizedServiceModel = serviceModel.trim() === model.trim() ? '' : serviceModel.trim();
-      if (provider.id === 'custom-draft') {
+      if (provider.id === CUSTOM_DRAFT_ID) {
         const created = await providersService.createConfiguredCustom({
           name: name.trim(),
           baseURL: normalizeBaseUrl(baseURL),
@@ -742,6 +755,7 @@ function ConfigureProvider({
       healthMonitor.refreshAfterProviderChange();
       (onSaved ?? onDone)();
     } catch {
+      setNoteFailed(true);
       setNote(t('provider.saveFailed'));
     } finally {
       setSaving(false);
@@ -809,9 +823,7 @@ function ConfigureProvider({
             actually going to work?" (Vinicius, 03/08). */}
         {!isOAuth ? <div className="flex flex-wrap items-center gap-3">{testAction}</div> : null}
           {note === undefined ? null : (
-            <span className="text-sm text-[var(--muted)]" data-testid="provider-note">
-              {note}
-            </span>
+            <StatusNote failed={noteFailed} testId="provider-note">{note}</StatusNote>
           )}
         </section>
   );

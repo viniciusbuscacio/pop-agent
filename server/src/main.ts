@@ -952,7 +952,9 @@ const app = createApp({
   subscriptionUsage: (providerId) => bridge.providerSubscriptionUsage(providerId),
   hub,
   clock: systemClock,
-  versions: readVersions(),
+  // About reports the pi agent actually running, which an activated runtime
+  // makes different from the version this build was bundled with.
+  versions: { ...readVersions(), piVersion: activePiRuntime.version },
   detectedOwnerLanguage: () => ownerLanguage.detected(),
   serverInfo: () => ({
     ...readServerInfo({

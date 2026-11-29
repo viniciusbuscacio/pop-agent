@@ -109,6 +109,18 @@ describe('Settings voice engine', () => {
     expect((screen.getByTestId('voice-engine') as HTMLSelectElement).options[1]!.disabled).toBe(false);
   });
 
+  it('offers the whisper model only while the server engine is chosen', async () => {
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+    expect(await screen.findByTestId('voice-model')).toBeTruthy();
+    cleanup();
+    settingsResources.clear();
+
+    read.mockResolvedValue({ ...SETTINGS, voiceEngine: 'openai' });
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+    await screen.findByTestId('voice-engine');
+    await waitFor(() => { expect(screen.queryByTestId('voice-model')).toBeNull(); });
+  });
+
   it('treats a server older than the field as local', async () => {
     const older: SettingsDTO = { ...SETTINGS };
     delete older.voiceEngine;

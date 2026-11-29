@@ -244,6 +244,8 @@ export function OAuthSection({
   }
 
   async function disconnect(): Promise<void> {
+    // The same question the card's Delete asks: both end the sign-in.
+    if (!window.confirm(t('provider.oauth.disconnectConfirm', { name: provider.name }))) return;
     try {
       onChanged(await providersService.oauthLogout(provider.id));
       setFlow(undefined);

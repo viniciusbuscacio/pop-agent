@@ -97,7 +97,7 @@ export function SettingsDocumentEditor({ kind }: { kind: 'instructions' | 'memor
       <Button type="button" data-testid={memory ? 'settings-memory-save' : 'settings-general-save'} disabled={busy || !initialized || !state.fresh || conflict || draft === base.current} onClick={() => void save()}>{t('common.save')}</Button>
       {memory && hasBackup ? <Button type="button" variant="ghost" data-testid="settings-memory-restore" disabled={busy || !state.fresh} onClick={() => void restore()}>{t('settings.memory.restore')}</Button> : null}
       <Button type="button" variant="ghost" data-testid={memory ? 'settings-memory-cancel' : 'settings-instructions-cancel'} disabled={busy || !initialized} onClick={() => { base.current = latest.current; edit(latest.current ?? ''); setConflict(false); setError(undefined); }}>{t('common.cancel')}</Button>
-      {saved ? <span className="text-sm text-[var(--success)]">{t('settings.general.saved')}</span> : null}
+      {saved ? <span role="status" className="text-sm text-[var(--success)]">{t('settings.general.saved')}</span> : null}
     </div>
     {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
   </Card>;

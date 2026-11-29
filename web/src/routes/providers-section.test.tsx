@@ -133,7 +133,7 @@ describe('OpenAI subscription card', () => {
     expect(screen.getByText(/^Resets /)).toBeTruthy();
     expect(screen.getByTestId('provider-card-name').textContent).toBe('OpenAI — ChatGPT subscription');
     expect(screen.getByTestId('provider-card-name').className).not.toContain('truncate');
-    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
     const edit = screen.getByTestId('provider-edit');
     expect(edit.parentElement?.className).toContain('grid-cols-2');
     expect(edit.parentElement?.className).toContain('sm:justify-end');

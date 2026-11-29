@@ -698,6 +698,31 @@ export function RangeField({
 }
 
 /**
+ * The result of an action, said beside the control that caused it. A failure
+ * is announced as an alert and drawn in the danger colour; anything else is a
+ * quiet status line. One primitive, so every section reports the same way.
+ */
+export function StatusNote({
+  failed = false,
+  testId,
+  children,
+}: {
+  failed?: boolean;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <p
+      role={failed ? 'alert' : 'status'}
+      data-testid={testId}
+      className={`text-sm ${failed ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
  * A bare playback position slider: no visible label or value, because the
  * player around it shows the time. `onAccent` is for a bar drawn on an
  * accent-coloured surface such as the owner's own bubble.

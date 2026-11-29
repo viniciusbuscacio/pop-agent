@@ -255,7 +255,7 @@ it('shows connection instructions only after Connect a computer and returns to D
   await user.selectOptions(screen.getByRole('combobox', { name: 'Device to install on' }), 'linux');
   expect(screen.getByTestId('installation-local-access-unix').textContent).not.toContain('exit ');
   expect(screen.queryByTestId('installation-local-access-windows')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Back to Devices' }));
+  await user.click(screen.getByTestId('settings-subscreen-back'));
   expect(screen.getByTestId('devices-connect')).toBeTruthy();
   expect(screen.queryByTestId('installation-local-access-unix')).toBeNull();
 });
@@ -297,6 +297,21 @@ it('requires confirmation to remove a computer and clears its selection after su
   confirm.mockRestore();
 });
 
+it('opens the connect guide from its address and closes it with the header Back on a wide screen', async () => {
+  window.history.replaceState({}, '', '/settings');
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={['/settings?section=devices&view=connect']}><SettingsPage /></MemoryRouter>);
+
+  // Reload or a shared link lands on the sub-screen itself.
+  expect(await screen.findByTestId('settings-subscreen-back')).toBeTruthy();
+  expect(screen.queryByTestId('devices-connect')).toBeNull();
+
+  // Back closes the sub-screen first; it does not leave Settings.
+  await user.click(screen.getByTestId('settings-back-desktop'));
+  expect(await screen.findByTestId('devices-connect')).toBeTruthy();
+  expect(screen.queryByTestId('settings-subscreen-back')).toBeNull();
+});
+
 it('returns from Connect a computer using the parent breadcrumb and clears it on navigation', async () => {
   window.history.replaceState({}, '', '/settings');
   const user = userEvent.setup();
@@ -305,7 +320,7 @@ it('returns from Connect a computer using the parent breadcrumb and clears it on
   const trail = screen.getByRole('navigation', { name: 'Settings navigation' });
   expect(within(trail).getByText('Connect a computer').getAttribute('aria-current')).toBe('page');
   await user.click(within(trail).getByRole('button', { name: 'Devices' }));
-  expect(screen.queryByRole('button', { name: 'Back to Devices' })).toBeNull();
+  expect(screen.queryByTestId('settings-subscreen-back')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect a computer' }));
   await user.click(screen.getByTestId('settings-tab-appearance'));
   expect(within(trail).queryByText('Connect a computer')).toBeNull();

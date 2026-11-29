@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.13 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Settings sub-screens (provider add/edit/sign-in, Connect a computer) are now part of the address, so reload and the browser's Back keep the place. They share one heading, and the header Back closes the sub-screen first on wide screens too instead of leaving Settings.
+- Results are reported the same way everywhere and beside the control that caused them: provider test/save failures, update failures and a failed voice model install are now shown as errors; a failed notifications change is no longer silent; the result of "Sign out other devices" no longer appears inside the password form.
+- Disconnecting a subscription in the provider editor now asks for confirmation, like Delete on its card.
+- Voice shows the whisper model choice only while the server engine is selected.
+- The provider card's on/off switch is the same control as every other Settings switch.
+- Removed an unused skills screen from Settings and moved the remaining hard-coded Settings texts into the string catalogue.
+- About now shows the pi agent version actually running instead of the one bundled with the build. The Server screen shows the server's clock in the server's own time zone, and Storage uses the same size units as Server (GiB/MiB).
+
 ## 0.4.12 — 2026-11-29
 
 Web only; client components stay at 0.2.107. Built and installed locally, not published.

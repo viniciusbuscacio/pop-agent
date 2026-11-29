@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArchiveRestore,
@@ -22,14 +22,12 @@ import {
 import {
   compareVersions,
   type AboutResponse,
-  type DistillerStatusDTO,
   type ServerInfoResponse,
   type SettingsDTO,
-  type SkillDTO,
   type StorageResponse,
 } from '@pop-agent/shared';
 import { t } from '../i18n';
-import { SettingsDetailContext, useSettingsDetail, type SettingsDetail } from './settings-breadcrumbs';
+import { SettingsDetailContext, SettingsViewContext, type SettingsDetail, type SettingsView } from './settings-breadcrumbs';
 import { DevicesSection, InstallationSection } from './installation-section';
 import { ProvidersSection } from './providers-section';
 import { BackupSection } from './backup-section';
@@ -44,16 +42,13 @@ import { voiceService, type VoiceModelStatus } from '../services/voice';
 import { providersService } from '../services/providers';
 import { serverService } from '../services/server';
 import { settingsService } from '../services/settings';
-import { skillsService } from '../services/skills';
-import { SkillEditor } from './skill-editor';
 import { applyUpdate, checkForUpdateNow } from '../services/pwa-update';
 import { UpdateDiagnostics } from '../ui/update-diagnostics';
 import { useAuthStore } from '../store/auth';
 import { useFontStore, type FontSizeChoice } from '../store/font';
 import { useThemeStore, type ThemeChoice } from '../store/theme';
-import { BackButton, Button, Card, CheckField, SearchField, Select, SwitchField, TextField, Pressable } from '../ui/controls';
+import { BackButton, Button, Card, CheckField, SearchField, Select, StatusNote, SwitchField, TextField, Pressable } from '../ui/controls';
 import { RecoveryKeyPanel } from '../ui/recovery-key-panel';
-import { relativeTime } from '../lib/time';
 import { LOCAL_POP_AGENT_VERSION } from '../build-info';
 import { lastActiveChatPath } from '../lib/last-active-chat';
 import { SettingsDocumentEditor } from '../ui/settings-document-editor';
@@ -155,6 +150,19 @@ export function SettingsPage() {
     : undefined;
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<SettingsDetail>();
+  // A section's open sub-screen (provider editor, connect guide) is part of
+  // the address, so reload and the browser's Back keep the place.
+  const requestedView = new URLSearchParams(location.search || window.location.search).get('view') ?? undefined;
+  const view = useMemo<SettingsView>(() => ({
+    value: section === undefined ? undefined : requestedView,
+    set: (next) => {
+      if (section === undefined) return;
+      void navigate(
+        `/settings?section=${section}${next === undefined ? '' : `&view=${encodeURIComponent(next)}`}`,
+        { state: location.state },
+      );
+    },
+  }), [section, requestedView, navigate, location.state]);
   const activeEntry = SETTINGS_ENTRIES.find((entry) => entry.id === section);
   // The section pane keeps its own scroll position on wide screens; a newly
   // opened section starts at its top.
@@ -176,7 +184,10 @@ export function SettingsPage() {
     else void navigate('/');
   }
 
+  // An open sub-screen is one level of its own on every screen size: Back
+  // closes it before it leaves Settings.
   function goBackOnDesktop(): void {
+    if (detail !== undefined) { detail.back(); return; }
     void navigate(settingsReturnTo(location.state));
   }
 
@@ -193,8 +204,8 @@ export function SettingsPage() {
         <BackButton data-testid="settings-back-desktop" aria-label={t('common.back')} onClick={goBackOnDesktop} className="hidden md:grid" />
         <nav aria-label={t('settings.breadcrumbs')} className="min-w-0">
           <ol className="flex flex-wrap items-center gap-1 text-sm">
-            <li>{activeEntry === undefined ? <span aria-current="page">Settings</span> : (
-              <Pressable className="underline-offset-2 hover:underline" onClick={() => void navigate('/settings', { state: location.state })}>Settings</Pressable>
+            <li>{activeEntry === undefined ? <span aria-current="page">{t('shell.settings')}</span> : (
+              <Pressable className="underline-offset-2 hover:underline" onClick={() => void navigate('/settings', { state: location.state })}>{t('shell.settings')}</Pressable>
             )}</li>
             {activeEntry !== undefined ? <>
               <li aria-hidden="true"><ChevronRight size={14} /></li>
@@ -230,16 +241,18 @@ export function SettingsPage() {
         >
           {section === undefined ? (
             <div className="flex min-h-[60dvh] items-center justify-center p-8 text-center text-sm text-[var(--muted)]">
-              Select a setting to view and change it.
+              {t('settings.index.empty')}
             </div>
           ) : (
             <div data-testid="settings-section-content" className="min-w-0 w-full">
-              {!(section === 'model' && detail !== undefined) ? <div className="mb-5 hidden md:block">
+              {detail === undefined ? <div className="mb-5 hidden md:block">
                 <h2 className="text-xl font-semibold">{activeEntry?.label}</h2>
                 <p className="mt-1 text-sm text-[var(--muted)]">{activeEntry?.summary}</p>
               </div> : null}
               <SettingsDetailContext.Provider value={setDetail}>
-                <SettingsSyncBoundary key={section}><SettingsSection section={section} /></SettingsSyncBoundary>
+                <SettingsViewContext.Provider value={view}>
+                  <SettingsSyncBoundary key={section}><SettingsSection section={section} /></SettingsSyncBoundary>
+                </SettingsViewContext.Provider>
               </SettingsDetailContext.Provider>
             </div>
           )}
@@ -271,12 +284,12 @@ function SettingsIndex({
   })).filter((group) => group.entries.length > 0);
 
   return (
-    <nav aria-label="Settings" className={`${className} min-w-0 max-w-full border-[var(--border)] p-4 md:overflow-y-auto md:border-r md:p-5`}>
+    <nav aria-label={t('shell.settings')} className={`${className} min-w-0 max-w-full border-[var(--border)] p-4 md:overflow-y-auto md:border-r md:p-5`}>
       <SearchField
         id="settings-search"
         data-testid="settings-search"
-        aria-label="Search settings"
-        placeholder="Search settings"
+        aria-label={t('settings.index.search')}
+        placeholder={t('settings.index.search')}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         className="mb-5 w-full"
@@ -301,7 +314,7 @@ function SettingsIndex({
           </section>
         ))}
         {groups.length === 0 ? (
-          <p className="py-8 text-center text-sm text-[var(--muted)]">No settings found.</p>
+          <p className="py-8 text-center text-sm text-[var(--muted)]">{t('settings.index.none')}</p>
         ) : null}
       </div>
     </nav>
@@ -527,16 +540,9 @@ function StorageSection() {
   );
 }
 
-/** Sizes people read: three significant digits and the unit they expect. */
+/** Storage speaks the same binary units as the Server screen. */
 function bytes(value: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let size = value;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? String(size) : size.toFixed(size >= 100 ? 0 : 1)} ${units[unit] ?? 'B'}`;
+  return formatBytes(value);
 }
 
 function Stat({ label, value, testId }: { label: string; value: string; testId?: string }) {
@@ -550,168 +556,13 @@ function Stat({ label, value, testId }: { label: string; value: string; testId?:
   );
 }
 
-/**
- * Skills management (docs/specs/Spec-Pop-General.md §8). A list, and a full-screen editor when you
- * create or edit one -- never a side drawer (permanent house veto). Built-in
- * skills can be edited but not deleted.
- */
-export function SkillsSection() {
-  const [skills, setSkills] = useState<SkillDTO[]>([]);
-  const [archived, setArchived] = useState<SkillDTO[]>([]);
-  const [distiller, setDistiller] = useState<DistillerStatusDTO | undefined>(undefined);
-  const [editing, setEditing] = useState<SkillDTO | 'new' | undefined>(undefined);
-  useSettingsDetail(editing === undefined ? undefined : editing === 'new' ? t('skills.new') : editing.name, () => setEditing(undefined));
-
-  useSettingsLoad('skills', () => skillsService.list(), (response) => {
-    setSkills(response.skills); setArchived(response.archived); setDistiller(response.distiller);
-  });
-
-  async function reload(): Promise<void> {
-    try {
-      const response = await skillsService.list();
-      setSkills(response.skills);
-      setArchived(response.archived);
-      setDistiller(response.distiller);
-    } catch {
-      // Leave what is on screen.
-    }
-  }
-
-  /** Every yes and no on this screen ends the same way: ask the server again. */
-  async function act(action: () => Promise<unknown>): Promise<void> {
-    try {
-      await action();
-      await reload();
-    } catch {
-      // Ignore; the list is authoritative on the next load.
-    }
-  }
-
-  async function remove(skill: SkillDTO): Promise<void> {
-    await act(() => skillsService.remove(skill.slug));
-  }
-
-  if (editing !== undefined) {
-    return (
-      <SkillEditor
-        skill={editing === 'new' ? undefined : editing}
-        onDone={() => {
-          setEditing(undefined);
-          void reload();
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-3">
-        <p className="text-sm text-[var(--muted)]">{t('skills.intro')}</p>
-        <div>
-          <Button type="button" data-testid="skill-new" onClick={() => setEditing('new')}>
-            {t('skills.new')}
-          </Button>
-        </div>
-      </Card>
-
-      {/* One discreet line, never a card: this only says when Pop Agent last
-          looked and how much is waiting on the reader. */}
-      {distiller === undefined ? null : (
-        <p data-testid="distiller-status" className="text-xs text-[var(--muted)]">
-          {distillerLine(distiller)}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2">
-        {skills.map((skill) => (
-          <Card key={skill.slug} className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-semibold">{skill.name}</span>
-                {skill.source === 'builtin' ? (
-                  <span className="rounded bg-[var(--panel-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">
-                    {t('skills.builtin')}
-                  </span>
-                ) : null}
-                {skill.source === 'auto' ? (
-                  <span className="rounded bg-[var(--panel-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">
-                    {t('skills.auto')}
-                  </span>
-                ) : null}
-              </div>
-              <p className="truncate text-sm text-[var(--muted)]">{skill.description}</p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                {skill.useCount === undefined || skill.useCount === 0
-                  ? t('skills.neverUsed')
-                  : t('skills.used', { count: skill.useCount })}
-              </p>
-            </div>
-            <div className="flex flex-none flex-wrap gap-1">
-              <Button type="button" variant="ghost" onClick={() => setEditing(skill)}>
-                {t('skills.edit')}
-              </Button>
-              {skill.source === 'builtin' ? null : (
-                <Button type="button" variant="danger" onClick={() => void remove(skill)}>
-                  {t('skills.delete')}
-                </Button>
-              )}
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      {archived.length === 0 ? null : (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">{t('skills.archived')}</h3>
-          <p className="text-xs text-[var(--muted)]">{t('skills.archivedNote')}</p>
-          {archived.map((skill) => (
-            <Card
-              key={skill.slug}
-              data-testid="skill-archived"
-              className="flex flex-wrap items-start justify-between gap-3"
-            >
-              <div className="min-w-0 flex-1">
-                <span className="text-base font-semibold">{skill.name}</span>
-                <p className="truncate text-sm text-[var(--muted)]">{skill.description}</p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => void act(() => skillsService.restore(skill.slug))}
-              >
-                {t('skills.restore')}
-              </Button>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * The status line's text. Two facts at most: when Pop Agent last read a
- * conversation, and how much is waiting on the reader -- joined only when both
- * are worth saying.
- */
-function distillerLine(status: DistillerStatusDTO): string {
-  if (!status.enabled) return t('skills.distiller.off');
-
-  return status.lastRunAt === undefined
-    ? t('skills.distiller.never')
-    : t('skills.distiller.lastRun', { when: relativeTime(status.lastRunAt) });
-}
-
-/**
- * One provider: its write-only key (the placeholder says "configured", the
- * stored value is never read back), the test that proves a key works, and
- * its default model. The custom provider also carries its endpoint URL.
- */
 function AudioSection() {
+  // The whisper model is a choice of the local engine only.
+  const [engine, setEngine] = useState<'local' | 'openai'>('local');
   return (
     <div className="flex flex-col gap-4">
-      <VoiceEngineCard />
-      <VoiceModelCard />
+      <VoiceEngineCard onEngine={setEngine} />
+      {engine === 'local' ? <VoiceModelCard /> : null}
       <VoiceCleanupCard />
     </div>
   );
@@ -794,7 +645,7 @@ function AutoSkillsSection() {
  * pending input and voice"). The server's own whisper is the default; OpenAI
  * is an explicit, faster alternative that sends the audio off the server.
  */
-function VoiceEngineCard() {
+function VoiceEngineCard({ onEngine }: { onEngine: (engine: 'local' | 'openai') => void }) {
   const [settings, setSettings] = useState<SettingsDTO | undefined>(undefined);
   const [keyConfigured, setKeyConfigured] = useState<boolean | undefined>(undefined);
   const [allowed, setAllowed] = useState<boolean | undefined>(undefined);
@@ -821,8 +672,9 @@ function VoiceEngineCard() {
     }
   }
 
+  const engine = settings?.voiceEngine ?? 'local';
+  useEffect(() => { onEngine(engine); }, [engine, onEngine]);
   if (settings === undefined) return null;
-  const engine = settings.voiceEngine ?? 'local';
 
   return (
     <Card className="flex flex-col gap-3">
@@ -922,6 +774,7 @@ function VoiceModelCard() {
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
 
   useSettingsLoad('voice-models', () => voiceService.models(), (result) => {
     setStatus(result.models); setSelected(result.selected);
@@ -939,6 +792,7 @@ function VoiceModelCard() {
 
   async function choose(name: string): Promise<void> {
     setBusy(true);
+    setFailed(false);
     setNote(t('voice.installing'));
     try {
       await voiceService.select(name);
@@ -946,6 +800,7 @@ function VoiceModelCard() {
       setNote(undefined);
       await reload();
     } catch {
+      setFailed(true);
       setNote(t('voice.installFailed'));
     } finally {
       setBusy(false);
@@ -971,7 +826,7 @@ function VoiceModelCard() {
           </option>
         ))}
       </Select>
-      {note !== undefined ? <p className="text-xs text-[var(--muted)]">{note}</p> : null}
+      {note !== undefined ? <StatusNote failed={failed}>{note}</StatusNote> : null}
     </Card>
   );
 }
@@ -1115,6 +970,7 @@ function NotificationsSection() {
   const [supported] = useState(() => pushService.supported());
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     void pushService.isSubscribed().then(setSubscribed);
@@ -1122,6 +978,7 @@ function NotificationsSection() {
 
   async function toggle(): Promise<void> {
     setBusy(true);
+    setFailed(false);
     try {
       if (subscribed) {
         await pushService.disable();
@@ -1130,7 +987,8 @@ function NotificationsSection() {
         setSubscribed(await pushService.enable());
       }
     } catch {
-      // Leave the state; the next open reflects the truth.
+      // The switch stays where it truly is; say that the change did not take.
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -1138,6 +996,7 @@ function NotificationsSection() {
 
   return (
     <Card className="flex flex-col gap-3">
+      {failed ? <StatusNote failed>{t('settings.notifications.failed')}</StatusNote> : null}
       {supported ? (
         <SwitchField
           id="notifications-toggle"
@@ -1200,14 +1059,17 @@ function SecuritySection() {
     }
   }
 
+  // Reported beside the button that caused it, not in the password form.
+  const [othersNote, setOthersNote] = useState<{ text: string; failed: boolean }>();
   async function signOutOthers(): Promise<void> {
     if (!window.confirm(t('settings.security.signOutOthersConfirm'))) return;
+    setOthersNote(undefined);
     try {
       const { token } = await authService.signOutOthers();
       session.refresh(token);
-      setNotice(t('settings.security.signedOutOthers'));
+      setOthersNote({ text: t('settings.security.signedOutOthers'), failed: false });
     } catch {
-      setError(t('error.generic'));
+      setOthersNote({ text: t('error.generic'), failed: true });
     }
   }
 
@@ -1322,6 +1184,9 @@ function SecuritySection() {
             {t('settings.security.signOutOthers')}
           </Button>
         </div>
+        {othersNote === undefined ? null : (
+          <StatusNote failed={othersNote.failed} testId="settings-sign-out-others-result">{othersNote.text}</StatusNote>
+        )}
         <PasskeyControls />
       </Card>
 
@@ -1361,7 +1226,12 @@ function UpdatesSection() {
   const [cancellingDeployment, setCancellingDeployment] = useState(false);
   const [preparingPi, setPreparingPi] = useState(false);
   const [activatingPi, setActivatingPi] = useState(false);
-  const [refreshNote, setRefreshNote] = useState<string | undefined>(undefined);
+  const [refreshNote, setRefreshNoteText] = useState<string | undefined>(undefined);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const setRefreshNote = (text: string | undefined, failed = false): void => {
+    setRefreshNoteText(text);
+    setRefreshFailed(failed);
+  };
   const [appSettings, setAppSettings] = useState<SettingsDTO | undefined>(undefined);
   const [savingSetting, setSavingSetting] = useState(false);
 
@@ -1372,8 +1242,10 @@ function UpdatesSection() {
     }
     try {
       await settingsResources.load('update-status', () => settingsService.updateStatus(refresh), refresh);
-      if (refresh) setRefreshNote(t(settingsResources.state('update-status').error
-        ? 'settings.updates.refreshFailed' : 'settings.updates.refreshed'));
+      if (refresh) {
+        const stale = Boolean(settingsResources.state('update-status').error);
+        setRefreshNote(t(stale ? 'settings.updates.refreshFailed' : 'settings.updates.refreshed'), stale);
+      }
     } finally {
       if (refresh) setRefreshing(false);
     }
@@ -1412,7 +1284,7 @@ function UpdatesSection() {
     try {
       setAppSettings(await settingsService.update(patch));
     } catch {
-      setRefreshNote(t('settings.updates.settingFailed'));
+      setRefreshNote(t('settings.updates.settingFailed'), true);
     } finally {
       setSavingSetting(false);
     }
@@ -1429,7 +1301,7 @@ function UpdatesSection() {
         if (current) settingsResources.accept('update-status', { ...current, pi: { ...current.pi, candidate: result.candidate } });
       }
     } catch {
-      setRefreshNote(t('settings.updates.piPrepareFailed'));
+      setRefreshNote(t('settings.updates.piPrepareFailed'), true);
     } finally {
       setPreparingPi(false);
     }
@@ -1447,7 +1319,7 @@ function UpdatesSection() {
         if (current) settingsResources.accept('update-status', { ...current, pi: { ...current.pi, candidate: result.candidate } });
       }
     } catch {
-      setRefreshNote(t('settings.updates.piActivateFailed'));
+      setRefreshNote(t('settings.updates.piActivateFailed'), true);
     } finally {
       setActivatingPi(false);
     }
@@ -1466,7 +1338,7 @@ function UpdatesSection() {
         setRefreshNote(t('settings.updates.restartScheduled'));
       }
     } catch {
-      setRefreshNote(t('settings.updates.restartFailed'));
+      setRefreshNote(t('settings.updates.restartFailed'), true);
     } finally {
       setDeploying(false);
     }
@@ -1480,7 +1352,7 @@ function UpdatesSection() {
       await load(false);
       setRefreshNote(t('settings.updates.restartCancelled'));
     } catch {
-      setRefreshNote(t('settings.updates.cancelFailed'));
+      setRefreshNote(t('settings.updates.cancelFailed'), true);
     } finally {
       setCancellingDeployment(false);
     }
@@ -1491,9 +1363,7 @@ function UpdatesSection() {
       <AppUpdatesCard />
 
       {refreshNote !== undefined ? (
-        <p role="status" data-testid="update-refresh-result" className="text-sm text-[var(--muted)]">
-          {refreshNote}
-        </p>
+        <StatusNote failed={refreshFailed} testId="update-refresh-result">{refreshNote}</StatusNote>
       ) : null}
 
       <Card className="flex flex-col gap-4">
@@ -1728,7 +1598,7 @@ function ServerSection() {
       </Card>
 
       <Card className="flex flex-col gap-3">
-        <Row label={t('settings.server.time')} value={info ? new Date(info.serverTime).toLocaleString() : '…'} testId="server-time" />
+        <Row label={t('settings.server.time')} value={info ? serverClock(info.serverTime, info.timezone) : '…'} testId="server-time" />
         <Row label={t('settings.server.timezone')} value={info?.timezone ?? '…'} testId="server-timezone" />
         <Row label={t('settings.server.popAgent')} value={info ? `${info.popAgentVersion} (${info.commit})` : '…'} testId="server-pop-agent" />
       </Card>
@@ -1879,6 +1749,18 @@ export function ServerControls({ llmStopped: reported }: { llmStopped: boolean |
       </Card>
     </div>
   );
+}
+
+/**
+ * The server's clock in the server's own time zone, since the row beneath it
+ * names that zone. An unknown zone name falls back to this device's.
+ */
+function serverClock(iso: string, timeZone: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, { timeZone });
+  } catch {
+    return new Date(iso).toLocaleString();
+  }
 }
 
 function formatBytes(bytes: number): string {
