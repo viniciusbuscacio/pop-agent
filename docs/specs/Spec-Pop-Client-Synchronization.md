@@ -157,4 +157,4 @@ both frame and timer callbacks and retained fragments.
 The chat outbox is separate from disposable snapshots and the read-only warmup
 queue. Its persisted operations use UUID-based server acceptance, not generic
 mutation replay. See Frontend for delivery deadlines, foreground limitations and
-login-namespace quarantine. Cache cleanup must not silently remove outbox input.
+owner-scoped ownership across sign-ins. Cache cleanup must not silently remove outbox input.

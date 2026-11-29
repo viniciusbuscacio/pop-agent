@@ -1,3 +1,4 @@
+import { outbox } from '../services/outbox';
 import { create } from 'zustand';
 import { session } from '../services/session';
 
@@ -22,6 +23,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ status: 'signed-in' });
   },
   signOut: () => {
+    // Only the owner's own Sign out reaches this; an expired session keeps the
+    // unsent messages for the next sign-in.
+    void outbox.discardAll().catch(() => undefined);
     session.clear();
     set({ status: 'signed-out' });
   },

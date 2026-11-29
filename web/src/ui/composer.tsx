@@ -1,4 +1,5 @@
 import { healthMonitor } from '../services/health';
+import { OutboxUnavailable } from '../services/outbox';
 import {
   useEffect,
   useRef,
@@ -423,21 +424,27 @@ export function Composer({
     const sentMentions = mentionsRef.current;
     const recording: AttachmentDTO = { name, type: /^data:([^;,]+)/.exec(dataUri)?.[1] ?? 'audio/webm', dataUri, voice: true };
     if (onSendVoice) {
+      let stored = true;
       try {
         if (sentAttachments.length + sentMentions.length >= MAX_ATTACHMENTS ||
           sentAttachments.reduce((bytes, item) => bytes + dataUriPayloadBytes(item.dataUri), 0) + dataUriPayloadBytes(dataUri) > MAX_ATTACH_TOTAL_BYTES) {
-          throw new Error('Remove an attachment before sending this recording.');
+          throw new Error(t('chat.delivery.tooManyForRecording'));
         }
         await onSendVoice(typed, sentAttachments, sentMentions.map(item => item.path), recording, executionMode);
         if (textRef.current.trim() === typed) persist('');
         setAttachments(current => current.filter(item => !sentAttachments.includes(item)));
         setMentions(current => current.filter(item => !sentMentions.includes(item)));
       } catch (error) {
-        // Keep the newly recorded audio too, not just the previous draft.
-        setAttachments(current => [...current, recording]);
-        setNotice(error instanceof Error ? error.message : 'Could not save this recording on the device.');
-      } finally { voiceJob.current = false; setVoice('idle'); }
-      return;
+        if (error instanceof OutboxUnavailable) stored = false;
+        else {
+          // Keep the newly recorded audio too, not just the previous draft.
+          setAttachments(current => [...current, recording]);
+          setNotice(error instanceof Error ? error.message : t('chat.delivery.storageUnavailable'));
+        }
+      }
+      // A device that cannot store the recording transcribes and sends it the
+      // direct way below, exactly as before the outbox.
+      if (stored) { voiceJob.current = false; setVoice('idle'); return; }
     }
     persist('');
     setAttachments([]);
@@ -570,7 +577,7 @@ export function Composer({
   async function submit(): Promise<void> {
     if (locked) return;
     if (isDisconnected() && (editingQueuedId !== undefined || /^\/(compact|session|info|name|export|fork|model)(?:\s|$)/i.test(text.trim()))) {
-      setNotice('This action needs a server connection. Your draft was kept.'); return;
+      setNotice(t('chat.delivery.needsServer')); return;
     }
     // Send while talking means "stop, transcribe and send" (aw's errand).
     if (voice === 'recording') {
@@ -683,7 +690,7 @@ export function Composer({
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (isDisconnected() && (event.key === 'Enter' || event.key === 'Tab') && (slashMode === 'models' || slashQuery !== undefined)) {
-      event.preventDefault(); setNotice('Connect before using commands. Your draft was kept.'); return;
+      event.preventDefault(); setNotice(t('chat.delivery.needsServer')); return;
     }
     if (slashMode === 'models') {
       const count = models.length + 1;

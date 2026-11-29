@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.15 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Messages no longer depend on the connection at the moment you press Send. Text, photos and voice notes in an existing conversation are saved on the device first and delivered as soon as the server answers, in order, without duplicates: every send carries an ID the server remembers, so a retry of an accepted message returns the original receipt.
+- No offline alert while this happens: the message shows the usual Working… indicator, "Trying to reconnect…" after 15 seconds without the server, "Connected" when it is back, and only after five minutes "Server offline. This message was not sent." with Resend (and Discard). The "Server reconnecting…" banner and "Back online." follow the same five-minute delay.
+- A voice note recorded offline keeps its audio on the device and is transcribed when the server is reachable; a failed transcription no longer loses the recording.
+- Unsent messages survive reload, closing the app and an expired session, and are sent after the next sign-in. Your own Sign out discards them.
+- A device that cannot store messages locally sends them the direct way, as before.
+- While the server is unreachable, writing, attaching, recording and sending stay available; actions that need the server (new conversation, model change, commands, Stop) say so and keep the draft.
+- Limits: delivery runs while the app is open (iOS does not let a closed web app send), and a new conversation still needs the server.
+
 ## 0.4.14 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

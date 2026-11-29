@@ -21,8 +21,15 @@ export interface OutboxItem {
   receipt?: MessageReceiptResponse;
 }
 
+/**
+ * One owner per installation, and IndexedDB is per origin: pending messages belong
+ * to the owner, not to one login, so an expired session resumes them after sign-in.
+ */
+export const OUTBOX_OWNER = 'owner';
+
 export interface OutboxStorage {
   list(namespace: string): Promise<OutboxItem[]>;
+  clear(): Promise<void>;
   put(item: OutboxItem): Promise<void>;
   remove(namespace: string, id: string): Promise<void>;
 }
@@ -61,5 +68,6 @@ export const outboxStorage: OutboxStorage = {
     return all.filter(item => item.namespace === namespace).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   },
   async put(item) { await transaction('readwrite', store => store.put(item)); },
+  async clear() { await transaction('readwrite', store => store.clear()); },
   async remove(namespace, id) { await transaction('readwrite', store => store.delete([namespace, id])); },
 };

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
-import { Outbox, DELIVERY_WINDOW_MS, deliveryStatus, type OutboxTransport } from './outbox';
-import type { OutboxItem, OutboxStorage } from './outbox-storage';
+import type { MessageReceiptResponse } from '@pop-agent/shared';
+import { Outbox, OutboxUnavailable, DELIVERY_WINDOW_MS, deliveryStatus, type OutboxTransport } from './outbox';
+import { OUTBOX_OWNER, type OutboxItem, type OutboxStorage } from './outbox-storage';
 import { session } from './session';
 
 vi.mock('./health', () => ({ healthMonitor: { subscribe: () => () => undefined, reportUnreachable: vi.fn() } }));
@@ -13,7 +14,8 @@ let rows: Map<string, OutboxItem>;
 let storage: OutboxStorage;
 let network: OutboxTransport;
 let box: Outbox;
-let namespace: string;
+const namespace = OUTBOX_OWNER;
+const accepted = (clientMessageId: string, receipt: MessageReceiptResponse['receipt']): MessageReceiptResponse => ({ accepted: true, clientMessageId, receipt });
 function item(id = 'one'): OutboxItem {
   return { id, namespace, chatId: 'chat', createdAt: Date.now(), windowStartedAt: Date.now(), deadline: Date.now() + DELIVERY_WINDOW_MS,
     payload: { clientMessageId: id, text: 'saved text', executionMode: 'plan', delivery: 'follow_up', attachments: [{ name: 'photo', type: 'image/png', dataUri: 'data:image/png;base64,YQ==' }] },
@@ -22,16 +24,17 @@ function item(id = 'one'): OutboxItem {
 function start() { stop = box.start(namespace, vi.fn()); }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(10_000);
-  session.start('test-token', true); namespace = session.filesCacheNamespace()!;
+  session.start('test-token', true);
   rows = new Map();
   storage = {
     list: vi.fn(async ns => [...rows.values()].filter(row => row.namespace === ns).sort((a, b) => a.createdAt - b.createdAt)),
     put: vi.fn(async row => { rows.set(row.id, structuredClone(row)); }),
     remove: vi.fn(async (_ns, id) => { rows.delete(id); }),
+    clear: vi.fn(async () => { rows.clear(); }),
   };
   network = {
     transcribe: vi.fn(async () => 'transcribed words'),
-    send: vi.fn(async row => ({ accepted: true, clientMessageId: row.id, receipt: { kind: 'run', runId: 'run', userMessageId: 'user' } })),
+    send: vi.fn(async (row: OutboxItem) => accepted(row.id, { kind: 'run', runId: 'run', userMessageId: 'user' })),
   };
   box = new Outbox(storage, network);
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -41,10 +44,10 @@ afterEach(() => { stop(); session.clear(); vi.useRealTimers(); vi.restoreAllMock
 
 describe('durable foreground chat delivery', () => {
   it('commits text/photos/mode/origin before sending and never resends accepted input', async () => {
-    network.send = vi.fn(async row => {
+    network.send = vi.fn(async (row: OutboxItem) => {
       expect(rows.get(row.id)?.payload).toEqual(row.payload);
       expect(row.client.timeZone).toBe('Europe/London');
-      return { accepted: true, clientMessageId: row.id, receipt: { kind: 'llm_stopped', userMessageId: 'user' } };
+      return accepted(row.id, { kind: 'llm_stopped', userMessageId: 'user' });
     });
     start(); await box.enqueue(item()); await flush();
     expect(rows.get('one')?.receipt?.receipt.kind).toBe('llm_stopped');
@@ -55,7 +58,7 @@ describe('durable foreground chat delivery', () => {
     const row = item(); row.voice = { name: 'voice', type: 'audio/webm', dataUri: 'data:audio/webm;base64,YQ==', voice: true };
     row.payload.attachments?.push(row.voice);
     network.transcribe = vi.fn(async value => { expect(rows.get(value.id)?.voice).toEqual(row.voice); expect(network.send).not.toHaveBeenCalled(); return 'words'; });
-    network.send = vi.fn(async value => { expect(rows.get(value.id)?.transcript).toBe('words'); expect(value.payload.text).toBe('saved text\nwords'); return { accepted: true, clientMessageId: value.id, receipt: { kind: 'queued', queuedMessageId: 'queued' } }; });
+    network.send = vi.fn(async (value: OutboxItem) => { expect(rows.get(value.id)?.transcript).toBe('words'); expect(value.payload.text).toBe('saved text\nwords'); return accepted(value.id, { kind: 'queued', queuedMessageId: 'queued' }); });
     start(); await box.enqueue(row); await flush();
     expect(network.transcribe).toHaveBeenCalledTimes(1); expect(network.send).toHaveBeenCalledTimes(1);
   });
@@ -64,7 +67,7 @@ describe('durable foreground chat delivery', () => {
     const second = item('two'); second.createdAt++; second.deadline += DELIVERY_WINDOW_MS; rows.set(second.id, second);
     vi.setSystemTime(first.deadline + 1); start(); await flush();
     expect(network.send).not.toHaveBeenCalled();
-    expect(deliveryStatus(first, Date.now(), true)).toContain('unconfirmed');
+    expect(deliveryStatus(first, Date.now(), true)).toBe('Server offline. This message was not sent.');
     await box.resend(first.id); await flush();
     expect(network.send).toHaveBeenCalledTimes(1);
     expect(rows.get(first.id)?.payload).toEqual(first.payload);
@@ -84,13 +87,22 @@ describe('durable foreground chat delivery', () => {
     network.send = vi.fn(async () => { throw new ApiError('chat_archived', 'Chat archived', 409); });
     start(); await box.enqueue(item()); await flush();
     expect(rows.get('one')?.blocked).toBe(true);
-    expect(deliveryStatus(rows.get('one')!, Date.now(), false)).toContain('Not delivered');
+    expect(deliveryStatus(rows.get('one')!, Date.now(), false)).toBe('Not sent: Chat archived');
     await box.enqueue(item('two')); await flush();
     expect(network.send).toHaveBeenCalledTimes(1);
   });
+  it('discards a refused message so the next one in that chat is sent, but never one still in flight', async () => {
+    network.send = vi.fn().mockRejectedValueOnce(new ApiError('chat_archived', 'Chat archived', 409))
+      .mockImplementation(async (row: OutboxItem) => accepted(row.id, { kind: 'run', runId: 'run', userMessageId: 'user' }));
+    start(); await box.enqueue(item()); await flush(); await box.enqueue(item('two')); await flush();
+    await box.discard('two'); expect(rows.has('two')).toBe(true);
+    await box.discard('one'); await flush();
+    expect(rows.has('one')).toBe(false);
+    expect(rows.get('two')?.receipt?.receipt.kind).toBe('run');
+  });
   it('quota failure rejects the save and does not attempt network delivery', async () => {
     storage.put = vi.fn(async () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); });
-    start(); await expect(box.enqueue(item())).rejects.toThrow('Quota exceeded');
+    start(); await expect(box.enqueue(item())).rejects.toBeInstanceOf(OutboxUnavailable);
     expect(network.send).not.toHaveBeenCalled();
   });
   it('reconciles an SSE acceptance even if the HTTP acknowledgement was lost', async () => {
@@ -99,13 +111,25 @@ describe('durable foreground chat delivery', () => {
     await box.reconcile('chat', ['one']); await box.tick();
     expect(rows.size).toBe(0); expect(network.send).toHaveBeenCalledTimes(1);
   });
-  it('does not deliver or expose previous-login items after a session change', async () => {
+  it('keeps unsent messages through an expired session and sends them after the next sign-in', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     start(); await box.enqueue(item()); await flush(); stop();
-    session.start('another-token', true); namespace = session.filesCacheNamespace()!;
+    session.clear();
+    start(); await flush(); expect(network.send).not.toHaveBeenCalled(); expect(rows.size).toBe(1); stop();
+    session.start('another-token', true);
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-    start(); await flush(); expect(box.snapshot()).toEqual([]); expect(network.send).not.toHaveBeenCalled();
-    expect(rows.size).toBe(1);
+    start(); await flush();
+    expect(network.send).toHaveBeenCalledTimes(1);
+    expect(rows.get('one')?.receipt?.receipt.kind).toBe('run');
+  });
+  it('says Connected once the server answers again, and discards everything on an explicit sign-out', async () => {
+    const waiting = { ...item(), attempts: 2 };
+    expect(deliveryStatus(waiting, waiting.windowStartedAt + 20_000, false)).toBe('Connected');
+    expect(deliveryStatus(item(), Date.now() + 20_000, false)).toBe('Working…');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    start(); await box.enqueue(item()); await flush();
+    await box.discardAll();
+    expect(rows.size).toBe(0); expect(box.snapshot()).toEqual([]);
   });
   it('retains foreground-only behavior and freezes the original context on retry', async () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
@@ -124,7 +148,7 @@ describe('outbox concurrency safety', () => {
         tails.set(name, next.catch(() => undefined)); return next;
       } } as unknown as LockManager);
     let acknowledge!: () => void;
-    network.send = vi.fn(row => new Promise(resolve => { acknowledge = () => resolve({ accepted: true, clientMessageId: row.id, receipt: { kind: 'run', runId: 'r', userMessageId: 'u' } }); }));
+    network.send = vi.fn((row: OutboxItem) => new Promise<MessageReceiptResponse>(resolve => { acknowledge = () => resolve(accepted(row.id, { kind: 'run', runId: 'r', userMessageId: 'u' })); }));
     start(); await box.enqueue(item()); await flush();
     expect(network.send).toHaveBeenCalledTimes(1);
     await box.enqueue(item('two'));

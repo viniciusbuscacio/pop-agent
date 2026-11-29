@@ -2,14 +2,33 @@ import type { MessageReceiptResponse } from '@pop-agent/shared';
 import { ApiError, apiRequest } from './api';
 import { session } from './session';
 import { healthMonitor } from './health';
-import { outboxStorage, type OutboxItem, type OutboxStorage } from './outbox-storage';
+import { OUTBOX_OWNER, outboxStorage, type OutboxItem, type OutboxStorage } from './outbox-storage';
+import { t } from '../i18n';
 
 export const DELIVERY_WINDOW_MS = 300_000;
+export const RECONNECT_NOTICE_MS = 15_000;
+/** Who may use the outbox right now: the signed-in owner, or nobody. */
+export function outboxOwner(): string | undefined {
+  return session.token() === undefined ? undefined : OUTBOX_OWNER;
+}
+export type DeliveryPhase = 'working' | 'reconnecting' | 'connected' | 'accepted' | 'refused' | 'expired';
+/**
+ * What the owner is told about one unsent message. Quiet for the first 15
+ * seconds, then "Trying to reconnect…", and only after the five-minute window
+ * a plain failure with Resend.
+ */
+export function deliveryPhase(item: OutboxItem, now: number, disconnected: boolean): DeliveryPhase {
+  if (item.receipt) return 'accepted';
+  if (item.blocked) return 'refused';
+  if (now >= item.deadline) return 'expired';
+  if (now - item.windowStartedAt < RECONNECT_NOTICE_MS) return 'working';
+  if (disconnected) return 'reconnecting';
+  return item.attempts > 0 ? 'connected' : 'working';
+}
 export function deliveryStatus(item: OutboxItem, now: number, disconnected: boolean): string {
-  if (item.receipt) return 'Accepted by server';
-  if (item.blocked) return `${item.uncertain ? 'Delivery unconfirmed' : 'Not delivered'} — ${item.error ?? 'needs attention'}`;
-  if (now >= item.deadline) return 'Delivery unconfirmed — saved on this device';
-  return disconnected && now - item.windowStartedAt >= 15_000 ? 'Trying to reconnect…' : 'Working…';
+  const phase = deliveryPhase(item, now, disconnected);
+  if (phase === 'refused') return t('chat.delivery.refused', { reason: item.error ?? t('chat.sendFailed') });
+  return t(`chat.delivery.${phase}`);
 }
 
 export interface OutboxTransport {
@@ -21,7 +40,7 @@ const transport: OutboxTransport = {
     const response = await apiRequest<{ ok: boolean; text?: string; message?: string }>('/transcribe', {
       method: 'POST', body: { dataUri: item.voice?.dataUri }, signal, localConnection: item.localConnection,
     }, { reconnectDelaysMs: [] });
-    if (!response.ok || response.text === undefined) throw new ApiError('transcription_failed', response.message ?? 'Transcription unavailable. Recording saved on this device.', 422);
+    if (!response.ok || response.text === undefined) throw new ApiError('transcription_failed', response.message ?? t('chat.delivery.transcriptionFailed'), 422);
     return response.text;
   },
   async send(item, signal) {
@@ -34,11 +53,14 @@ const transport: OutboxTransport = {
       : accepted?.kind === 'queued' ? Boolean(accepted.queuedMessageId)
       : accepted?.kind === 'llm_stopped' && Boolean(accepted.userMessageId);
     if (receipt?.accepted !== true || receipt.clientMessageId !== item.id || !valid) {
-      throw new Error('The server did not confirm delivery.');
+      throw new Error(t('chat.delivery.unconfirmed'));
     }
     return receipt;
   },
 };
+
+/** The device could not store the message (private mode, quota, blocked database). Nothing was saved. */
+export class OutboxUnavailable extends Error {}
 
 /** Owns only idempotent chat delivery, never arbitrary failed mutations. */
 export class Outbox {
@@ -63,7 +85,7 @@ export class Outbox {
       const items = await this.storage.list(namespace);
       if (this.namespace !== namespace) return;
       this.items = items; this.error = undefined; this.emit();
-    } catch { this.error = 'Local message storage is unavailable. Your pending messages have not been discarded.'; this.items = [...this.items]; this.emit(); }
+    } catch { this.error = t('chat.delivery.storageUnavailable'); this.items = [...this.items]; this.emit(); }
   }
   start(namespace: string, onAccepted: (item: OutboxItem) => void): () => void {
     this.namespace = namespace; this.active = true; this.observed.clear(); this.notified.clear(); this.onAccepted = onAccepted;
@@ -82,25 +104,47 @@ export class Outbox {
     };
   }
   async enqueue(item: OutboxItem): Promise<void> {
-    if (!this.active || this.namespace !== item.namespace || session.filesCacheNamespace() !== item.namespace) throw new Error('Sign in before saving a message.');
-    await this.locked(item.namespace, async () => {
-      const previous = await this.storage.list(item.namespace);
-      const createdAt = Math.max(item.createdAt, ...previous.map(entry => entry.createdAt + 1));
-      await this.storage.put(structuredClone({ ...item, createdAt }));
-    });
+    if (!this.active || this.namespace !== item.namespace || outboxOwner() !== item.namespace) throw new Error(t('chat.delivery.signedOut'));
+    try {
+      await this.locked(item.namespace, async () => {
+        const previous = await this.storage.list(item.namespace);
+        const createdAt = Math.max(item.createdAt, ...previous.map(entry => entry.createdAt + 1));
+        await this.storage.put(structuredClone({ ...item, createdAt }));
+      });
+    } catch (error) {
+      throw new OutboxUnavailable(error instanceof Error ? error.message : t('chat.delivery.storageUnavailable'));
+    }
     // Storage permission is advisory, not a prerequisite or guarantee.
     void navigator.storage?.persist?.().catch(() => undefined);
     await this.refresh();
     // Do not clear a new login's composer for an old in-flight write.
-    if (this.namespace !== item.namespace || session.filesCacheNamespace() !== item.namespace) throw new Error('Session changed. The message remains saved in the previous session.');
+    if (this.namespace !== item.namespace || outboxOwner() !== item.namespace) throw new Error(t('chat.delivery.signedOut'));
     void this.tick();
   }
   private current(namespace: string): boolean {
-    return this.active && this.namespace === namespace && session.filesCacheNamespace() === namespace && !document.hidden;
+    return this.active && this.namespace === namespace && outboxOwner() === namespace && !document.hidden;
   }
   private async locked<T>(namespace: string, action: () => Promise<T>): Promise<T | undefined> {
     if (navigator.locks) return navigator.locks.request(`pop-outbox:${namespace}`, action);
     return action(); // Permanent server receipt is the correctness boundary.
+  }
+  /** Explicit sign-out: unsent words do not stay behind on a device the owner left. */
+  async discardAll(): Promise<void> {
+    this.controllers.forEach(controller => controller.abort());
+    this.items = []; this.emit();
+    await this.storage.clear();
+  }
+  /** The owner gives up on one unsent message; later ones in that chat move on. */
+  async discard(id: string): Promise<void> {
+    const namespace = this.namespace;
+    if (!namespace) return;
+    await this.locked(`delivery:${namespace}`, async () => {
+      const item = (await this.storage.list(namespace)).find(entry => entry.id === id);
+      // Never while it may still be accepted: only a stopped delivery can be dropped.
+      if (!item || item.receipt || !(item.blocked === true || Date.now() >= item.deadline)) return;
+      await this.storage.remove(namespace, id);
+    });
+    await this.refresh(); void this.tick();
   }
   async resend(id: string): Promise<void> {
     const namespace = this.namespace;
@@ -151,7 +195,7 @@ export class Outbox {
         // Different chats progress independently even when one head is blocked.
         await Promise.all([...heads.values()].map(item => this.deliver(item)));
       });
-    } catch { this.error = 'Could not access pending messages on this device.'; }
+    } catch { this.error = t('chat.delivery.storageUnavailable'); }
     finally { this.running = false; await this.refresh(); }
   }
   private async deliver(original: OutboxItem): Promise<void> {
@@ -187,7 +231,7 @@ export class Outbox {
       const permanent = error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status);
       item = { ...item, attempts: item.attempts + 1, nextAttemptAt: Date.now() + Math.min(10_000, 1_000 * 2 ** Math.min(item.attempts, 4)),
         uncertain: original.uncertain === true || (!permanent && item.uncertain === true),
-        error: permanent ? error.message : 'Delivery not confirmed', ...(permanent ? { blocked: true } : {}) };
+        error: permanent ? error.message : t('chat.delivery.unconfirmed'), ...(permanent ? { blocked: true } : {}) };
       if (!this.observed.has(item.id)) await this.storage.put(item);
     } finally { clearTimeout(timer); this.controllers.delete(controller); }
   }

@@ -1074,10 +1074,23 @@ input must not wait on a network-held lock. Web Locks coordinate processing
 where available; the server receipt remains the duplicate-admission boundary.
 SSE/snapshot identity reconciles local bubbles without creating artificial runs.
 
-Outbox ownership follows the login namespace, isolated from later logins. Session
-expiration/logout pauses delivery; records remain quarantined under the prior
-namespace and are not automatically imported by a new login. A recovery UI for
-these records remains a release-acceptance gap, not a guarantee of resumed sends.
+The outbox belongs to the owner of the installation, not to one login: the
+product has a single owner and IndexedDB is per origin. An expired session
+pauses delivery and the next sign-in resumes the saved messages. The owner's own
+Sign out discards them, so unsent words do not stay on a device they left.
+
+Presentation is the existing Working indicator under the local bubble, in the
+string catalogue: Working…, then Trying to reconnect… after 15 seconds without
+the server, Connected once it answers again, and only after the five-minute
+window "Server offline. This message was not sent." with Resend. A stopped
+message (expired or refused) also offers Discard, after confirmation; a message
+that may still be accepted cannot be discarded. A later message says it waits
+only while an earlier one in that chat has stopped. The connection banner
+follows the same five-minute delay.
+
+A device that cannot store the message (private mode, quota, blocked database)
+sends it the direct way, as before the outbox; a recording is then transcribed
+and sent by the composer. The outbox is never a prerequisite for sending online.
 Cold offline startup requires a previously installed shell and remembered session.
 New conversations and non-message mutations still need the server. Device eviction
 and explicit browser data removal cannot be prevented by requesting persistence.

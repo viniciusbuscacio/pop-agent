@@ -16,7 +16,8 @@ import { session } from '../services/session';
 import { healthMonitor } from '../services/health';
 import { clientEnvironment } from '../services/api';
 import { selectedLocalConnection } from '../services/local-connection-selection';
-import { outbox, DELIVERY_WINDOW_MS } from '../services/outbox';
+import { outbox, outboxOwner, OutboxUnavailable, DELIVERY_WINDOW_MS } from '../services/outbox';
+import { t } from '../i18n';
 
 /**
  * Everything the chat UI reads. The interesting part is what happens between a
@@ -198,7 +199,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   async createChat() {
     const health = healthMonitor.getState();
-    if (navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline') throw new Error('Connect to the server to create a new conversation. Existing conversations can save messages on this device.');
+    if (navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline') throw new Error(t('chat.delivery.newChatOffline'));
     const chat = await chatsService.create();
     // SSE can beat the POST response, so creation is an upsert rather than an
     // append. The initiating client and every other client use the same path.
@@ -384,19 +385,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async deliver(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal', voice) {
-    const namespace = session.filesCacheNamespace();
+    const namespace = outboxOwner();
     const chat = get().chats.find(entry => entry.id === chatId);
-    if (!namespace || !chat) throw new Error('Open an existing conversation before saving a message.');
+    if (!namespace || !chat) throw new Error(t('chat.delivery.signedOut'));
     const now = Date.now();
     const id = crypto.randomUUID();
     const client = clientEnvironment();
-    await outbox.enqueue({
+    try { await outbox.enqueue({
       id, namespace, chatId, createdAt: now, windowStartedAt: now, deadline: now + DELIVERY_WINDOW_MS,
       payload: { clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
       localConnection: selectedLocalConnection() ?? null,
       client: { kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
       ...(voice ? { voice } : {}), attempts: 0, nextAttemptAt: now,
-    });
+    }); } catch (error) {
+      // A device that cannot store the message still sends it the direct way,
+      // as before the outbox existed. A recording goes back to the composer,
+      // which owns transcription on that path.
+      if (!(error instanceof OutboxUnavailable) || voice !== undefined) throw error;
+      await get().send(chatId, text, attachments, filePaths, delivery, executionMode);
+    }
   },
 
   async updateQueued(chatId, messageId, text, attachments = [], filePaths = []) {

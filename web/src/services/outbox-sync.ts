@@ -1,10 +1,9 @@
 import { useChatStore } from '../store/chat';
-import { session } from './session';
-import { outbox } from './outbox';
+import { outbox, outboxOwner } from './outbox';
 
 /** Delivery receipts never manufacture a live run; snapshots/SSE own execution. */
 export function startOutbox(): () => void {
-  const namespace = session.filesCacheNamespace();
+  const namespace = outboxOwner();
   if (!namespace) return () => undefined;
   const stop = outbox.start(namespace, item => {
     void useChatStore.getState().openChat(item.chatId, true).catch(() => undefined);
