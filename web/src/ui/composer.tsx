@@ -65,6 +65,7 @@ export function Composer({
   onSetModel,
   modelPickerRequest = 0,
   quoteRequest,
+  onVoiceDraft,
 }: {
   chatId: string;
   busy: boolean;
@@ -95,6 +96,11 @@ export function Composer({
   onSetModel: (model: string, provider: string) => Promise<void>;
   modelPickerRequest?: number;
   quoteRequest?: {chatId:string; text:string; id:string};
+  /**
+   * A recording that is being transcribed, for the chat to show at once as a
+   * voice note; undefined when it was sent or failed.
+   */
+  onVoiceDraft?: (recording: AttachmentDTO | undefined) => void;
 }) {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<AttachmentDTO[]>([]);
@@ -405,23 +411,39 @@ export function Composer({
   async function transcribe(dataUri: string, name: string): Promise<void> {
     voiceJob.current = true;
     setVoice('transcribing');
+    // The note has left the composer: whatever was typed or attached goes with
+    // it, the composer is free again, and the chat shows the recording while
+    // its words are being worked out.
+    const typed = textRef.current.trim();
+    const sentAttachments = attachmentsRef.current;
+    const sentMentions = mentionsRef.current;
+    persist('');
+    setAttachments([]);
+    setMentions([]);
+    onVoiceDraft?.({ name, type: /^data:([^;,]+)/.exec(dataUri)?.[1] ?? 'audio/webm', dataUri, voice: true });
+    // On failure nothing is lost: the words come back in front of anything
+    // typed meanwhile, and the tray is refilled unless it was reused.
+    const restore = (words: string): void => {
+      persist([words, textRef.current.trim()].filter((part) => part.length > 0).join('\n'));
+      setAttachments((current) => (current.length === 0 ? sentAttachments : current));
+      setMentions((current) => (current.length === 0 ? sentMentions : current));
+    };
+    autoSendRef.current = false;
     try {
       const result = await providersService.transcribe(dataUri);
       if (!result.ok || result.text === undefined) {
+        restore(typed);
         setNotice(t('chat.transcribeFailed', { message: result.message ?? '' }));
-        autoSendRef.current = false;
         return;
       }
-      const existing = textRef.current.trim();
-      const merged = existing.length > 0 ? `${existing}\n${result.text}` : result.text;
+      const merged = typed.length > 0 ? `${typed}\n${result.text}` : result.text;
       // A voice note is meant to be sent: the transcript (with any typed draft
       // in front of it) goes to the chat automatically (docs/specs/Spec-Pop-General.md §14).
-      autoSendRef.current = false;
       try {
         await onSend(
           merged,
-          withVoiceNote(attachmentsRef.current, mentionsRef.current.length, dataUri, name),
-          mentionsRef.current.map((m) => m.path),
+          withVoiceNote(sentAttachments, sentMentions.length, dataUri, name),
+          sentMentions.map((m) => m.path),
           'steer',
           executionMode,
         );
@@ -429,20 +451,18 @@ export function Composer({
         // The transcription succeeded; it is the send/queue that failed. Put
         // the merged words into the durable draft instead of misreporting a
         // transcription failure or dropping the voice note.
-        persist(merged);
+        restore(merged);
         setNotice(sendFailureNotice(error));
         return;
       }
       remember(merged);
-      setMentions([]);
-      persist('');
-      setAttachments([]);
     } catch {
+      restore(typed);
       setNotice(t('chat.transcribeFailed', { message: '' }));
-      autoSendRef.current = false;
     } finally {
       voiceJob.current = false;
       setVoice('idle');
+      onVoiceDraft?.(undefined);
     }
   }
 
@@ -523,7 +543,7 @@ export function Composer({
   }, [chatId]);
 
   const canSend =
-    text.trim().length > 0 || attachments.length > 0 || mentions.length > 0 || voice !== 'idle';
+    text.trim().length > 0 || attachments.length > 0 || mentions.length > 0 || voice === 'recording';
 
   async function submit(): Promise<void> {
     if (locked) return;
@@ -531,10 +551,6 @@ export function Composer({
     if (voice === 'recording') {
       autoSendRef.current = true;
       recorder.current?.stop();
-      return;
-    }
-    if (voice === 'transcribing') {
-      autoSendRef.current = true;
       return;
     }
     if (!canSend || sending) return;
@@ -880,7 +896,7 @@ export function Composer({
             event.target.value = '';
           }}
         />
-        {voice === 'idle' ? (
+        {voice !== 'recording' ? (
           <div className="relative min-w-0 flex-1">
           {slashMode === 'models' ? (
             <ModelMenu
@@ -937,20 +953,11 @@ export function Composer({
           </div>
         ) : (
           <div
-            data-testid={voice === 'recording' ? 'voice-recording' : 'voice-transcribing'}
+            data-testid="voice-recording"
             className="flex w-full items-center gap-2 rounded-2xl border border-[var(--accent)] bg-[var(--input-bg)] px-4 py-2.5 text-sm text-[var(--muted)] sm:flex-1"
           >
-            {voice === 'recording' ? (
-              <>
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--danger)]" aria-hidden="true" />
-                <RecordingTimer />
-              </>
-            ) : (
-              <>
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--muted)]" aria-hidden="true" />
-                {t('chat.transcribing')}
-              </>
-            )}
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--danger)]" aria-hidden="true" />
+            <RecordingTimer />
           </div>
         )}
 

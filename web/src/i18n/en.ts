@@ -229,7 +229,6 @@ export const en = {
   'chat.voiceUnavailable': 'The recording is not loaded on this device yet.',
   'chat.micUnavailable': 'The microphone is not available in this browser.',
   'chat.micFailed': 'Recording failed.',
-  'chat.transcribing': 'Transcribing…',
   'voice.model': 'Voice model (whisper)',
   'voice.hint': 'Bigger is more accurate and slower. Runs on your server, no tokens.',
   'voice.notInstalled': 'downloads on select',

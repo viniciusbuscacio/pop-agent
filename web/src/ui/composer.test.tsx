@@ -32,6 +32,7 @@ function renderComposer(
     chatId?: string;
     onSend?: ReturnType<typeof vi.fn>;
     onUpdateQueued?: ReturnType<typeof vi.fn>;
+    onVoiceDraft?: (recording: unknown) => void;
   } = {},
 ) {
   const onSend = props.onSend ?? vi.fn().mockResolvedValue(undefined);
@@ -624,6 +625,44 @@ describe('pending message composition', () => {
 
     expect(await screen.findByText('Wait for the current audio note to finish transcribing.')).toBeTruthy();
     await waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+  });
+
+  it('hands the recording to the chat while it is transcribed and keeps the composer usable', async () => {
+    let finish: (value: { ok: boolean; text: string }) => void = () => undefined;
+    vi.spyOn(providersService, 'transcribe').mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const onVoiceDraft = vi.fn();
+    const { onSend } = renderComposer({ onVoiceDraft });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'typed first' } });
+
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [new File(['audio'], 'memo.webm', { type: 'audio/webm' })] },
+    });
+
+    await waitFor(() => expect(onVoiceDraft).toHaveBeenCalledOnce());
+    expect(onVoiceDraft.mock.calls[0]?.[0]).toMatchObject({ name: 'memo.webm', type: 'audio/webm', voice: true });
+    // No "Transcribing" state: the composer is empty and ready for the next message.
+    expect(screen.getByRole('textbox')).toHaveProperty('value', '');
+
+    finish({ ok: true, text: 'spoken words' });
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend.mock.calls[0]?.[0]).toBe('typed first\nspoken words');
+    await waitFor(() => expect(onVoiceDraft).toHaveBeenLastCalledWith(undefined));
+  });
+
+  it('gives the typed words back when the transcription fails', async () => {
+    vi.spyOn(providersService, 'transcribe').mockResolvedValue({ ok: false, message: 'no key' });
+    const onVoiceDraft = vi.fn();
+    const { onSend } = renderComposer({ onVoiceDraft });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'typed first' } });
+
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [new File(['audio'], 'memo.webm', { type: 'audio/webm' })] },
+    });
+
+    expect(await screen.findByText('Could not transcribe: no key')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'typed first');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onVoiceDraft).toHaveBeenLastCalledWith(undefined);
   });
 
   it('sends a transcribed audio file as a voice note carrying its recording', async () => {

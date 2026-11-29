@@ -4,7 +4,7 @@ import type { ContextAction } from '../ui/action-surface';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BackButton, Pressable, ContextMenu, MenuItem, NavigationArrowIcon } from '../ui/controls';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { ProviderStatusDTO, QueuedMessageDTO } from '@pop-agent/shared';
+import type { AttachmentDTO, ProviderStatusDTO, QueuedMessageDTO } from '@pop-agent/shared';
 import { t } from '../i18n';
 import { chatsService } from '../services/chats';
 import { ensureChat } from '../services/client-sync';
@@ -55,6 +55,9 @@ export function ChatPage() {
   const [editingPendingId, setEditingPendingId] = useState<string | undefined>(undefined);
   const editRequest = pending.find((message) => message.id === editingPendingId);
   const [queueActionError, setQueueActionError] = useState(false);
+  // A recording still being transcribed: shown at once, like a sent voice note.
+  const [voiceDraft, setVoiceDraft] = useState<{ chatId: string; recording: AttachmentDTO }>();
+  const voicePending = voiceDraft?.chatId === chatId ? voiceDraft.recording : undefined;
   // Local command output belongs to the visible transcript, but not to the
   // durable conversation sent back to the model.
   const [localSystemMessages, setLocalSystemMessages] = useState<{
@@ -380,7 +383,7 @@ export function ChatPage() {
           className="relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
           style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
         >
-          {messages?.length === 0 && live === undefined && pending.length === 0 && localSystemMessages.length === 0 ? (
+          {messages?.length === 0 && live === undefined && pending.length === 0 && voicePending === undefined && localSystemMessages.length === 0 ? (
           <div
             data-testid="empty-chat-icon"
             aria-hidden="true"
@@ -456,6 +459,14 @@ export function ChatPage() {
               </div>
             </div>
           ))}
+
+          {voicePending !== undefined ? (
+            <div data-testid="message-voice-pending">
+              <ChatMessage
+                message={{ role: 'user', content: '', thinking: '', tools: [], attachments: [voicePending] }}
+              />
+            </div>
+          ) : null}
 
           {queueActionError ? (
             <p role="alert" className="text-sm text-[var(--danger)]">
@@ -537,6 +548,9 @@ export function ChatPage() {
       <div data-testid="run-status-slot" className="h-7 shrink-0">
         {live !== undefined ? (
           <RunStatusLine status={confirm === undefined ? live.status : 'approval'} />
+        ) : voicePending !== undefined ? (
+          // The note's words are being worked out: the same sign as a run.
+          <RunStatusLine status="running" />
         ) : compacting ? (
           <CompactProgress />
         ) : null}
@@ -561,6 +575,10 @@ export function ChatPage() {
           updateQueued(chatId, messageId, text, attachments, filePaths)
         }
         onEditingDone={() => setEditingPendingId(undefined)}
+        onVoiceDraft={(recording) => {
+          if (recording !== undefined) jumpToLatest();
+          setVoiceDraft(recording === undefined ? undefined : { chatId, recording });
+        }}
         onStop={() => void stop(chatId)}
         onNewChat={() => {
           void createChat().then((created) => void navigate(`/chat/${created.id}`));

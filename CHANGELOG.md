@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.11 — 2026-11-29
+
+Web only; client components stay at 0.2.107. Built and installed locally, not published.
+
+- A voice note now appears in the chat the moment it is sent, with the usual Working indicator while its words are worked out, instead of a "Transcribing…" box in the composer. The composer is free for the next message meanwhile; if transcription fails, what was typed comes back.
+
 ## 0.4.10 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

@@ -508,6 +508,17 @@ While recording, the composer offers two controls, as a messenger does:
 nothing, and **Send voice note**, which stops and sends. There is no separate
 Stop control for a recording.
 
+There is no "transcribing" state in the composer. As soon as a recording (or an
+attached audio file) is handed to transcription, whatever was typed or attached
+leaves the composer with it, the composer is empty and usable again, and the
+chat shows the recording at once as a voice note bubble with the ordinary
+`Working…` run status line beneath the transcript. That bubble is local to the
+device and has no transcript arrow yet. When the words arrive the message is
+sent and the real bubble replaces it. If transcription or the send fails, the
+local bubble disappears, the notice says why, and the words come back into the
+composer in front of anything typed meanwhile; the attachment tray is refilled
+unless it was reused.
+
 A voice note is sent as a message whose text is the transcript and which
 carries the recording itself as an attachment flagged `voice`. The flag is
 honoured only on an `audio/*` payload. The transcript bubble shows such a
