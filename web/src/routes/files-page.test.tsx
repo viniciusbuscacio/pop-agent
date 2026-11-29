@@ -69,7 +69,7 @@ it('canceling confirmation does not delete; a partial failure retains only faile
   expect(screen.getByRole('checkbox', { name: 'a.md' })).toHaveProperty('checked', true);
   expect(screen.getByRole('checkbox', { name: 'b.md' })).toHaveProperty('checked', false);
   expect(mocks.undo).toHaveBeenCalledWith([expect.objectContaining({ originalPath: 'b.md' })]);
-  expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('1 item(s)'));
+  expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('1 item could not'));
 });
 it('prevents double submission while deleting', async () => {
   let finish!: () => void;

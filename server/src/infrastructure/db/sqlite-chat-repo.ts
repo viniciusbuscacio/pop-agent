@@ -8,6 +8,7 @@ import type {
   ToolRecord,
 } from '../../domain/chat/chat.js';
 import type { ChatRepo } from '../../application/ports/chat-repo.js';
+import { chatPreview } from '../../domain/chat/chat.js';
 import { entityId } from '../../domain/ids.js';
 import type { Db } from './types.js';
 
@@ -79,7 +80,7 @@ export class SqliteChatRepo implements ChatRepo {
       )
       .all(options.archived ? 1 : 0) as (ChatRow & { preview: string })[];
 
-    return rows.map((row) => ({ ...toChat(row), preview: row.preview }));
+    return rows.map((row) => ({ ...toChat(row), preview: chatPreview(row.preview) }));
   }
 
   rename(id: string, title: string): void {

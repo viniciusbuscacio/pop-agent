@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.14 — 2026-11-29
+
+Server and web; client components stay at 0.2.107. Built and installed locally, not published.
+
+- Settings on a wide screen no longer has a third, page-level scrollbar that led into empty space: only the index and the open section scroll.
+- The chat list shows the last message as plain words instead of raw Markdown (asterisks, backticks, table pipes), and no longer carries whole messages to the browser for it.
+- Counts read naturally: "1 file", "2 files", "1 day left" instead of "file(s)" and "day(s)".
+- The row menus of folders, files and skills are announced as "Folder options", "File options" and "Skill options" instead of "Conversation options".
+
 ## 0.4.13 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

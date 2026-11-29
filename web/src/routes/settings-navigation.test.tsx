@@ -54,6 +54,9 @@ describe('Settings navigation', () => {
     expect(screen.getByTestId('settings-scroll').className).toContain('md:overflow-y-hidden');
     expect(screen.getByRole('navigation', { name: 'Settings' }).className).toContain('md:overflow-y-auto');
     expect(screen.getByTestId('settings-content').className).toContain('md:overflow-y-auto');
+    // Positioned scrollers, so hidden labels inside them cannot stretch the page.
+    expect(screen.getByRole('navigation', { name: 'Settings' }).className).toContain('relative');
+    expect(screen.getByTestId('settings-content').className).toContain('relative');
     expect(screen.getByTestId('settings-search')).toBe(screen.getByRole('searchbox', { name: 'Search settings' }));
 
     await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'push');

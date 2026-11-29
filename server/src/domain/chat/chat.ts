@@ -117,3 +117,25 @@ export interface MessageClient {
 }
 
 export const DEFAULT_CHAT_TITLE = 'New chat';
+
+const PREVIEW_LENGTH = 240;
+
+/**
+ * One line of plain words for the chat list. Messages are Markdown; shown raw,
+ * the list reads as asterisks, pipes and backticks.
+ */
+export function chatPreview(content: string): string {
+  const plain = content
+    .slice(0, PREVIEW_LENGTH * 4)
+    .replace(/```[^\n]*\n?/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*$/gm, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|[.,;:!?)]|$)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return plain.length > PREVIEW_LENGTH ? `${plain.slice(0, PREVIEW_LENGTH).trimEnd()}…` : plain;
+}

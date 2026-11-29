@@ -194,8 +194,11 @@ export function SettingsPage() {
   // Phones scroll the whole page. Wide screens keep the header in place and
   // scroll the index and the open section independently, so a long section
   // never carries the index out of view.
+  // Both panes are `relative`: a visually hidden label is absolutely
+  // positioned, and without a positioned scroller it is laid out against the
+  // page instead, which then grows a scrollbar of its own into empty space.
   return (
-    <div data-testid="settings-scroll" className="h-dvh max-w-full overflow-x-clip overflow-y-auto md:flex md:flex-col md:overflow-y-hidden">
+    <div data-testid="settings-scroll" className="relative h-dvh max-w-full overflow-x-clip overflow-y-auto md:flex md:flex-col md:overflow-y-hidden">
       <header
         data-testid="settings-header"
         className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--bg)] p-3"
@@ -237,7 +240,7 @@ export function SettingsPage() {
         <main
           data-testid="settings-content"
           ref={content}
-          className={section === undefined ? 'hidden min-w-0 max-w-full md:block md:overflow-y-auto' : 'min-w-0 max-w-full p-4 md:overflow-y-auto md:p-6'}
+          className={section === undefined ? 'relative hidden min-w-0 max-w-full md:block md:overflow-y-auto' : 'relative min-w-0 max-w-full p-4 md:overflow-y-auto md:p-6'}
         >
           {section === undefined ? (
             <div className="flex min-h-[60dvh] items-center justify-center p-8 text-center text-sm text-[var(--muted)]">
@@ -284,7 +287,7 @@ function SettingsIndex({
   })).filter((group) => group.entries.length > 0);
 
   return (
-    <nav aria-label={t('shell.settings')} className={`${className} min-w-0 max-w-full border-[var(--border)] p-4 md:overflow-y-auto md:border-r md:p-5`}>
+    <nav aria-label={t('shell.settings')} className={`${className} relative min-w-0 max-w-full border-[var(--border)] p-4 md:overflow-y-auto md:border-r md:p-5`}>
       <SearchField
         id="settings-search"
         data-testid="settings-search"

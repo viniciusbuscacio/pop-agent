@@ -263,7 +263,9 @@ wide screen, index and destination share a 98%-viewport split view and Back
 returns to the chat/explorer that opened Settings. In that split view the
 header stays in place and the index and the destination scroll independently,
 each in its own pane, so a long destination never carries the index out of
-view; opening a destination starts it at its top. On a phone the page scrolls
+view; opening a destination starts it at its top. The page itself never
+scrolls there: both panes are positioned scroll containers, so visually hidden
+labels inside them cannot extend the document. On a phone the page scrolls
 as one. Route state is preferred;
 the session's last active chat is the fallback after reload/direct entry.
 
