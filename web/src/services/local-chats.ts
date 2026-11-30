@@ -1,15 +1,15 @@
 import type { ChatDTO } from '@pop-agent/shared';
 import { chatsService } from './chats';
+import { ApiError } from './api';
+import { session } from './session';
+import { useNotificationsStore } from '../store/notifications';
+import { t } from '../i18n';
 
-/**
- * Conversations started while the server was unreachable. The id is made here
- * and the server adopts it later, so messages saved for the conversation never
- * need re-addressing. Kept in localStorage: a handful of small records that
- * must survive a reload in the lift.
- */
+/** Locally started conversations keep their id when the server adopts them. */
 const KEY = 'pop-agent.localChats';
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-const creating = new Map<string, Promise<ChatDTO>>();
+const creating = new Map<string, { generation: number; promise: Promise<void>; controller: AbortController }>();
+let lifetime = 0;
 let adopted: (chat: ChatDTO) => void = () => undefined;
 
 function read(): ChatDTO[] {
@@ -24,6 +24,17 @@ function write(chats: ChatDTO[]): void {
 let cache: ChatDTO[] | undefined;
 const all = (): ChatDTO[] => (cache ??= read());
 
+/** One caller's deadline must not cancel adoption shared with another caller. */
+function waitFor(promise: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', abort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 export const localChats = {
   list: (): ChatDTO[] => all(),
   has: (id: string): boolean => all().some(chat => chat.id === id),
@@ -37,20 +48,69 @@ export const localChats = {
     cache = [...all(), chat]; write(cache);
     return chat;
   },
-  /** Creates the conversation on the server under its local id; safe to repeat. */
-  async ensure(id: string, signal?: AbortSignal): Promise<void> {
+  /** An authoritative snapshot/event already owns this id, including deletion. */
+  forget(id: string): void {
     if (!localChats.has(id)) return;
+    cache = all().filter(entry => entry.id !== id); write(cache);
+  },
+  /** Creates once per id/session, including completion effects. Safe to repeat. */
+  async ensure(id: string, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const generation = session.generation();
+    const started = lifetime;
     let pending = creating.get(id);
-    if (pending === undefined) {
-      pending = chatsService.create(id, signal).finally(() => creating.delete(id));
+    if (pending && pending.generation !== generation) {
+      pending.controller.abort();
+      creating.delete(id);
+      pending = undefined;
+    }
+    if (!pending) {
+      if (!localChats.has(id)) return;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      const current = () => generation === session.generation() && !controller.signal.aborted;
+      const promise = chatsService.create(id, controller.signal).then(chat => {
+        if (!current()) throw new DOMException('Session ended', 'AbortError');
+        // SSE (possibly followed by rename/archive/delete) may beat this reply.
+        if (localChats.has(id)) {
+          localChats.forget(id);
+          adopted(chat);
+        }
+      }).catch((error: unknown) => {
+        if (current() && error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status)) {
+          useNotificationsStore.getState().notify(error.message, {
+            label: t('chat.tryAgain'), run: () => {
+              if (generation === session.generation()) return localChats.adopt(id);
+            },
+          });
+        }
+        throw error;
+      }).finally(() => {
+        clearTimeout(timer);
+        if (creating.get(id)?.promise === promise) creating.delete(id);
+      });
+      pending = { generation, promise, controller };
       creating.set(id, pending);
     }
-    const chat = await pending;
-    cache = all().filter(entry => entry.id !== id); write(cache);
-    adopted(chat);
+    await waitFor(pending.promise, signal);
+    if (generation !== session.generation() || started !== lifetime) throw new DOMException('Session ended', 'AbortError');
+  },
+  /** Background failure retains the local record; permanent refusals get a retry notice. */
+  async adopt(id: string): Promise<void> {
+    await localChats.ensure(id).catch(() => undefined);
   },
   async ensureAll(): Promise<void> {
-    for (const chat of [...all()]) await localChats.ensure(chat.id).catch(() => undefined);
+    const generation = session.generation();
+    const started = lifetime;
+    for (const chat of [...all()]) {
+      await localChats.adopt(chat.id);
+      if (generation !== session.generation() || started !== lifetime) return;
+    }
   },
-  clear(): void { cache = []; write(cache); },
+  pause(): void {
+    lifetime++;
+    for (const pending of creating.values()) pending.controller.abort();
+    creating.clear();
+  },
+  clear(): void { localChats.pause(); cache = []; write(cache); },
 };

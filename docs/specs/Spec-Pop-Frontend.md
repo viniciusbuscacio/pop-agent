@@ -1098,9 +1098,24 @@ A device that cannot store the message (private mode, quota, blocked database)
 sends it the direct way, as before the outbox; a recording is then transcribed
 and sent by the composer. The outbox is never a prerequisite for sending online.
 Cold offline startup requires a previously installed shell and remembered session.
-New chat works offline: the client makes the conversation id, lists the
-conversation from localStorage and `POST /v1/chats {id}` adopts it idempotently
-before its first message is delivered or as soon as the server is healthy.
+New chat is always local-first, online or offline: the client makes the
+conversation id, lists it and seeds its empty transcript immediately so navigation
+never waits for a health probe or network response. Persist the local record in
+localStorage (memory-only if storage is unavailable). When reachable, start
+`POST /v1/chats {id}` adoption in the background immediately, even if health has
+not changed; otherwise adopt on recovery. The server assigns its usual numbered
+title and adopts the same id idempotently. Concurrent adoption and message delivery
+share one bounded adoption attempt. Both outbox delivery and direct-send fallback
+must ensure adoption before sending. Server-backed rename, delete, archive, pin,
+model/mode selection, session commands and bulk chat mutations also wait for
+adoption; they do not become offline mutation queues.
+
+Failed adoption retains the local conversation for a later attempt. Permanent
+server refusals surface through an actionable retry notice, not a silently lost
+conversation. Reconciliation must not remove a newly created/adopted chat using a
+list response started before that change, nor overwrite newer server events with
+a delayed adoption response. Session teardown discards late adoption results and
+prevents waiting mutations from continuing into the next login.
 The New chat button and conversation rows stay usable while disconnected.
 A tap on anything else while disconnected shows the toast "Server offline" (at
 most every four seconds), since the banner stays silent for five minutes.

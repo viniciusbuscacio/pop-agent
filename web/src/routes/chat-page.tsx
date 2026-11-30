@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { AttachmentDTO, ProviderStatusDTO, QueuedMessageDTO } from '@pop-agent/shared';
 import { t } from '../i18n';
 import { chatsService } from '../services/chats';
+import { localChats } from '../services/local-chats';
 import { ensureChat } from '../services/client-sync';
 import { SnapshotLoading } from '../ui/snapshot-loading';
 import { providersService } from '../services/providers';
@@ -607,6 +608,7 @@ export function ChatPage() {
           const isCompact = command === 'compact';
           if (isCompact) setCompacting(true);
           try {
+            await localChats.ensure(chatId);
             if (command === 'fork' && argument.trim().length === 0) {
               const { points } = await chatsService.forkPoints(chatId);
               const message = points.length === 0

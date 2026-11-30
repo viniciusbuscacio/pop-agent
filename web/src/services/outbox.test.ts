@@ -5,6 +5,8 @@ import type { MessageReceiptResponse } from '@pop-agent/shared';
 import { Outbox, OutboxUnavailable, DELIVERY_WINDOW_MS, deliveryStatus, retryDelay, type OutboxTransport } from './outbox';
 import { OUTBOX_OWNER, type OutboxItem, type OutboxStorage } from './outbox-storage';
 import { session } from './session';
+import { localChats } from './local-chats';
+import { chatsService } from './chats';
 
 vi.mock('./health', () => ({ healthMonitor: { subscribe: () => () => undefined, reportUnreachable: vi.fn() } }));
 
@@ -41,9 +43,47 @@ beforeEach(() => {
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
 });
-afterEach(() => { stop(); session.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { stop(); localChats.clear(); session.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('durable foreground chat delivery', () => {
+  it('clears local chat metadata before a delayed sign-out storage clear', async () => {
+    const old = localChats.start('Old session');
+    let finish!: () => void;
+    storage.clear = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const clearing = box.discardAll();
+    expect(localChats.has(old.id)).toBe(false);
+    session.start('next-session', false);
+    const next = localChats.start('Next session');
+    finish();
+    await clearing;
+    expect(localChats.has(next.id)).toBe(true);
+  });
+  it('still clears local chat metadata if sign-out storage clearing fails', async () => {
+    const chat = localChats.start('New chat');
+    storage.clear = vi.fn(async () => { throw new Error('Storage denied'); });
+    await expect(box.discardAll()).rejects.toThrow('Storage denied');
+    expect(localChats.has(chat.id)).toBe(false);
+  });
+  it('waits for an in-flight same-id background adoption before sending queued input', async () => {
+    const chat = localChats.start('New chat');
+    let finish!: (value: typeof chat) => void;
+    const create = vi.spyOn(chatsService, 'create').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const adoption = localChats.adopt(chat.id);
+    network.ensureChat = (id, signal) => localChats.ensure(id, signal);
+    start();
+    await box.enqueue({ ...item(), chatId: chat.id });
+    await flush();
+    expect(network.send).not.toHaveBeenCalled();
+    expect(rows.has('one')).toBe(true);
+    finish(chat);
+    await adoption;
+    await flush();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(chat.id, expect.any(AbortSignal));
+    expect(network.send).toHaveBeenCalledTimes(1);
+    expect(rows.get('one')?.receipt?.accepted).toBe(true);
+    localChats.clear();
+  });
   it('commits text/photos/mode/origin before sending and never resends accepted input', async () => {
     network.send = vi.fn(async (row: OutboxItem) => {
       expect(rows.get(row.id)?.payload).toEqual(row.payload);

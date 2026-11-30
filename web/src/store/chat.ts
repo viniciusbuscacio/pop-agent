@@ -183,7 +183,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { chats } = await chatsService.list(false, signal);
     if (generation !== session.generation() || signal?.aborted || revision !== listRead) return;
     if (events !== listEvents) throw new Error('Chat list changed during synchronization');
-    // A conversation started offline is not on the server yet; keep it listed.
+    // A locally started conversation may not be on the server yet.
+    for (const chat of chats) localChats.forget(chat.id);
     const known = new Set(chats.map(chat => chat.id));
     set({ chats: [...localChats.list().filter(chat => !known.has(chat.id)), ...chats], listsLoaded: true });
     void chatCache.putLists(chats, get().archived);
@@ -196,23 +197,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { chats } = await chatsService.list(true, signal);
     if (generation !== session.generation() || signal?.aborted || revision !== archiveRead) return;
     if (events !== listEvents) throw new Error('Archived list changed during synchronization');
+    for (const chat of chats) localChats.forget(chat.id);
     set({ archived: chats });
     void chatCache.putLists(get().chats, chats);
   },
 
   async createChat() {
-    const health = healthMonitor.getState();
-    const disconnected = navigator.onLine === false || health.kind === 'offline' || health.kind === 'device-offline';
-    // Without the server the conversation starts here under an id the server
-    // adopts later; a request that dies on the way (not a refusal) does the same.
-    const chat = disconnected
-      ? localChats.start(t('shell.newChat'))
-      : await chatsService.create().catch((error: unknown) => {
-          if (error instanceof ApiError) throw error;
-          return localChats.start(t('shell.newChat'));
-        });
-    // SSE can beat the POST response, so creation is an upsert rather than an
-    // append. The initiating client and every other client use the same path.
+    // Navigation never waits for health probes or the create POST.
+    const chat = localChats.start(t('shell.newChat'));
+    listEvents++;
     // A chat created by this client is known to have an empty transcript. Seed
     // that projection before navigation so ChatPage does not flash the generic
     // snapshot skeleton while its background revision check catches up. Keep a
@@ -223,6 +216,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ? { ...state.messages, [chat.id]: [] }
         : state.messages,
     }));
+    const health = healthMonitor.getState();
+    if (navigator.onLine !== false && health.kind !== 'offline' && health.kind !== 'device-offline') {
+      void localChats.adopt(chat.id);
+    }
     return chat;
   },
 
@@ -351,6 +348,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async send(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal') {
+    await localChats.ensure(chatId);
     // The server owns the race: this tab may believe the chat is idle while a
     // phone has just started a run. POST either starts now or appends to the
     // durable FIFO, never returning a transient run_in_progress to the client.
@@ -473,11 +471,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async rename(chatId, title) {
+    await localChats.ensure(chatId);
     const updated = await chatsService.patch(chatId, { title });
+    listEvents++;
     set((state) => ({ chats: state.chats.map((chat) => (chat.id === chatId ? updated : chat)) }));
   },
 
   async setArchived(chatId, archived) {
+    await localChats.ensure(chatId);
     const generation = session.generation();
     await chatsService.patch(chatId, { archived });
     if (generation !== session.generation()) return;
@@ -489,7 +490,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async setPinned(chatId, pinned) {
+    await localChats.ensure(chatId);
     const updated = await chatsService.patch(chatId, { pinned });
+    listEvents++;
     // SSE may beat the PATCH response. Both paths are idempotent and use the
     // same pinned-first ordering, so the initiating device needs no refetch.
     set((state) => ({
@@ -499,6 +502,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async archiveOthers(keepChatId) {
+    await Promise.all(localChats.list().map(chat => localChats.ensure(chat.id)));
     const { archived } = await chatsService.archiveOthers(keepChatId);
     // Reload rather than moving the local snapshot: another device may have
     // created or archived a chat since this sidebar last came to the front.
@@ -507,6 +511,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async deleteOthers(keepChatId) {
+    await Promise.all(localChats.list().map(chat => localChats.ensure(chat.id)));
     const candidates = get().chats
       .filter((chat) => chat.id !== keepChatId && !chat.pinned)
       .map((chat) => chat.id);
@@ -534,6 +539,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async setModel(chatId, model, provider) {
+    await localChats.ensure(chatId);
     // The pair is the identity (docs/specs/Spec-Pop-General.md §15): they always travel together.
     const updated = await chatsService.patch(chatId, { model, provider });
     set((state) => ({
@@ -543,6 +549,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async setExecutionMode(chatId, executionMode) {
+    await localChats.ensure(chatId);
     const known = [...get().chats, ...get().archived].find((chat) => chat.id === chatId);
     const previous = known?.executionMode ?? 'normal';
     // Immediate locally, then the server's SSE echo makes every other device
@@ -587,6 +594,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async remove(chatId) {
+    await localChats.ensure(chatId);
     try {
       await chatsService.remove(chatId);
     } catch (error) {
@@ -598,6 +606,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // (Vinicius, 05/08). Everything else is a real failure and rethrows.
       if (!(error instanceof ApiError) || error.code !== 'not_found') throw error;
     }
+    listEvents++;
     deleteQueuedMessage(chatId);
     void chatCache.remove(chatId);
     set((state) => ({
@@ -620,12 +629,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
         else snapshot.overflow = true;
       }
       if (event.kind === 'chat-deleted') deletedChats.add(event.chatId);
-      if (event.kind.startsWith('chat-') || event.kind === 'title') listEvents++;
+      if (event.kind.startsWith('chat-') || event.kind === 'title') {
+        listEvents++;
+        // Any authoritative chat mutation supersedes an in-flight adoption
+        // reply, even if this SSE connection missed the original create event.
+        localChats.forget(event.chatId);
+      }
     }
     if (event.kind === 'chat-created') {
       set((state) => ({
-        chats: upsertChat(state.chats, event.chat),
-        archived: state.archived.filter((chat) => chat.id !== event.chatId),
+        chats: event.chat.archived ? state.chats.filter(chat => chat.id !== event.chatId) : upsertChat(state.chats, event.chat),
+        archived: event.chat.archived ? upsertChat(state.archived, event.chat) : state.archived.filter(chat => chat.id !== event.chatId),
       }));
       return;
     }

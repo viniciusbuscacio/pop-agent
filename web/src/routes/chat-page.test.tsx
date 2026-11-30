@@ -6,6 +6,7 @@ import type { ChatDTO, MessageDTO } from '@pop-agent/shared';
 import { ChatPage } from './chat-page';
 import { useChatStore } from '../store/chat';
 import { syncQueue } from '../services/sync-queue';
+import { localChats } from '../services/local-chats';
 
 vi.mock('../services/api', () => ({
   apiRequest: vi.fn(async (path: string) => {
@@ -219,6 +220,19 @@ describe('chat transcript', () => {
     expect(screen.getAllByTestId('chat-message').map((row) => row.textContent)).toEqual([
       'Provider: openai-codex · Model: gpt-5.6-sol', 'Finished answer',
     ]);
+  });
+
+  it('waits for adoption before invoking a session command in a new chat', async () => {
+    let adopted!: () => void;
+    const ensure = vi.spyOn(localChats, 'ensure').mockReturnValue(new Promise(resolve => { adopted = resolve; }));
+    runSessionCommand.mockResolvedValue({ kind: 'info', message: 'Session info' });
+    renderPage();
+    await screen.findByTestId('empty-chat-icon');
+    fireEvent.click(screen.getByTestId('composer-info'));
+    expect(ensure).toHaveBeenCalledWith(chat.id);
+    expect(runSessionCommand).not.toHaveBeenCalled();
+    await act(async () => { adopted(); });
+    await waitFor(() => expect(runSessionCommand).toHaveBeenCalledWith(chat.id, 'info', ''));
   });
 
   it('renders /info output locally through the native command service without persisting history', async () => {

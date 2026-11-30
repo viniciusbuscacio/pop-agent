@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New chat opens immediately both online and offline, without waiting for the
+  server. Background adoption keeps the same conversation ID; sends and chat
+  mutations wait for adoption, and delayed responses cannot undo newer chat
+  events or repopulate a signed-out session. Failed adoption keeps the local
+  conversation, with a retry notice for server refusals.
+
 - Correct offline Skill Router reports: explicit historical status/mode classes,
   conservative exact-package comparison, latest active-package operation, and a
   concise Portuguese summary with partial-review counts instead of misleading

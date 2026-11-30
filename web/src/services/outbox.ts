@@ -150,8 +150,10 @@ export class Outbox {
   async discardAll(): Promise<void> {
     this.controllers.forEach(controller => controller.abort());
     this.items = []; this.emit();
-    await this.storage.clear();
+    // Clear local chat metadata synchronously too: storage failure or a delayed
+    // IndexedDB clear must not retain it, or erase a later login's new chats.
     localChats.clear();
+    await this.storage.clear();
   }
   /** The owner gives up on one unsent message; later ones in that chat move on. */
   async discard(id: string): Promise<void> {

@@ -25,7 +25,7 @@ export const chatsService = {
     return apiRequest<ChatListResponse>(`/chats?archived=${String(archived)}`, signal ? { signal } : {});
   },
 
-  /** With an id: adopt a conversation started offline. Repeating it returns the same chat. */
+  /** With an id: adopt a locally started conversation. Repeating it returns the same chat. */
   create(id?: string, signal?: AbortSignal): Promise<ChatDTO> {
     return apiRequest<ChatDTO>('/chats', { method: 'POST', ...(id === undefined ? {} : { body: { id } }), ...(signal ? { signal } : {}) });
   },

@@ -1,22 +1,29 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StreamEvent } from '@pop-agent/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatDTO, StreamEvent } from '@pop-agent/shared';
 import { useChatStore } from './chat';
+import { localChats } from '../services/local-chats';
+import { healthMonitor } from '../services/health';
+import { session } from '../services/session';
 
 const create = vi.fn();
+const remove = vi.fn();
+const list = vi.fn();
 const send = vi.fn();
 const stop = vi.fn();
 const updateQueue = vi.fn();
 const cancelQueue = vi.fn();
 const patch = vi.fn();
 const archiveOthers = vi.fn();
+const deleteOthers = vi.fn();
 const messagesBody: { value: unknown } = { value: { messages: [] } };
 // What the server would answer after any patch: the two lists, post-change.
 const listBody: { active: unknown[]; archived: unknown[] } = { active: [], archived: [] };
 
 vi.mock('../services/chats', () => ({
   chatsService: {
-    create: () => create() as Promise<unknown>,
+    create: (id?: string, signal?: AbortSignal) => create(id, signal) as Promise<unknown>,
+    remove: (id: string) => remove(id) as Promise<unknown>,
     send: (chatId: string, text: string) => send(chatId, text) as Promise<unknown>,
     stop: (chatId: string) => stop(chatId) as Promise<unknown>,
     updateQueue: (chatId: string, messageId: string, text: string) =>
@@ -25,8 +32,8 @@ vi.mock('../services/chats', () => ({
       cancelQueue(chatId, messageId) as Promise<unknown>,
     patch: (chatId: string, body: unknown) => patch(chatId, body) as Promise<unknown>,
     archiveOthers: (keepChatId: string) => archiveOthers(keepChatId) as Promise<unknown>,
-    list: (archived = false) =>
-      Promise.resolve({ chats: archived ? listBody.archived : listBody.active }),
+    deleteOthers: (keepChatId: string) => deleteOthers(keepChatId) as Promise<unknown>,
+    list: (archived = false) => list(archived) as Promise<unknown>,
     messages: () => Promise.resolve(messagesBody.value),
   },
 }));
@@ -71,7 +78,13 @@ function queuedMessage(text: string, id = 'queued-00000000001') {
 }
 
 beforeEach(() => {
+  localChats.clear();
+  localChats.onAdopted(chat => apply({ kind: 'chat-created', chatId: chat.id, chat }));
   useChatStore.getState().reset();
+  vi.spyOn(healthMonitor, 'getState').mockReturnValue({ kind: 'ok' });
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  list.mockReset().mockImplementation((archived: boolean) => Promise.resolve({ chats: archived ? listBody.archived : listBody.active }));
+  remove.mockReset().mockResolvedValue(undefined);
   create.mockReset();
   send.mockReset();
   stop.mockReset();
@@ -79,9 +92,10 @@ beforeEach(() => {
   cancelQueue.mockReset();
   patch.mockReset();
   archiveOthers.mockReset();
+  deleteOthers.mockReset().mockResolvedValue({ deleted: 1 });
   patch.mockResolvedValue({});
   archiveOthers.mockResolvedValue({ archived: 0 });
-  create.mockResolvedValue(NEW_CHAT);
+  create.mockImplementation((id: string) => Promise.resolve({ ...NEW_CHAT, id }));
   send.mockResolvedValue({ runId: RUN, userMessageId: 'msg-0000000000000001' });
   updateQueue.mockResolvedValue({ message: queuedMessage('edited') });
   cancelQueue.mockResolvedValue(undefined);
@@ -90,35 +104,154 @@ beforeEach(() => {
   listBody.archived = [];
 });
 
-describe('chat creation', () => {
-  it('seeds the known-empty transcript before the new chat is opened', async () => {
-    const chat = await useChatStore.getState().createChat();
+afterEach(() => { localChats.clear(); vi.restoreAllMocks(); });
 
-    expect(chat).toEqual(NEW_CHAT);
-    expect(useChatStore.getState().chats).toEqual([NEW_CHAT]);
-    expect(useChatStore.getState().messages[NEW_CHAT.id]).toEqual([]);
+function pendingCreation() {
+  let finish!: (chat: ChatDTO) => void;
+  create.mockReturnValue(new Promise<ChatDTO>(resolve => { finish = resolve; }));
+  return (chat: ChatDTO) => finish({ ...chat, title: 'Chat 7' });
+}
+
+describe('chat creation', () => {
+  it('resolves locally and seeds an empty transcript while an online POST remains pending', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    expect(chat.id).toMatch(/^chat-[A-Za-z0-9]{11}$/);
+    expect(useChatStore.getState().chats).toEqual([chat]);
+    expect(useChatStore.getState().messages[chat.id]).toEqual([]);
+    expect(create).toHaveBeenCalledWith(chat.id, expect.any(AbortSignal));
+    expect(localChats.has(chat.id)).toBe(true);
+    await useChatStore.getState().openChat(chat.id);
+    finish(chat);
+    await localChats.ensure(chat.id);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().chats).toEqual([{ ...chat, title: 'Chat 7' }]);
   });
 
-  it('does not overwrite transcript state that raced the create response', async () => {
-    let finishCreate!: (chat: typeof NEW_CHAT) => void;
-    create.mockReturnValue(new Promise<typeof NEW_CHAT>((resolve) => { finishCreate = resolve; }));
-    const creation = useChatStore.getState().createChat();
+  it.each(['device', 'server'] as const)('creates without any network request when %s is offline', async kind => {
+    if (kind === 'device') vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    else vi.mocked(healthMonitor.getState).mockReturnValue({ kind: 'offline' });
+    const chat = await useChatStore.getState().createChat();
+    expect(useChatStore.getState().messages[chat.id]).toEqual([]);
+    expect(localChats.has(chat.id)).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite transcript state during background adoption', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
     const racedMessage = {
-      id: 'message-raced',
-      chatId: NEW_CHAT.id,
-      role: 'user' as const,
-      content: 'Already here',
-      thinking: '',
-      tools: [],
-      attachments: [],
-      createdAt: '2026-09-10T00:00:01.000Z',
+      id: 'message-raced', chatId: chat.id, role: 'user' as const, content: 'Already here',
+      thinking: '', tools: [], attachments: [], createdAt: chat.createdAt,
     };
-    useChatStore.setState({ messages: { [NEW_CHAT.id]: [racedMessage] } });
+    useChatStore.setState({ messages: { [chat.id]: [racedMessage] } });
+    finish(chat);
+    await localChats.ensure(chat.id);
+    expect(useChatStore.getState().messages[chat.id]).toEqual([racedMessage]);
+  });
 
-    finishCreate(NEW_CHAT);
-    await creation;
+  it('preserves the new chat against a list response begun before adoption', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    let finishList!: (value: { chats: ChatDTO[] }) => void;
+    list.mockReturnValue(new Promise(resolve => { finishList = resolve; }));
+    const loading = useChatStore.getState().loadChats();
+    finish(chat);
+    await localChats.ensure(chat.id);
+    finishList({ chats: [] });
+    await expect(loading).rejects.toThrow('changed during synchronization');
+    expect(useChatStore.getState().chats[0]?.id).toBe(chat.id);
+  });
 
-    expect(useChatStore.getState().messages[NEW_CHAT.id]).toEqual([racedMessage]);
+  it('keeps an unadopted chat when the server list is empty', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    await useChatStore.getState().loadChats();
+    expect(useChatStore.getState().chats).toEqual([chat]);
+    finish(chat);
+    await localChats.ensure(chat.id);
+  });
+
+  it('waits for the shared adoption before direct/fallback send', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    const sending = useChatStore.getState().send(chat.id, 'hello');
+    expect(send).not.toHaveBeenCalled();
+    finish(chat);
+    await sending;
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(chat.id, 'hello');
+  });
+
+  it.each(['rename', 'archive', 'pin', 'delete', 'model', 'mode'] as const)('waits for adoption before %s, without resurrection', async mutation => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    patch.mockResolvedValue({ ...chat, title: 'Renamed', pinned: true, provider: 'provider', model: 'model' });
+    const state = useChatStore.getState();
+    const changing = mutation === 'rename' ? state.rename(chat.id, 'Renamed')
+      : mutation === 'archive' ? state.setArchived(chat.id, true)
+      : mutation === 'pin' ? state.setPinned(chat.id, true)
+      : mutation === 'model' ? state.setModel(chat.id, 'model', 'provider')
+      : mutation === 'mode' ? state.setExecutionMode(chat.id, 'plan') : state.remove(chat.id);
+    expect(patch).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    finish(chat);
+    await changing;
+    await localChats.ensureAll();
+    expect(create).toHaveBeenCalledTimes(1);
+    const current = useChatStore.getState();
+    if (mutation === 'delete') expect(current.chats).toEqual([]);
+    else if (mutation === 'archive') { expect(current.chats).toEqual([]); expect(current.archived[0]?.id).toBe(chat.id); }
+    else if (mutation === 'rename') expect(current.chats[0]?.title).toBe('Renamed');
+    else if (mutation === 'pin') expect(current.chats[0]?.pinned).toBe(true);
+    else if (mutation === 'model') expect(current.chats[0]?.model).toBe('model');
+    else expect(current.chats[0]?.executionMode).toBe('plan');
+  });
+
+  it.each(['archive', 'delete'] as const)('adopts all local candidates before bulk %s', async mutation => {
+    const finishes = new Map<string, (chat: ChatDTO) => void>();
+    create.mockImplementation((id: string) => new Promise<ChatDTO>(resolve => { finishes.set(id, resolve); }));
+    const keep = await useChatStore.getState().createChat();
+    const other = await useChatStore.getState().createChat();
+    const changing = mutation === 'archive' ? useChatStore.getState().archiveOthers(keep.id)
+      : useChatStore.getState().deleteOthers(keep.id);
+    finishes.get(keep.id)!(keep);
+    await localChats.ensure(keep.id);
+    expect(archiveOthers).not.toHaveBeenCalled();
+    expect(deleteOthers).not.toHaveBeenCalled();
+    listBody.active = [keep];
+    finishes.get(other.id)!(other);
+    await changing;
+    await localChats.ensureAll();
+    expect(mutation === 'archive' ? archiveOthers : deleteOthers).toHaveBeenCalledWith(keep.id);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(localChats.list()).toEqual([]);
+    expect(useChatStore.getState().chats).toEqual([keep]);
+  });
+
+  it.each(['rename', 'archive', 'delete'] as const)('does not undo SSE %s with a late adoption response even without a create echo', async mutation => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    if (mutation === 'rename') apply({ kind: 'title', chatId: chat.id, title: 'Renamed' });
+    else if (mutation === 'archive') apply({ kind: 'chat-archived-changed', chatId: chat.id, archived: true });
+    else apply({ kind: 'chat-deleted', chatId: chat.id });
+    finish(chat);
+    await localChats.ensure(chat.id);
+    if (mutation === 'rename') expect(useChatStore.getState().chats[0]?.title).toBe('Renamed');
+    else expect(useChatStore.getState().chats).toEqual([]);
+  });
+
+  it('does not adopt or continue a queued mutation after logout', async () => {
+    const finish = pendingCreation();
+    const chat = await useChatStore.getState().createChat();
+    const changing = useChatStore.getState().rename(chat.id, 'Renamed');
+    session.clear();
+    localChats.clear();
+    useChatStore.getState().reset();
+    finish(chat);
+    await expect(changing).rejects.toThrow('Session ended');
+    expect(patch).not.toHaveBeenCalled();
+    expect(useChatStore.getState().chats).toEqual([]);
   });
 });
 
