@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in offline weekly Skill Router metrics with read-only database metadata,
+  bounded journal analysis, explicitly reviewed quality labels and an hourly
+  systemd timer template. No model calls, routing changes or automatic activation.
+
 ## 0.4.18 — 2026-11-29
 
 Server and web; client components stay at 0.2.107. Built and installed locally, not published.

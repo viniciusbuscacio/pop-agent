@@ -624,6 +624,28 @@ Check `systemd-analyze cat-config systemd/journald.conf` and
 `journalctl --disk-usage` for the host's configured limits and current usage.
 Set any owner-approved retention limit through the host's journald policy
 (e.g. `MaxRetentionSec=7day`); that setting affects other journal consumers too.
-No new log file, dashboard or service is introduced.
+No new runtime log file, dashboard or service is introduced.
+
+### Offline weekly metrics
+
+An owner-invoked offline report may combine read-only user-row metadata with
+bounded journal diagnostics through the existing operational analyzer. The
+[weekly metrics tool](../skill-router-weekly.md) makes no model/network calls,
+changes no routing behavior, and prepares but never activates an optional hourly
+operator timer. It replaces fixed latest reports rather than accumulating hourly
+archives, locks concurrent jobs and preserves previous reports on collection
+failure. It does not read message bodies, secrets or tool output.
+
+Operational event counts must not be presented as distinct message counts without
+join evidence. Recorded clients and task-run chat membership do not prove human
+or automated authorship of every user row. Retention gaps and empty journal
+coverage remain explicit unknowns.
+
+Quality requires explicit, verified manual turn labels bound to known message
+IDs, chat IDs and dates. Alternative expected groups are covered by already
+available context or new deliveries; unclassified and unevaluated data stay
+unknown. No session heuristic or skill-read count is a relevance proxy. Report
+sample sizes, denominator-zero nulls and manual sampling bias. Quality comparisons
+require an explicitly shared review protocol, not merely the same label schema.
 
 

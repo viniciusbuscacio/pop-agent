@@ -102,6 +102,16 @@ sweeping according to their focused policies. A maintenance job that requires
 persistence across restart must store its own durable watermark rather than
 relying on scheduler RAM.
 
+### Offline operator metrics timer
+
+The optional [weekly Skill Router report](../skill-router-weekly.md) is a local,
+read-only collection CLI with an hourly systemd timer template, not a product Task
+or in-process maintenance job. It must make no model calls, activate nothing by
+itself and retain only latest reports/last-success metadata under a shared lock.
+Installing or activating its timer requires owner review of read-only database
+and journal permissions. `Persistent=true` catches missed activations, not a
+backlog of hourly report archives.
+
 ## Orphan sweep
 
 The daily sweep deletes only:
