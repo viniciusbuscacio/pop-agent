@@ -464,7 +464,7 @@ def publish(report, output_dir, state_dir):
     try:
         # All collection/analysis/rendering and staging completes before replacing good reports.
         for target, content in payloads:
-            fd, temporary = tempfile.mkstemp(prefix='.skill-router-weekly-', dir=state_dir)
+            fd, temporary = tempfile.mkstemp(prefix='.skill-router-weekly-', dir=target.parent)
             staged.append((Path(temporary), target))
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                 stream.write(content)
@@ -473,9 +473,12 @@ def publish(report, output_dir, state_dir):
         for temporary, target in staged:
             os.replace(temporary, target)
     finally:
-        # Only this invocation's temporary files; never sweep user content.
-        for temporary, _ in staged:
-            temporary.unlink(missing_ok=True)
+        # Never delete inside report output (which may be the owner's Files).
+        # A failed publication can leave a private staging file there; retain it
+        # for recoverable owner cleanup. Successful renames leave no temp file.
+        for temporary, target in staged:
+            if target.parent == Path(state_dir):
+                temporary.unlink(missing_ok=True)
 
 
 def main(argv=None):

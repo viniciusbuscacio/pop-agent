@@ -9,7 +9,7 @@ stdin. Nothing is installed or activated by running the tests.
 
 ## Run manually first
 
-Use a private state directory **outside the owner's Files tree**. Output may be a dedicated folder in Files so the owner can read the report. State and output must be on the same filesystem for atomic replacement. Example placeholders:
+Use a private state directory **outside the owner's Files tree**. Output may be a dedicated folder in Files so the owner can read the report. Example placeholders:
 
 ```sh
 python3 /opt/pop-source/tools/skill_router_weekly.py \
@@ -54,9 +54,11 @@ available, collection must fail, not fall back to a write-capable connection.
 - `STATE/weekly.lock`: advisory nonblocking lock; all jobs must share this state
   directory. A second concurrent job exits nonzero.
 
-No hourly archive accumulates. Temporary files are private and staged in STATE (outside Files), flushed and
-atomically renamed to their destinations; only this invocation's unpublished
-state temporary files are removed. No user-content cleanup occurs.
+No hourly archive accumulates. Temporary files are private and staged on each destination mount, flushed and
+atomically renamed. This works with systemd ReadWritePaths bind mounts and
+separate state/output filesystems. No temporary file in output is deleted on
+failure: it is retained for recoverable owner cleanup. Only private STATE
+staging files are removed; STATE must remain outside Files. No user-content cleanup occurs.
 Collection, validation, analyzer or rendering failures exit nonzero and leave
 previous reports/last-success unchanged. An empty journal produces an explicit
 warning, **not a healthy assessment**. An empty database is a valid zero-row

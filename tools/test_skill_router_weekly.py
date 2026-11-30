@@ -104,12 +104,31 @@ class WeeklyTest(unittest.TestCase):
         self.assertIsNone(report['current']['quality']['neededGroupCoveragePercent'])
         self.assertIn('não avaliado', (self.output / 'weekly-latest.md').read_text())
 
-    def test_staging_stays_outside_report_files_folder(self):
+    def test_success_leaves_only_reports_in_output_folder(self):
         self.assertEqual(weekly.main(self.args()), 0)
         self.assertEqual(sorted(p.name for p in self.output.iterdir()), ['weekly-latest.json', 'weekly-latest.md'])
         report = json.loads((self.output / 'weekly-latest.json').read_text())
         self.assertEqual(report['current']['quality']['turnsWithNewDeliveries'], 1)
         self.assertEqual(report['current']['quality']['newDeliveryTurnPercent'], 100.0)
+
+    def test_staging_is_on_destination_mount_and_never_deletes_output(self):
+        self.assertEqual(weekly.main(self.args()), 0)
+        report = json.loads((self.output / 'weekly-latest.json').read_text())
+        directories = []
+        real_temp = weekly.tempfile.mkstemp
+        def capture(*args, **kwargs):
+            directories.append(Path(kwargs['dir']))
+            return real_temp(*args, **kwargs)
+        with patch.object(weekly.tempfile, 'mkstemp', side_effect=capture):
+            weekly.publish(report, self.output, self.state)
+        self.assertEqual(directories, [self.output, self.output, self.state])
+        prior = (self.output / 'weekly-latest.md').read_bytes()
+        with patch.object(weekly.os, 'replace', side_effect=OSError('synthetic mount failure')):
+            with self.assertRaises(OSError):
+                weekly.publish(report, self.output, self.state)
+        self.assertEqual((self.output / 'weekly-latest.md').read_bytes(), prior)
+        self.assertTrue(list(self.output.glob('.skill-router-weekly-*')))
+        self.assertFalse(list(self.state.glob('.skill-router-weekly-*')))
 
     def test_noise_only_labels_do_not_assert_no_omissions(self):
         labels = self.validated([label(expected=None)])
