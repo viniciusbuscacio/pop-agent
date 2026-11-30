@@ -83,7 +83,7 @@ credentials or `NODE_OPTIONS`. Stderr and input data are not echoed on failure.
 ## Operational is not quality
 
 Operational output preserves the tested analyzer's package-version **and tarball
-hash** grouping, query-latency n/median/p95/max, status/failure counts, cap hits,
+hash and explicit mode** grouping (unknown mode is never inferred from the log prefix), query-latency n/median/p95/max, status/failure counts, cap hits,
 missing fields, event deduplication, announcement new totals and zero-new events.
 The wrapper removes per-chat announcement IDs. Event counts are never claimed
 to be distinct messages, and announcements are not attributed to package versions
@@ -98,9 +98,21 @@ optional schema is reported as unavailable, not zero automation. Session IDs
 are counted as present but never exported or used for heuristic joins.
 
 Observed timestamp minima/maxima do not prove continuous retention. DB rows and
-journal events can independently have gaps. Preceding-week operational comparison
-is unavailable without valid preceding-week router/announcement events; even when
-available it describes observed counts, not retention-normalized performance.
+journal events can independently have gaps. Operational comparison requires router observations in both windows, known
+modes and version/hash identities, and strictly equal observed identity sets.
+Malformed diagnostics also prevent comparison. Announcement-only windows do not
+qualify. The JSON explains why comparison is unavailable; any available delta
+is observed event volume, not retention-normalized or causal performance.
+
+The Portuguese summary comes first, with metadata inventory (not semantic
+analysis), delivery-review and necessity-review sample sizes separately, and
+counts for pertinent/noisy/optional/unclassified deliveries. Whole-population
+new-skill reach is unavailable without a reliable message-to-announcement join.
+Operation in the summary is restricted to the latest timestamp-known active
+package/version/hash; no active identity is invented when absent or incomplete.
+Cap percentages use only routed events with a known cap. Details retain both
+windows and all observed package/mode groups. Empty latency samples render as
+`indisponível`; top-five lists and comparisons use prose/tables, not embedded JSON.
 
 ## Reviewed quality labels (optional)
 
@@ -157,10 +169,14 @@ Quality is computed solely over verified records:
 - Needed-group coverage from `availableBefore UNION deliveredNew`; omissions
   counted as groups, affected turns and distinct chats; top five missing groups.
 - New deliveries classified pertinent/noise/optional/unclassified; total and
-  classified denominators reported separately. Noise and pertinence percentages
-  divide by **classified new deliveries**, including optional, not all deliveries.
+  classified denominators reported separately. When any new delivery is
+  unclassified, human output uses counts only and noise/pertinence percentages
+  are null in JSON. For fully classified deliveries the denominator includes
+  optional deliveries; `deliveryClassificationComplete` and
+  `deliveryPercentageDenominator` make this scope explicit.
 - Noise occurrences per evaluated turn and percentage of evaluated turns with
-  at least one new noise delivery; top five newly delivered noise slugs.
+  at least one new noise delivery (rates stay null for partial classification);
+  top five newly delivered noise slugs.
 
 A zero denominator produces JSON `null`, never 0% or 100%. Counts of zero in an
 empty evaluated sample are not a population assessment. Unclassified deliveries

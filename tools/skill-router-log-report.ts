@@ -16,8 +16,8 @@ function slug(value: unknown): value is string { return text(value) && /^[a-z0-9
 
 interface Diagnostic extends ObjectValue {
   status: string;
-  packageVersion: string;
-  packageSha256: string;
+  packageVersion?: string;
+  packageSha256?: string;
   eventId?: string;
   comparisonId?: string;
   revision?: string;
@@ -30,7 +30,8 @@ interface Diagnostic extends ObjectValue {
 }
 function diagnostic(value: unknown): value is Diagnostic {
   if (!object(value) || !text(value['status']) || !/^[a-z][a-z0-9-]*$/.test(value['status']) ||
-      !text(value['packageVersion']) || !text(value['packageSha256']) || !/^[a-f0-9]{64}$/i.test(value['packageSha256'])) return false;
+      (value['packageVersion'] !== undefined && !text(value['packageVersion'])) ||
+      (value['packageSha256'] !== undefined && (!text(value['packageSha256']) || !/^[a-f0-9]{64}$/i.test(value['packageSha256'])))) return false;
   for (const key of ['eventId', 'comparisonId', 'revision']) if (value[key] !== undefined && !text(value[key])) return false;
   for (const key of ['k', 'candidateCount', 'historyCount', 'relatedCount', 'eligible']) {
     if (value[key] !== undefined && !integer(value[key], 20_000)) return false;
@@ -79,11 +80,22 @@ export function latency(values: readonly number[]) {
     max: n === 0 ? null : sorted[n - 1],
   };
 }
-const ATTEMPT_FAILURES = new Set(['busy', 'notready', 'input-limit', 'warning', 'mapping', 'query-error', 'query-timeout', 'wait-timeout']);
+type Mode = 'active' | 'shadow' | 'unknown';
+function mode(event: Diagnostic): Mode { return event['mode'] === 'active' || event['mode'] === 'shadow' ? event['mode'] : 'unknown'; }
+const SUCCESS = new Set(['routed', 'compared', 'ready']);
+const NOT_EXECUTED = new Set(['notready', 'busy', 'stale', 'input-limit', 'model-unavailable']);
+const FAILURE = new Set(['warning', 'mapping', 'query-error', 'query-timeout', 'wait-timeout', 'init-error', 'init-timeout', 'close-error', 'error', 'invalidprojection']);
+function statusClass(status: string): string {
+  if (SUCCESS.has(status)) return 'success';
+  if (NOT_EXECUTED.has(status)) return 'not-executed';
+  return FAILURE.has(status) ? 'failure' : 'unknown';
+}
 class RouterStats {
   events = 0;
   readonly window = new Window();
   readonly statuses = counts();
+  readonly classes: Counts = { success: 0, failure: 0, 'not-executed': 0, unknown: 0 };
+  readonly modes: Counts = { active: 0, shadow: 0, unknown: 0 };
   readonly revisions = counts();
   missingRevision = 0;
   missingEventId = 0;
@@ -93,6 +105,7 @@ class RouterStats {
   unidentifiedFailureEvents = 0;
   readonly queryMs: number[] = [];
   readonly candidates = counts();
+  readonly limits = counts();
   readonly history = counts();
   readonly related = counts();
   readonly slugs = counts();
@@ -105,10 +118,12 @@ class RouterStats {
     this.events++;
     this.window.add(at);
     increment(this.statuses, event.status);
+    increment(this.classes, statusClass(event.status));
+    increment(this.modes, mode(event));
     if (event.revision) increment(this.revisions, event.revision); else this.missingRevision++;
     if (!event.eventId) this.missingEventId++;
     if (!event.comparisonId) this.missingComparisonId++;
-    if (event.status !== 'routed' && event.status !== 'ready' && (event.comparisonId || event['fallback'] === 'none' || ATTEMPT_FAILURES.has(event.status))) {
+    if (statusClass(event.status) === 'failure') {
       this.failureEvents++;
       if (event.comparisonId) this.failed.add(event.comparisonId); else this.unidentifiedFailureEvents++;
     }
@@ -117,20 +132,23 @@ class RouterStats {
     increment(this.candidates, String(event.candidateCount));
     if (event.candidateCount === 0) this.empty++;
     if (event.k === undefined) this.missingCap++;
-    else if (event.candidateCount === event.k) this.capHits++;
+    else {
+      increment(this.limits, String(event.k));
+      if (event.candidateCount === event.k) this.capHits++;
+    }
     if (event.historyCount === undefined) this.missingHistory++; else increment(this.history, String(event.historyCount));
     if (event.relatedCount === undefined) this.missingRelated++; else increment(this.related, String(event.relatedCount));
     for (const selected of event.candidateSlugs!) increment(this.slugs, selected);
   }
   report() {
     return {
-      events: this.events, timeWindow: this.window.report(), statusCounts: this.statuses,
+      events: this.events, timeWindow: this.window.report(), statusCounts: this.statuses, statusClassCounts: this.classes, modeCounts: this.modes,
       diagnosticRevisionCounts: this.revisions, missingRevision: this.missingRevision,
       missingEventId: this.missingEventId, missingComparisonId: this.missingComparisonId,
       failureEvents: this.failureEvents, distinctFailedAttemptsWithId: this.failed.size,
       unidentifiedFailureEvents: this.unidentifiedFailureEvents,
       routedQueryMs: latency(this.queryMs), candidateCountDistribution: this.candidates,
-      candidateCapHits: this.capHits, routedMissingCap: this.missingCap, emptySelections: this.empty,
+      candidateCapHits: this.capHits, routedMissingCap: this.missingCap, routedLimitDistribution: this.limits, emptySelections: this.empty,
       historyCountDistribution: this.history, routedMissingHistoryCount: this.missingHistory,
       relatedCountDistribution: this.related, routedMissingRelatedCount: this.missingRelated,
       selectedSlugFrequencies: this.slugs,
@@ -146,7 +164,9 @@ function addAnnouncement(stats: AnnouncementStats, routed: number, added: number
 /** Pure aggregation of supplied logs; no runtime imports or external I/O. */
 export class SkillRouterLogReport {
   private readonly overall = new RouterStats();
-  private readonly packages = new Map<string, { packageVersion: string; packageSha256: string; stats: RouterStats }>();
+  private readonly packages = new Map<string, { packageVersion: string | null; packageSha256: string | null; stats: RouterStats }>();
+  private readonly packageModes = new Map<string, { packageVersion: string | null; packageSha256: string | null; mode: Mode; stats: RouterStats }>();
+  private latestActive: { packageVersion: string | null; packageSha256: string | null; mode: 'active'; timestampUs: string } | null = null;
   private readonly seen = new Set<string>();
   private readonly window = new Window();
   private readonly announcedWindow = new Window();
@@ -189,10 +209,21 @@ export class SkillRouterLogReport {
       const key = JSON.stringify([event.packageVersion, event.packageSha256]);
       let group = this.packages.get(key);
       if (!group) {
-        group = { packageVersion: event.packageVersion, packageSha256: event.packageSha256, stats: new RouterStats() };
+        group = { packageVersion: event.packageVersion ?? null, packageSha256: event.packageSha256 ?? null, stats: new RouterStats() };
         this.packages.set(key, group);
       }
       group.stats.add(event, at);
+      const observedMode = mode(event);
+      const modeKey = JSON.stringify([event.packageVersion, event.packageSha256, observedMode]);
+      let modeGroup = this.packageModes.get(modeKey);
+      if (!modeGroup) {
+        modeGroup = { packageVersion: event.packageVersion ?? null, packageSha256: event.packageSha256 ?? null, mode: observedMode, stats: new RouterStats() };
+        this.packageModes.set(modeKey, modeGroup);
+      }
+      modeGroup.stats.add(event, at);
+      if (observedMode === 'active' && at !== undefined && (!this.latestActive || at > BigInt(this.latestActive.timestampUs))) {
+        this.latestActive = { packageVersion: event.packageVersion ?? null, packageSha256: event.packageSha256 ?? null, mode: 'active', timestampUs: at.toString() };
+      }
       return;
     }
     const match = /^pop skills announced: chat=([^\s=]{1,256}) routed=(\d{1,5}) new=(\d{1,5})(?: (.+))?$/.exec(message);
@@ -214,6 +245,9 @@ export class SkillRouterLogReport {
       schemaVersion: 1, input: { ...this.input }, timeWindow: this.window.report(), overall: this.overall.report(),
       packages: [...this.packages.values()].sort((a, b) => `${a.packageVersion}:${a.packageSha256}`.localeCompare(`${b.packageVersion}:${b.packageSha256}`))
         .map(({ packageVersion, packageSha256, stats }) => ({ packageVersion, packageSha256, ...stats.report() })),
+      packageModes: [...this.packageModes.values()].sort((a, b) => JSON.stringify([a.packageVersion, a.packageSha256, a.mode]).localeCompare(JSON.stringify([b.packageVersion, b.packageSha256, b.mode])))
+        .map(({ stats, ...identity }) => ({ ...identity, ...stats.report() })),
+      latestActiveObservation: this.latestActive,
       announcements: { ...this.announced, timeWindow: this.announcedWindow.report(), joinedToRouterEvents: false,
         perChat: Object.fromEntries([...this.chats].sort(([a], [b]) => a.localeCompare(b))) },
     };

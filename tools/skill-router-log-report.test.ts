@@ -7,7 +7,7 @@ import { analyzeStream, latency, LIMITS, SkillRouterLogReport } from './skill-ro
 
 const sha = 'a'.repeat(64);
 function event(overrides: Record<string, unknown> = {}) {
-  return { packageVersion: '0.1.0-dev.2', packageSha256: sha, status: 'routed', revision: 'revision-a',
+  return { packageVersion: '0.1.0-dev.2', packageSha256: sha, status: 'routed', mode: 'active', revision: 'revision-a',
     eventId: 'event-1', comparisonId: 'turn-1', k: 2, queryMs: 10, candidateCount: 2,
     candidateSlugs: ['web-research', 'git'], historyCount: 3, relatedCount: 1, ...overrides };
 }
@@ -51,6 +51,45 @@ describe('Skill Router log report (synthetic data only)', () => {
     expect(result.timeWindow).toEqual({ firstTimestampUs: '1700000000000001', lastTimestampUs: '1700000000000004', missingTimestamps: 0 });
   });
 
+  it('classifies historical shadow shapes without treating comparison IDs or fallback as failure evidence', () => {
+    // Synthetic shapes from the historical shadow emitter, not owner logs.
+    const base = { packageVersion: 'historical', packageSha256: sha, mode: 'shadow', k: 5,
+      timestamp: '2026-11-01T00:00:00Z', revision: 'synthetic-revision' };
+    const result = report([
+      line({ ...base, status: 'compared', eventId: 'compared', comparisonId: 'comparison-1',
+        eligible: 4, legacyCount: 1, candidateCount: 1, legacySlugs: ['git'], candidateSlugs: ['git'],
+        overlap: 1, intersectionSlugs: ['git'], legacyOnlySlugs: [], candidateOnlySlugs: [], queryMs: 12 }),
+      line({ ...base, status: 'notready', reason: 'notready', eventId: 'notready', comparisonId: 'comparison-2' }),
+      line({ ...base, status: 'query-error', reason: 'query-error', eventId: 'error', comparisonId: 'comparison-3' }),
+      line({ ...base, status: 'future-status', eventId: 'future', comparisonId: 'comparison-4', fallback: 'none' }),
+    ]);
+    expect(result.overall).toMatchObject({ failureEvents: 1, distinctFailedAttemptsWithId: 1,
+      statusClassCounts: { success: 1, failure: 1, 'not-executed': 1, unknown: 1 },
+      statusCounts: { compared: 1, notready: 1, 'query-error': 1, 'future-status': 1 },
+      modeCounts: { shadow: 4, active: 0, unknown: 0 } });
+    expect(result.packageModes[0]).toMatchObject({ mode: 'shadow', routedQueryMs: { n: 0 } });
+    expect(result.latestActiveObservation).toBeNull();
+  });
+
+  it('separates explicit modes and chooses the latest timestamp-known active observation, not version order', () => {
+    const result = report([
+      line(event({ packageVersion: 'z-old' }), '100'),
+      line(event({ packageVersion: 'a-new', eventId: 'new' }), '200'),
+      line(event({ packageVersion: 'shadow', mode: 'shadow', eventId: 'shadow' }), '300'),
+      line(event({ packageVersion: 'unknown', mode: undefined, eventId: 'missing-mode' }), '400'),
+      line(event({ mode: 'future', eventId: 'unknown-mode' }), '500'),
+      JSON.stringify({ MESSAGE: `pop skill shadow: ${JSON.stringify(event({ eventId: 'no-time', packageVersion: 'no-time' }))}` }),
+    ]);
+    expect(result.overall.modeCounts).toEqual({ active: 3, shadow: 1, unknown: 2 });
+    expect(result.latestActiveObservation).toEqual({ packageVersion: 'a-new', packageSha256: sha, mode: 'active', timestampUs: '200' });
+    const missing = report([line(event({ packageVersion: undefined, packageSha256: undefined }))]);
+    expect(missing.packageModes[0]).toMatchObject({ packageVersion: null, packageSha256: null, mode: 'active' });
+    expect(missing.input.malformedRouterLines).toBe(0);
+    const mixed = report([line(event()), line(event({ mode: 'shadow', eventId: 's' }))]);
+    expect(mixed.packages).toHaveLength(1);
+    expect(mixed.packageModes).toHaveLength(2);
+  });
+
   it('uses arithmetic median and nearest-rank p95, including small n and empty input', () => {
     expect(latency([])).toEqual({ n: 0, median: null, p95: null, max: null });
     expect(latency([7])).toEqual({ n: 1, median: 7, p95: 7, max: 7 });
@@ -73,11 +112,11 @@ describe('Skill Router log report (synthetic data only)', () => {
       perChat: { 'chat-a': { turns: 2, routedTotal: 4, newTotal: 1, zeroNewTurns: 1 }, 'chat-b': { turns: 2, zeroNewTurns: 2 } } });
   });
 
-  it('does not count lifecycle errors as failed turns without attempt evidence', () => {
+  it('classifies lifecycle failures explicitly without inventing distinct attempts', () => {
     const result = report([line(event({ status: 'ready', comparisonId: undefined })),
       line(event({ status: 'init-error', comparisonId: undefined, eventId: 'init' })),
       line(event({ status: 'stale', comparisonId: undefined, eventId: 'stale', fallback: 'none' }))]);
-    expect(result.overall).toMatchObject({ events: 3, failureEvents: 1, unidentifiedFailureEvents: 1, distinctFailedAttemptsWithId: 0, missingComparisonId: 3 });
+    expect(result.overall).toMatchObject({ events: 3, failureEvents: 1, unidentifiedFailureEvents: 1, distinctFailedAttemptsWithId: 0, missingComparisonId: 3, statusClassCounts: { success: 1, failure: 1, 'not-executed': 1, unknown: 0 } });
   });
 
   it('counts malformed router lines without echoing their contents and ignores unrelated logs', () => {

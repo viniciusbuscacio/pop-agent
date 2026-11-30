@@ -31,7 +31,7 @@ def envelope(message, at=NOW - timedelta(days=1)):
 
 
 def diagnostic(**changes):
-    event = {'status': 'routed', 'packageVersion': 'fixture-1', 'packageSha256': 'a' * 64,
+    event = {'status': 'routed', 'mode': 'active', 'packageVersion': 'fixture-1', 'packageSha256': 'a' * 64,
              'eventId': 'event-1', 'comparisonId': 'turn-1', 'candidateCount': 1,
              'candidateSlugs': ['skill-b'], 'queryMs': 4, 'k': 1}
     event.update(changes)
@@ -179,9 +179,13 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual((q['neededGroups'], q['coveredGroups']), (2, 2))
         self.assertEqual(q['newDeliveries'], 3)
         self.assertEqual(q['classifiedNewDeliveries'], 2)
-        self.assertEqual(q['noisePercentOfClassifiedNew'], 50)
+        self.assertIsNone(q['noisePercentOfClassifiedNew'])
+        self.assertIsNone(q['pertinentPercentOfClassifiedNew'])
+        self.assertIsNone(q['newNoiseTurnPercent'])
+        self.assertFalse(q['deliveryClassificationComplete'])
+        self.assertEqual(q['deliveryPercentageDenominator'], 3)
         self.assertEqual(q['newDeliveryClassifications']['unclassified'], 1)
-        self.assertEqual(q['newNoisePerEvaluatedTurn'], 1)
+        self.assertIsNone(q['newNoisePerEvaluatedTurn'])
         self.assertEqual(q['evaluatedTurns'], 1)
         self.assertEqual(q['totalUserMessages'], 4)
         self.assertEqual(q['unevaluatedTurns'], 3)
@@ -253,6 +257,95 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(op['overall']['failureEvents'], 2)
         self.assertEqual(op['overall']['distinctFailedAttemptsWithId'], 1)
         self.assertEqual(op['input']['malformedRouterLines'], 1)
+
+    def test_operational_comparison_requires_both_exact_known_identity_sets(self):
+        def op(**changes):
+            return weekly.analyze([diagnostic(**changes)], 'node',
+                                  Path(weekly.__file__).with_name('skill-router-log-report.ts'))
+        active = op()
+        self.assertTrue(weekly.operational_comparison(active, active)[0])
+        for changes in ({'mode': None}, {'mode': 'shadow'}, {'mode': 'future'},
+                        {'packageVersion': 'different'}, {'packageSha256': 'b' * 64}):
+            with self.subTest(changes=changes):
+                self.assertFalse(weekly.operational_comparison(active, op(**changes))[0])
+        for field in ('mode', 'packageVersion', 'packageSha256'):
+            event = json.loads(diagnostic())
+            payload = json.loads(event['MESSAGE'].split(': ', 1)[1])
+            del payload[field]
+            event['MESSAGE'] = 'pop skill shadow: ' + json.dumps(payload)
+            missing = weekly.analyze([json.dumps(event)], 'node',
+                                     Path(weekly.__file__).with_name('skill-router-log-report.ts'))
+            self.assertFalse(weekly.operational_comparison(missing, missing)[0])
+        empty = weekly.analyze([], 'node', Path(weekly.__file__).with_name('skill-router-log-report.ts'))
+        self.assertFalse(weekly.operational_comparison(empty, active)[0])
+        self.assertFalse(weekly.operational_comparison(active, empty)[0])
+
+    def test_human_summary_partial_counts_unavailable_latency_and_latest_active(self):
+        self.journal.write_text('\n'.join([
+            diagnostic(packageVersion='z-old'),
+            diagnostic(packageVersion='a-latest', eventId='latest', status='ready',
+                       **{'unused': 'private'}).replace(str(weekly.micros(NOW - timedelta(days=1))),
+                                                       str(weekly.micros(NOW - timedelta(hours=1)))),
+            diagnostic(packageVersion='shadow-newer', eventId='shadow', mode='shadow', status='compared')
+        ]))
+        self.assertEqual(weekly.main(self.args()), 0)
+        report = json.loads((self.output / 'weekly-latest.json').read_text())
+        human = (self.output / 'weekly-latest.md').read_text()
+        self.assertTrue(human.startswith('# Skill Router — últimos 7 dias (versão atual: a-latest)'))
+        summary = human.split('## Detalhes')[0]
+        self.assertIn('registros de 3 mensagens', summary)
+        self.assertNotIn('hash', summary)
+        self.assertNotIn('UTC', summary)
+        self.assertNotIn('denominador', summary)
+        self.assertIn('1 mensagens; 2 não avaliadas', summary)
+        self.assertIn('1 corretas, 1 ruído, 0 incertas, 1 sem classificação de 3', summary)
+        self.assertIn('mediana indisponível', summary)
+        self.assertNotIn('%', summary)
+        self.assertNotIn('|', summary)
+        self.assertIn('| indisponível |', human)
+        self.assertNotIn('None', human)
+        self.assertNotIn('{', human)
+        self.assertNotIn('50.0%', human)
+        self.assertLessEqual(len(human.splitlines()), 80)
+        self.assertFalse(report['comparison']['operationalComparable'])
+        self.assertIsNone(report['comparison']['routedEventsDelta'])
+        latest = report['current']['operational']['latestActiveObservation']
+        latest['packageVersion'] = None
+        self.assertIsNone(weekly.current_package(report['current']['operational']))
+        self.assertIn('versão atual: indisponível', weekly.markdown(report))
+
+    def test_delivery_and_necessity_samples_are_distinct(self):
+        labels = self.validated([label(expected=None), label('m2', expected=[])])
+        q = weekly.quality(self.rows(), labels)
+        self.assertEqual((q['evaluatedTurns'], q['coverageEvaluatedTurns']), (2, 1))
+        complete = weekly.quality(self.rows(), self.validated([label(
+            classifications={'skill-b': 'pertinent', 'noise-a': 'noise', 'unknown-a': 'optional'})]))
+        self.assertTrue(complete['deliveryClassificationComplete'])
+        self.assertEqual(complete['noisePercentOfClassifiedNew'], 33.3333)
+
+    def test_partial_26_deliveries_and_six_vs_two_reviewed_messages(self):
+        slugs = [f'skill-{i}' for i in range(26)]
+        turns = [label(f'review-{i}', expected=[] if i < 2 else None,
+                       deliveredNew=slugs if i == 0 else [], availableBefore=[],
+                       classifications={s: 'noise' if j < 11 else 'pertinent'
+                                        for j, s in enumerate(slugs[:13])} if i == 0 else {})
+                 for i in range(6)]
+        q = weekly.quality([{'id': t['messageId']} for t in turns], {'turns': turns})
+        self.assertEqual((q['evaluatedTurns'], q['coverageEvaluatedTurns']), (6, 2))
+        self.assertEqual(q['newDeliveryClassifications'],
+                         {'noise': 11, 'pertinent': 2, 'optional': 0, 'unclassified': 13})
+        self.assertIsNone(q['noisePercentOfClassifiedNew'])
+        self.assertIsNone(q['pertinentPercentOfClassifiedNew'])
+        self.assertEqual(q['deliveryPercentageDenominator'], 26)
+        self.assertEqual(weekly.main(self.args()), 0)
+        report = json.loads((self.output / 'weekly-latest.json').read_text())
+        report['current']['quality'] = q
+        human = weekly.markdown(report)
+        quality_line = next(line for line in human.splitlines() if line.startswith('Qualidade revisada'))
+        self.assertIn('6 mensagens', quality_line)
+        self.assertIn('2 corretas, 11 ruído, 0 incertas, 13 sem classificação de 26', quality_line)
+        self.assertNotIn('%', quality_line)
+        self.assertIn('2 mensagens com necessidades revisadas', human)
 
     def test_fixture_bounds(self):
         self.journal.write_text('x' * 20)

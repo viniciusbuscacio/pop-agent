@@ -641,11 +641,28 @@ join evidence. Recorded clients and task-run chat membership do not prove human
 or automated authorship of every user row. Retention gaps and empty journal
 coverage remain explicit unknowns.
 
+Classify operational statuses explicitly as success, failure, not-executed or
+unknown, retaining raw counts. Historical `compared` is success, `notready` is
+not-executed and `query-error` is failure; unknown statuses never become failures
+because of IDs or fallback fields. Deduplicate failure attempts by comparison ID.
+Mode must be explicit (active/shadow/unknown), never inferred from the log prefix.
+Keep version/hash/mode groups separate. Operational comparability requires
+observations in both windows with matching known modes and exact version/hash
+identity sets; missing identity/mode prevents comparison with an explicit reason.
+The human summary scopes operation to the latest timestamp-known active identity,
+not lexical version order or historical mixed-mode aggregates. Missing identity
+or latency remains unavailable. Show readable prose/tables, not raw JSON.
+
+
 Quality requires explicit, verified manual turn labels bound to known message
 IDs, chat IDs and dates. Alternative expected groups are covered by already
 available context or new deliveries; unclassified and unevaluated data stay
 unknown. No session heuristic or skill-read count is a relevance proxy. Report
-sample sizes, denominator-zero nulls and manual sampling bias. Quality comparisons
+sample sizes, denominator-zero nulls and manual sampling bias. Partial delivery
+classification is shown as counts, not noise/pertinence percentages; JSON makes
+partial counts and denominators explicit and leaves those percentages null.
+Separate delivery-reviewed and necessity-reviewed message counts, and do not
+claim whole-population delivery reach or global recall without evidence. Quality comparisons
 require an explicitly shared review protocol, not merely the same label schema.
 
 

@@ -33,8 +33,9 @@ Only messages starting with `pop skill shadow:` (JSON diagnostics) or
 `pop skills announced: chat=ID routed=N new=M` (followed by M space-separated
 slugs, no literal brackets) are analyzed. Unrelated logs are ignored. Recognizable
 router-shaped lines with invalid JSON/schema are counted as malformed, not
-silently included in statistics. Package version and a 64-hex-digit package
-SHA-256 are required. Routed events require nonnegative `queryMs`, candidate
+silently included in statistics. Missing package version/hash is retained as
+unknown (JSON null); supplied versions must be nonempty and supplied package
+SHA-256 values must have 64 hex digits. Routed events require nonnegative `queryMs`, candidate
 count and matching unique slugs. Optional measured counts must be nonnegative.
 Unknown fields are ignored, never copied to output.
 
@@ -42,20 +43,30 @@ Unknown fields are ignored, never copied to output.
 
 - `input` preserves valid router line counts, duplicate event IDs, standalone
   announcement line counts, ignored lines and malformed router lines.
-- `overall` and `packages` aggregate unique diagnostic events. Package groups
+- `overall` and `packages` aggregate unique diagnostic events. `packageModes`
+  further splits exact version/hash pairs by explicit `active`, `shadow` or
+  `unknown` mode. Missing/unrecognized mode is never inferred from the legacy
+  event prefix. `modeCounts` exposes this split, including unknowns.
+  `latestActiveObservation` selects the latest timestamp-known active diagnostic,
+  not the greatest version string; missing identity stays null. Package groups
   use **both** version and tarball SHA-256; revision counts are diagnostic vault
   revisions, not release versions. Missing revisions/IDs are explicit counters.
 - `eventId` deduplication is global, first valid occurrence wins. Missing IDs
   are retained without heuristic deduplication. `statusCounts` and `failureEvents`
   are event counts, **not turn counts**.
-- `distinctFailedAttemptsWithId` counts unique `comparisonId` values with a
-  non-ready/non-routed event. Thus `query-error` and `wait-timeout` for one attempt
-  count once, while both events remain in the status counts. Without a comparison
-  ID, `fallback: "none"` or a known turn-failure status marks an
-  `unidentifiedFailureEvents` entry, not an invented distinct attempt. Lifecycle
-  errors without attempt evidence are status counts only. `missingComparisonId`
-  includes lifecycle events where its absence is normal. Group counts need not
-  sum to overall distinct attempts if an ID spans packages.
+- `statusClassCounts` explicitly classifies `routed`, historical `compared` and
+  `ready` as success; `notready`, `busy`, `stale`, `input-limit` and
+  `model-unavailable` as not-executed; `warning`, `mapping`, `query-error`,
+  `query-timeout`, `wait-timeout`, `init-error`, `init-timeout`, `close-error`,
+  `error` and `invalidprojection` as failure. Every other status remains unknown,
+  even with a comparison ID or fallback field. Raw status counts are retained.
+- `distinctFailedAttemptsWithId` counts unique `comparisonId` values on explicitly
+  classified failures. Thus `query-error` and `wait-timeout` for one attempt
+  count once while both failure events remain counted. Without an ID, failures
+  (including lifecycle failures) are `unidentifiedFailureEvents`, never invented
+  distinct attempts. `missingComparisonId` includes lifecycle events where its
+  absence is normal. Group counts need not sum to overall distinct attempts if
+  an ID spans packages or modes.
 - `routedQueryMs` covers routed events only: n, arithmetic median, nearest-rank
   p95 (`ceil(0.95*n)`, one-based), max; empty samples have null metrics. It is
   query latency, not end-to-end chat latency or failed-attempt latency.

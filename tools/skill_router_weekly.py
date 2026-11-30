@@ -319,10 +319,13 @@ def quality(rows, labels):
         'newDeliveryTurnPercent': percent(new_turns, n),
         'newDeliveryClassifications': {key: classes[key] for key in ('pertinent', 'noise', 'optional', 'unclassified')},
         'classifiedNewDeliveries': new_total - classes['unclassified'],
-        'noisePercentOfClassifiedNew': percent(classes['noise'], new_total - classes['unclassified']),
-        'pertinentPercentOfClassifiedNew': percent(classes['pertinent'], new_total - classes['unclassified']),
-        'turnsWithNewNoise': noise_turns, 'newNoiseTurnPercent': percent(noise_turns, n),
-        'newNoisePerEvaluatedTurn': round(classes['noise'] / n, 4) if n else None,
+        'deliveryClassificationComplete': classes['unclassified'] == 0,
+        'deliveryPercentageDenominator': new_total,
+        'noisePercentOfClassifiedNew': percent(classes['noise'], new_total) if not classes['unclassified'] else None,
+        'pertinentPercentOfClassifiedNew': percent(classes['pertinent'], new_total) if not classes['unclassified'] else None,
+        'turnsWithNewNoise': noise_turns,
+        'newNoiseTurnPercent': percent(noise_turns, n) if not classes['unclassified'] else None,
+        'newNoisePerEvaluatedTurn': round(classes['noise'] / n, 4) if n and not classes['unclassified'] else None,
         'top5noise': [{'slug': slug, 'count': count} for slug, count in sorted(noise.items(), key=lambda x: (-x[1], x[0]))[:5]],
         'top5missingGroups': [{'alternatives': list(group), 'count': count} for group, count in sorted(missing.items(), key=lambda x: (-x[1], x[0]))[:5]],
     }
@@ -337,6 +340,32 @@ def database_summary(rows, schema):
             'taskRunChatUserRows': sum(bool(r['task_run_chat']) for r in rows) if schema['automationSchemaAvailable'] else None,
             'taskRunChatCaveat': 'Chat membership is automation evidence, not proof every row is automated',
             'rowsWithPiSessionId': sum(bool(r['pi_session_id']) for r in rows)}
+
+
+def operational_comparison(previous, current):
+    """Compare observed identity sets, never guess mode from the legacy prefix."""
+    identities = []
+    for op in (previous, current):
+        groups = op.get('packageModes', [])
+        if not op['overall']['events'] or not groups:
+            return False, 'Sem observações do router nas duas janelas.'
+        if op['input']['malformedRouterLines']:
+            return False, 'Há diagnósticos inválidos excluídos.'
+        if any(g.get('mode') not in ('active', 'shadow') or not g.get('packageVersion')
+               or not g.get('packageSha256') for g in groups):
+            return False, 'Modo, versão ou hash desconhecido em uma das janelas.'
+        identities.append({(g['mode'], g['packageVersion'], g['packageSha256']) for g in groups})
+    if identities[0] != identities[1]:
+        return False, 'As janelas têm modos ou pacotes/hashes diferentes.'
+    return True, 'Mesmos modos e pacotes/hashes observados; retenção e volume podem diferir.'
+
+
+def current_package(op):
+    latest = op.get('latestActiveObservation')
+    if not latest or not latest['packageVersion'] or not latest['packageSha256']:
+        return None
+    return next((g for g in op['packageModes'] if all(g[k] == latest[k]
+                for k in ('mode', 'packageVersion', 'packageSha256'))), None)
 
 
 def build_report(args):
@@ -374,12 +403,12 @@ def build_report(args):
                         'quality': quality(selected, labels)})
     previous, current = periods
     comparable = bool(labels.get('protocol') and all(p['quality']['evaluatedTurns'] for p in periods))
-    previous_observed = bool(previous['operational']['overall']['events'] or previous['operational']['announcements']['turns'])
-    comparison = {'operationalComparable': previous_observed,
-                  'operationalCaveat': 'Observed events only; retention and package mix may differ',
+    operational_ok, reason = operational_comparison(previous['operational'], current['operational'])
+    comparison = {'operationalComparable': operational_ok,
+                  'operationalCaveat': reason,
                   'userRowsDelta': current['database']['userRows'] - previous['database']['userRows'],
                   'routedEventsDelta': (current['operational']['overall']['statusCounts'].get('routed', 0)
-                                        - previous['operational']['overall']['statusCounts'].get('routed', 0)) if previous_observed else None,
+                                        - previous['operational']['overall']['statusCounts'].get('routed', 0)) if operational_ok else None,
                   'qualityStatus': 'sameExplicitProtocol' if comparable else 'notComparable',
                   'neededGroupCoverageDeltaPoints': None}
     if comparable:
@@ -393,48 +422,81 @@ def build_report(args):
 
 
 def markdown(report):
+    def shown(value):
+        return 'indisponível' if value is None else str(value).replace('|', r'\|').replace('\n', ' ')
+
     def pct(value):
-        return 'não avaliado' if value is None else f'{value:.1f}%'
-    lines = ['# Skill Router — relatório semanal', '',
-             f"Atualizado em: {report['generatedAt']}",
-             'Atualização horária, janela móvel de sete dias. Sem chamadas de LLM.', '']
+        return 'indisponível' if value is None else f'{value:.1f}%'
+
+    def deliveries(q):
+        c = q['newDeliveryClassifications']
+        return (f"{c['pertinent']} corretas, {c['noise']} ruído, "
+                f"{c['optional']} incertas, {c['unclassified']} sem classificação "
+                f"de {q['newDeliveries']} entregas novas")
+
+    def operation(g):
+        if not g:
+            return 'indisponível — sem pacote ativo identificado com horário conhecido'
+        latency = g['routedQueryMs']
+        cap_n = latency['n'] - g['routedMissingCap']
+        limits = g.get('routedLimitDistribution', {})
+        limit = next(iter(limits)) if len(limits) == 1 else None
+        extra = (f"; mais {g['unidentifiedFailureEvents']} falhas sem identificação da tentativa"
+                 if g['unidentifiedFailureEvents'] else '')
+        return (f"mediana {shown(latency['median'])} ms, "
+                f"{g['distinctFailedAttemptsWithId']} tentativas com falha{extra}, "
+                f"{pct(percent(g['candidateCapHits'], cap_n))} no limite "
+                + (f"de {limit} skills" if limit else 'de skills'))
+
+    p = report['current']
+    q, op = p['quality'], p['operational']
+    package = current_package(op)
+    version = package['packageVersion'] if package else None
+    lines = [f"# Skill Router — últimos 7 dias (versão atual: {shown(version)})", '',
+             f"Analisamos os registros de {p['database']['userRows']} mensagens, sem avaliar automaticamente o conteúdo.",
+             'Quantas receberam skills novas: não é possível contar, pois os registros não ligam cada envio à sua mensagem.',
+             f"Qualidade revisada em {q['evaluatedTurns']} mensagens; {q['unevaluatedTurns']} não avaliadas. " + deliveries(q) + '.',
+             (f"{q['distinctChatsWithOmissions']} conversas sem uma skill necessária, somente na amostra "
+              f"de {q['coverageEvaluatedTurns']} mensagens com necessidades revisadas."
+              if q['coverageEvaluatedTurns'] else 'Conversas sem uma skill necessária: indisponível — necessidades não avaliadas.'),
+             'Funcionamento: ' + operation(package) + '.',
+             '', '## Detalhes',
+             (f"Funcionamento acima: somente versão {shown(version)}, hash {package['packageSha256'][:12]}, "
+              f"modo ativo; {package['routedQueryMs']['n']} consultas concluídas. Versão atual significa a última ativa registrada."
+              if package else 'Não há versão ativa atual comprovada.'),
+             f"Atualizado em {report['generatedAt']}; janelas UTC [início, fim), sem chamadas de LLM.",
+             'Revisão manual não aleatória: não mede acerto ou recall de toda a população.', '']
+    # Keep the plain-language summary as separate short paragraphs in Markdown.
+    detail_start = lines.index('## Detalhes')
+    lines = [part for line in lines[:detail_start] for part in ([line, ''] if line else [])] + lines[detail_start:]
     for key, title in (('current', 'Últimos 7 dias'), ('previous', '7 dias anteriores')):
         p = report[key]
         q, op = p['quality'], p['operational']
-        n = q['evaluatedTurns']
-        c = q['newDeliveryClassifications']
-        lines += [f'## {title}', f"Janela UTC: [{p['window']['start']}, {p['window']['endExclusive']})", '',
-                  '| Medida | Resultado |', '|---|---:|',
-                  f"| Mensagens user inventariadas (inclui integração/automação) | {p['database']['userRows']} |",
-                  f"| Mensagens com qualidade avaliada | {n} ({pct(q['sampleCoveragePercent'])} da população inventariada) |",
-                  f"| Mensagens não avaliadas | {q['unevaluatedTurns']} |",
-                  f"| Receberam resumos novos — apenas amostra avaliada | {q['turnsWithNewDeliveries']}/{n} ({pct(q['newDeliveryTurnPercent'])}) |",
-                  f"| Mensagens com necessidades revisadas | {q['coverageEvaluatedTurns']} |",
-                  f"| Necessidades atendidas no momento certo | {q['coveredGroups']}/{q['neededGroups']} ({pct(q['neededGroupCoveragePercent'])}) |",
-                  f"| Entregas novas pertinentes | {c['pertinent']}/{q['classifiedNewDeliveries']} ({pct(q['pertinentPercentOfClassifiedNew'])}) |",
-                  f"| Entregas novas como ruído | {c['noise']}/{q['classifiedNewDeliveries']} ({pct(q['noisePercentOfClassifiedNew'])}) |",
-                  f"| Entregas novas opcionais/incertas | {c['optional']} |",
-                  f"| Entregas novas sem classificação | {c['unclassified']} |",
-                  f"| Mensagens com omissões — amostra | {q['turnsWithOmissions'] if q['coverageEvaluatedTurns'] else 'não avaliado'} |",
-                  f"| Conversas com omissões — amostra | {q['distinctChatsWithOmissions'] if q['coverageEvaluatedTurns'] else 'não avaliado'} |", '',
-                  '**Qualidade é uma amostra revisada manualmente; não é taxa de acerto de toda a semana.**',
-                  'Pertinência/ruído usam entregas classificadas como denominador; opcionais estão incluídas, não classificadas ficam fora.', '',
-                  '### Operação (eventos, não mensagens únicas)',
-                  f"- Consultas concluídas: {op['overall']['statusCounts'].get('routed', 0)}.",
-                  f"- Tentativas distintas com falha identificada: {op['overall']['distinctFailedAttemptsWithId']}; eventos de falha: {op['overall']['failureEvents']}; sem ID: {op['overall']['unidentifiedFailureEvents']}.",
-                  f"- Eventos de anúncio: {op['announcements']['turns']}; resumos novos: {op['announcements']['newTotal']}; eventos sem novos: {op['announcements']['zeroNewTurns']}.",
-                  f"- Origens registradas: {json.dumps(p['database']['origins'], ensure_ascii=False)}.", '',
-                  '| Pacote/hash | Consultas | Mediana/P95 (ms) | Teto atingido | Falhas distintas |',
-                  '|---|---:|---:|---:|---:|']
-        for package in op['packages']:
-            latency = package['routedQueryMs']
-            count = latency['n']
-            lines.append(f"| {package['packageVersion']} / {package['packageSha256'][:12]} | {count} | {latency['median']} / {latency['p95']} | {package['candidateCapHits']}/{count} ({pct(percent(package['candidateCapHits'], count))}) | {package['distinctFailedAttemptsWithId']} |")
-        lines += ['', 'Top 5 ruídos: ' + json.dumps(q['top5noise'], ensure_ascii=False),
-                  'Top 5 necessidades ausentes (alternativas): ' + json.dumps(q['top5missingGroups'], ensure_ascii=False), '']
-    lines += ['## Comparação entre janelas',
-              'Mesmo protocolo de rótulos não implica amostras equivalentes; não interpretar deltas como efeito causal de uma versão.',
-              json.dumps(report['comparison'], ensure_ascii=False), '', '## Limitações e avisos']
+        lines += [f"### {title}", f"{p['window']['start']} até {p['window']['endExclusive']}",
+                  f"{p['database']['userRows']} mensagens inventariadas; entregas revisadas em {q['evaluatedTurns']}, "
+                  f"necessidades em {q['coverageEvaluatedTurns']}; {q['unevaluatedTurns']} sem revisão de qualidade.",
+                  'Entregas: ' + deliveries(q) + '.',
+                  (f"Necessidades atendidas: {q['coveredGroups']}/{q['neededGroups']}; "
+                   f"omissões em {q['turnsWithOmissions']} mensagens e {q['distinctChatsWithOmissions']} conversas da amostra."
+                   if q['coverageEvaluatedTurns'] else 'Necessidades/omissões: indisponível (não avaliado).'),
+                  f"Anúncios observados: {op['announcements']['turns']} eventos, {op['announcements']['newTotal']} skills novas (sem junção).",
+                  'Origens registradas: ' + (', '.join(f"{shown(k)}: {v}" for k, v in p['database']['origins'].items()) or 'indisponível') + '.',
+                  'A tabela conta registros; uma tentativa pode gerar mais de um registro de falha. Sucesso inclui inicialização e comparação shadow.',
+                  '| Versão / hash / modo | Sucesso / falha / não executado / desconhecido | Mediana / P95 (ms) |',
+                  '|---|---:|---:|']
+        for g in op['packageModes']:
+            c, lat = g['statusClassCounts'], g['routedQueryMs']
+            timing = 'indisponível' if lat['median'] is None and lat['p95'] is None else f"{shown(lat['median'])} / {shown(lat['p95'])}"
+            lines.append(f"| {shown(g['packageVersion'])} / {shown(g['packageSha256'][:12] if g['packageSha256'] else None)} / {g['mode']} | "
+                         f"{c['success']} / {c['failure']} / {c['not-executed']} / {c['unknown']} | {timing} |")
+        lines += ['Top 5 ruídos: ' + ('; '.join(f"{shown(x['slug'])}: {x['count']}" for x in q['top5noise']) or 'nenhum na amostra') + '.',
+                  'Top 5 necessidades ausentes: ' + ('; '.join(f"{' ou '.join(x['alternatives'])}: {x['count']}" for x in q['top5missingGroups']) or ('nenhuma identificada na amostra' if q['coverageEvaluatedTurns'] else 'indisponível')) + '.', '']
+    comp = report['comparison']
+    lines += ['### Comparação e fontes',
+              ('Operação comparável: ' if comp['operationalComparable'] else 'Operação não comparável: ') + comp['operationalCaveat'],
+              f"Variação de mensagens inventariadas: {comp['userRowsDelta']}; consultas concluídas: {shown(comp['routedEventsDelta'])} (eventos, não desempenho causal).",
+              ('Qualidade: mesmo protocolo explícito; amostras não equivalentes.' if comp['qualityStatus'] == 'sameExplicitProtocol' else 'Qualidade: janelas não comparáveis.'),
+              f"Fontes: metadados SQLite somente leitura; {report['journalSource']}; rótulos manuais quando fornecidos."]
     lines += ['- ' + entry for entry in report['limitations'] + report['warnings']]
     return '\n'.join(lines) + '\n'
 

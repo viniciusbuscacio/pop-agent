@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Correct offline Skill Router reports: explicit historical status/mode classes,
+  conservative exact-package comparison, latest active-package operation, and a
+  concise Portuguese summary with partial-review counts instead of misleading
+  percentages. No routing, label, instrumentation or activation changes.
+
 - Add opt-in offline weekly Skill Router metrics with read-only database metadata,
   bounded journal analysis, explicitly reviewed quality labels and an hourly
   systemd timer template. No model calls, routing changes or automatic activation.
