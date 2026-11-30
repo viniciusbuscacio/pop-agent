@@ -1,0 +1,122 @@
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { analyzeStream, latency, LIMITS, SkillRouterLogReport } from './skill-router-log-report.js';
+
+const sha = 'a'.repeat(64);
+function event(overrides: Record<string, unknown> = {}) {
+  return { packageVersion: '0.1.0-dev.2', packageSha256: sha, status: 'routed', revision: 'revision-a',
+    eventId: 'event-1', comparisonId: 'turn-1', k: 2, queryMs: 10, candidateCount: 2,
+    candidateSlugs: ['web-research', 'git'], historyCount: 3, relatedCount: 1, ...overrides };
+}
+function line(value: unknown, timestamp = '1700000000000001', archived = false): string {
+  const message = typeof value === 'string' ? value : `pop skill shadow: ${JSON.stringify(value)}`;
+  return JSON.stringify(archived ? { message, timestampUs: timestamp, pid: 123 } : { MESSAGE: message, __REALTIME_TIMESTAMP: timestamp, _PID: '123' });
+}
+function report(lines: string[]) {
+  const analyzer = new SkillRouterLogReport();
+  for (const value of lines) analyzer.addLine(value);
+  return analyzer.report();
+}
+
+describe('Skill Router log report (synthetic data only)', () => {
+  it('keeps unique events but counts one failed attempt for query-error plus wait-timeout', () => {
+    const error = event({ status: 'query-error', fallback: 'none', eventId: 'error' });
+    const timeout = event({ status: 'wait-timeout', eventId: 'timeout' });
+    const result = report([line(error), line(error, undefined, true), line(timeout), line(timeout),
+      line(event({ status: 'query-error', eventId: 'error-2', comparisonId: 'turn-2' })),
+      line(event({ status: 'query-error', eventId: undefined, comparisonId: undefined })),
+      line(event({ status: 'query-error', eventId: undefined, comparisonId: undefined }))]);
+    expect(result.input).toMatchObject({ routerEventLines: 7, duplicateEventIds: 2 });
+    expect(result.overall).toMatchObject({ events: 5, failureEvents: 5, distinctFailedAttemptsWithId: 2,
+      unidentifiedFailureEvents: 2, missingEventId: 2, missingComparisonId: 2,
+      statusCounts: { 'query-error': 4, 'wait-timeout': 1 }, routedQueryMs: { n: 0 } });
+  });
+
+  it('aggregates routed metrics by exact package pair, revisions, and envelope time', () => {
+    const result = report([
+      line(event(), '1700000000000003'),
+      line(event({ eventId: 'e2', comparisonId: 't2', queryMs: 20, candidateCount: 0, candidateSlugs: [], historyCount: 0, relatedCount: 0 }), '1700000000000001', true),
+      line(event({ eventId: 'e3', comparisonId: 't3', packageSha256: 'b'.repeat(64), revision: 'revision-b', queryMs: 30 }), '1700000000000004'),
+      line(event({ eventId: 'e4', comparisonId: 't4', packageVersion: '0.1.0-dev.3', revision: undefined, queryMs: 40, k: undefined, historyCount: undefined, relatedCount: undefined }), '1700000000000002'),
+    ]);
+    expect(result.packages).toHaveLength(3);
+    expect(result.packages[0]).toMatchObject({ events: 2, routedQueryMs: { n: 2, median: 15, p95: 20, max: 20 } });
+    expect(result.overall).toMatchObject({ events: 4, diagnosticRevisionCounts: { 'revision-a': 2, 'revision-b': 1 }, missingRevision: 1,
+      candidateCountDistribution: { '0': 1, '2': 3 }, candidateCapHits: 2, emptySelections: 1, routedMissingCap: 1,
+      historyCountDistribution: { '0': 1, '3': 2 }, relatedCountDistribution: { '0': 1, '1': 2 },
+      routedMissingHistoryCount: 1, routedMissingRelatedCount: 1, selectedSlugFrequencies: { 'web-research': 3, git: 3 } });
+    expect(result.timeWindow).toEqual({ firstTimestampUs: '1700000000000001', lastTimestampUs: '1700000000000004', missingTimestamps: 0 });
+  });
+
+  it('uses arithmetic median and nearest-rank p95, including small n and empty input', () => {
+    expect(latency([])).toEqual({ n: 0, median: null, p95: null, max: null });
+    expect(latency([7])).toEqual({ n: 1, median: 7, p95: 7, max: 7 });
+    expect(latency([10, 1])).toEqual({ n: 2, median: 5.5, p95: 10, max: 10 });
+    expect(latency([9, 1, 4])).toEqual({ n: 3, median: 4, p95: 9, max: 9 });
+    expect(latency(Array.from({ length: 20 }, (_, i) => i + 1))).toMatchObject({ p95: 19 });
+    const result = report([]);
+    expect(result.overall.events).toBe(0);
+    expect(result.packages).toEqual([]);
+    expect(result.announcements.turns).toBe(0);
+    expect(result.timeWindow.firstTimestampUs).toBeNull();
+  });
+
+  it('keeps announcements standalone, including zero-new turns and repeated lines without IDs', () => {
+    const result = report([line(event()), line('pop skills announced: chat=chat-a routed=2 new=1 git'),
+      line('pop skills announced: chat=chat-a routed=2 new=0'), line('pop skills announced: chat=chat-b routed=0 new=0'),
+      line('pop skills announced: chat=chat-b routed=0 new=0', undefined, true)]);
+    expect(result.overall.events).toBe(1);
+    expect(result.announcements).toMatchObject({ joinedToRouterEvents: false, turns: 4, routedTotal: 4, newTotal: 1, zeroNewTurns: 3,
+      perChat: { 'chat-a': { turns: 2, routedTotal: 4, newTotal: 1, zeroNewTurns: 1 }, 'chat-b': { turns: 2, zeroNewTurns: 2 } } });
+  });
+
+  it('does not count lifecycle errors as failed turns without attempt evidence', () => {
+    const result = report([line(event({ status: 'ready', comparisonId: undefined })),
+      line(event({ status: 'init-error', comparisonId: undefined, eventId: 'init' })),
+      line(event({ status: 'stale', comparisonId: undefined, eventId: 'stale', fallback: 'none' }))]);
+    expect(result.overall).toMatchObject({ events: 3, failureEvents: 1, unidentifiedFailureEvents: 1, distinctFailedAttemptsWithId: 0, missingComparisonId: 3 });
+  });
+
+  it('counts malformed router lines without echoing their contents and ignores unrelated logs', () => {
+    const bad = [
+      line('pop skill shadow: not-json'), line('pop skill shadow: []'), line(event({ candidateCount: -1 })),
+      line(event({ candidateCount: 1 })), line(event({ candidateSlugs: ['git', 'git'] })), line(event({ queryMs: '10' })),
+      line(event({ packageSha256: 'bad' })), line(event({ k: 1 })), line(event({ eventId: '' })),
+      line(event(), 'not-a-timestamp'), line(event(), '999999999999999999999999'),
+      '{"MESSAGE":"pop skill shadow: broken', line('pop skills announced: chat=x routed=1 new=2 git web'),
+      line('pop skills announced: chat=x routed=1 new=1'), line('pop skills announced: chat=x routed=0 new=0 extra'),
+      line('pop skills announced: chat=x routed=-1 new=0'), line('pop skills announced: chat=x routed=1 new=1 invalid_slug'),
+    ];
+    const result = report([...bad, line('ordinary log'), 'invalid unrelated json', '{}']);
+    expect(result.input).toMatchObject({ malformedRouterLines: bad.length, ignoredLines: 3, routerEventLines: 0, announcementLines: 0 });
+    expect(JSON.stringify(result)).not.toContain('broken');
+  });
+
+  it('flags missing time and safely handles dictionary keys', () => {
+    const result = report([JSON.stringify({ message: `pop skill shadow: ${JSON.stringify(event({ revision: '__proto__' }))}` }),
+      line('pop skills announced: chat=__proto__ routed=0 new=0')]);
+    expect(result.overall.timeWindow.missingTimestamps).toBe(1);
+    expect(result.overall.diagnosticRevisionCounts['__proto__']).toBe(1);
+    expect(result.announcements.perChat['__proto__']?.turns).toBe(1);
+  });
+
+  it('streams split UTF-8, CRLF and final unterminated lines with bounded input', async () => {
+    const input = Buffer.from(`${line(event({ revision: 'révision' }))}\r\n${line('pop skills announced: chat=x routed=0 new=0')}`);
+    async function* chunks() { for (const byte of input) yield Buffer.from([byte]); }
+    const result = await analyzeStream(chunks());
+    expect(result.overall.events).toBe(1);
+    expect(result.announcements.turns).toBe(1);
+    async function* tooLarge() { yield Buffer.alloc(LIMITS.lineBytes + 1, 32); }
+    await expect(analyzeStream(tooLarge())).rejects.toThrow('Line limit exceeded');
+    expect(() => new SkillRouterLogReport().addLine(' '.repeat(LIMITS.lineBytes + 1))).toThrow('Input limit exceeded');
+  });
+
+  it('runs the offline CLI and rejects unsupported arguments without reading files', () => {
+    const child = spawnSync(process.execPath, ['tools/skill-router-log-report.ts'], { input: line(event()), encoding: 'utf8' });
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(child.stdout).overall.events).toBe(1);
+    const invalid = spawnSync(process.execPath, ['tools/skill-router-log-report.ts', '--database'], { encoding: 'utf8' });
+    expect(invalid.status).toBe(1);
+    expect(invalid.stdout).toBe('');
+  });
+});
