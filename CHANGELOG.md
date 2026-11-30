@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.19 — 2026-11-30
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - New chat opens immediately both online and offline, without waiting for the
   server. Background adoption keeps the same conversation ID; sends and chat
