@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const SHADOW = 'pop skill shadow:';
@@ -242,7 +243,7 @@ export async function analyzeStream(input: AsyncIterable<Uint8Array>) {
   return analyzer.report();
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   if (process.argv.length > 2) {
     console.error('Usage: node tools/skill-router-log-report.ts < journal.jsonl');
     process.exitCode = process.argv[2] === '--help' && process.argv.length === 3 ? 0 : 1;

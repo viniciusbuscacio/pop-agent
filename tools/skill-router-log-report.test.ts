@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { analyzeStream, latency, LIMITS, SkillRouterLogReport } from './skill-router-log-report.js';
 
@@ -109,6 +112,17 @@ describe('Skill Router log report (synthetic data only)', () => {
     async function* tooLarge() { yield Buffer.alloc(LIMITS.lineBytes + 1, 32); }
     await expect(analyzeStream(tooLarge())).rejects.toThrow('Line limit exceeded');
     expect(() => new SkillRouterLogReport().addLine(' '.repeat(LIMITS.lineBytes + 1))).toThrow('Input limit exceeded');
+  });
+
+  it('runs when the CLI path contains a symlink, as the owner Files folder does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'router-report-test-'));
+    try {
+      const link = join(dir, 'report.ts');
+      symlinkSync(resolve('tools/skill-router-log-report.ts'), link);
+      const child = spawnSync(process.execPath, [link], { input: line(event()), encoding: 'utf8' });
+      expect(child.status, child.stderr).toBe(0);
+      expect(JSON.parse(child.stdout).overall.events).toBe(1);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it('runs the offline CLI and rejects unsupported arguments without reading files', () => {
