@@ -5,6 +5,7 @@ import {
   type VoiceCallGateway,
   type VoiceCallOpenInput,
   type VoiceCallSession,
+  type VoiceCallUsage,
 } from '../../application/ports/voice-call-gateway.js';
 
 /**
@@ -106,9 +107,11 @@ export class OpenAIRealtimeCallGateway implements VoiceCallGateway {
               model: this.options.transcriptionModel ?? DEFAULT_VOICE_CALL_TRANSCRIPTION_MODEL,
               ...(input.language === undefined ? {} : { language: input.language }),
             },
-            // Voice activity ends a turn, but never starts or interrupts a response:
-            // the model stays silent until this server tells it what to say.
-            turn_detection: { type: 'server_vad', create_response: false, interrupt_response: false },
+            // A turn ends when the sentence sounds finished, not at the first
+            // pause: someone thinking aloud must not be answered mid-thought.
+            // It never starts or interrupts a response -- the model stays
+            // silent until this server tells it what to say.
+            turn_detection: { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: false },
           },
           output: { voice: this.options.voice ?? DEFAULT_VOICE_CALL_VOICE },
         },
@@ -289,9 +292,12 @@ class RealtimeCallSession implements VoiceCallSession {
       const response = event['response'] as { status?: unknown; usage?: Record<string, unknown> } | undefined;
       const count = (value: unknown): number =>
         typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+      const audio = (details: unknown): number => count((details as { audio_tokens?: unknown } | undefined)?.audio_tokens);
       this.finishSpeaking(response?.status === 'completed', {
         tokensIn: count(response?.usage?.['input_tokens']),
         tokensOut: count(response?.usage?.['output_tokens']),
+        audioTokensIn: audio(response?.usage?.['input_token_details']),
+        audioTokensOut: audio(response?.usage?.['output_token_details']),
       });
     } else if (type === 'error' && this.speaking) {
       // Cancelling a response that already ended is not a failure to speak.
@@ -301,7 +307,7 @@ class RealtimeCallSession implements VoiceCallSession {
     }
   }
 
-  private finishSpeaking(completed: boolean, usage?: { tokensIn: number; tokensOut: number }): void {
+  private finishSpeaking(completed: boolean, usage?: VoiceCallUsage): void {
     if (!this.speaking) return;
     this.speaking = false;
     this.onEvent({ kind: 'spoken', completed, ...(usage === undefined ? {} : { usage }) });

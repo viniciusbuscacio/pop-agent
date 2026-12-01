@@ -31,6 +31,9 @@ export class VoiceCallError extends Error {
 export interface VoiceCallUsage {
   tokensIn: number;
   tokensOut: number;
+  /** The part of each total that was audio; the rest was text. */
+  audioTokensIn: number;
+  audioTokensOut: number;
 }
 
 export type VoiceCallEvent =

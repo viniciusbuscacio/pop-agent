@@ -9,7 +9,7 @@ import {
   type VoiceCallOpenInput,
   type VoiceCallSession,
 } from '../ports/voice-call-gateway.js';
-import { VoiceCallService, type VoiceCallReport } from './voice-call-service.js';
+import { estimateVoiceCallUsd, VoiceCallService, type VoiceCallReport } from './voice-call-service.js';
 
 const CHAT = 'chat-AAAAAAAAAAA';
 
@@ -270,6 +270,17 @@ describe('what the owner says', () => {
     expect(started).toHaveLength(2);
   });
 
+  it('drops noise transcribed in another alphabet, but keeps numbers and real words', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', '是');
+    say('item-2', 'Спасибо.');
+    expect(started).toHaveLength(0);
+    say('item-3', '42');
+    say('item-4', 'Sim.');
+    expect(started.map((entry) => entry.text)).toEqual(['42', 'Sim.']);
+  });
+
   it('ends the call when the conversation is gone', async () => {
     await startCall();
     chats.delete(CHAT);
@@ -330,12 +341,69 @@ describe('what Pop Agent answers', () => {
   });
 });
 
+describe('the working cue', () => {
+  it('says one moment, once, when an answer takes more than a few seconds', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Procure nos meus arquivos');
+    now += 3_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual([]);
+    now += 1_000;
+    ticks[0]?.();
+    now += 5_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Um momento.']);
+  });
+
+  it('stays quiet when the answer is quick, and starts over for the next request', async () => {
+    await startCall();
+    say('item-1', 'Hi');
+    now += 2_000;
+    ticks[0]?.();
+    messages = [assistant('message-a', 'Hello.')];
+    runEvent({ kind: 'done', chatId: CHAT, runId: 'run-1', messageId: 'message-a' });
+    now += 10_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Hello.']);
+
+    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
+    say('item-2', 'Now the slow one');
+    now += 4_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Hello.', 'One moment.']);
+  });
+
+  it('does not add a cue after sending a confirmation to the screen', async () => {
+    await startCall();
+    say('item-1', 'Delete the old files');
+    runEvent({ kind: 'confirm', chatId: CHAT, runId: 'run-1', action: 'bash', detail: 'rm' });
+    now += 60_000 - 1;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['This needs your confirmation on the screen.']);
+  });
+});
+
+describe('estimateVoiceCallUsd', () => {
+  const usage = { audioSeconds: 60, tokensIn: 1_000_000, tokensOut: 1_000_000, audioTokensIn: 0, audioTokensOut: 500_000 };
+
+  it('prices audio and text tokens apart and adds the transcribed minutes', () => {
+    // 1M text in (0.60) + 0.5M text out (1.20) + 0.5M audio out (10.00) + 1 minute (0.017)
+    expect(estimateVoiceCallUsd(usage, { voice: 'gpt-realtime-2.1-mini', transcription: 'gpt-live-transcribe' })).toBeCloseTo(11.817, 6);
+  });
+
+  it('does not guess for a model without a known price', () => {
+    expect(estimateVoiceCallUsd(usage, { voice: 'gpt-future', transcription: 'gpt-live-transcribe' })).toBeUndefined();
+    expect(estimateVoiceCallUsd(usage, { voice: 'gpt-realtime-2.1-mini', transcription: 'other' })).toBeUndefined();
+  });
+});
+
 describe('ending a call', () => {
   it('hangs up only the call it was asked about, and reports measurements', async () => {
     const id = await startCall();
     say('item-1', 'Hello');
     gateway.emit({ kind: 'utterance', id: 'item-2', text: 'Again', audioSeconds: 3 });
-    gateway.emit({ kind: 'spoken', completed: true, usage: { tokensIn: 10, tokensOut: 20 } });
+    gateway.emit({ kind: 'spoken', completed: true, usage: { tokensIn: 10, tokensOut: 20, audioTokensIn: 0, audioTokensOut: 12 } });
     now += 9_000;
     expect(await service.hangUp('call-other')).toBe(false);
     expect(await service.hangUp(id)).toBe(true);
@@ -343,7 +411,7 @@ describe('ending a call', () => {
     expect(stoppedTimers).toBe(1);
     expect(service.current()).toBeUndefined();
     expect(reports).toEqual([
-      { chatId: CHAT, reason: 'hangup', durationMs: 9_000, utterances: 2, spoken: 1, audioSeconds: 3, tokensIn: 10, tokensOut: 20 },
+      { chatId: CHAT, reason: 'hangup', durationMs: 9_000, utterances: 2, spoken: 1, audioSeconds: 3, tokensIn: 10, tokensOut: 20, audioTokensIn: 0, audioTokensOut: 12 },
     ]);
   });
 

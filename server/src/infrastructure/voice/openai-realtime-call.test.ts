@@ -88,7 +88,7 @@ describe('OpenAIRealtimeCallGateway.open', () => {
     };
     expect(config).toMatchObject({ type: 'realtime', output_modalities: ['audio'], tool_choice: 'none' });
     expect(config).not.toHaveProperty('tools');
-    expect(config.audio.input.turn_detection).toEqual({ type: 'server_vad', create_response: false, interrupt_response: false });
+    expect(config.audio.input.turn_detection).toEqual({ type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: false });
     expect(config.audio.input.transcription).toEqual({ model: 'gpt-live-transcribe', language: 'pt' });
   });
 
@@ -180,8 +180,8 @@ describe('a call session', () => {
       },
     });
 
-    socket.receive({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 90, output_tokens: 150 } } });
-    expect(events).toEqual([{ kind: 'spoken', completed: true, usage: { tokensIn: 90, tokensOut: 150 } }]);
+    socket.receive({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 90, output_tokens: 150, input_token_details: { text_tokens: 90, audio_tokens: 0 }, output_token_details: { text_tokens: 60, audio_tokens: 90 } } } });
+    expect(events).toEqual([{ kind: 'spoken', completed: true, usage: { tokensIn: 90, tokensOut: 150, audioTokensIn: 0, audioTokensOut: 90 } }]);
     expect(socket.sent).toHaveLength(2);
     const second = (socket.sent[1] as { response: { input: { content: { text: string }[] }[] } }).response.input[0]?.content[0]?.text;
     // The text cannot close its own wrapper.
@@ -198,7 +198,7 @@ describe('a call session', () => {
     session.stopSpeaking();
     expect(socket.sent.slice(1)).toEqual([{ type: 'response.cancel' }, { type: 'output_audio_buffer.clear' }]);
     socket.receive({ type: 'response.done', response: { status: 'cancelled' } });
-    expect(events).toEqual([{ kind: 'spoken', completed: false, usage: { tokensIn: 0, tokensOut: 0 } }]);
+    expect(events).toEqual([{ kind: 'spoken', completed: false, usage: { tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 } }]);
     // "Two." was dropped: nothing further is sent.
     expect(socket.sent).toHaveLength(3);
   });

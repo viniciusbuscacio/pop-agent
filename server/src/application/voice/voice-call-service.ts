@@ -31,7 +31,9 @@ import { isEchoOf, speakableText } from './speakable-text.js';
 export const MAX_CALL_MS = 30 * 60_000;
 /** A call with nobody talking and nothing pending ends after this long. */
 export const IDLE_CALL_MS = 5 * 60_000;
-const TICK_MS = 5_000;
+const TICK_MS = 1_000;
+/** Silence after a spoken request lasts this long before the call says it is working. */
+export const WORKING_CUE_MS = 4_000;
 /** How long a spoken sentence stays a candidate for its own echo. */
 const ECHO_WINDOW_MS = 30_000;
 const MAX_UTTERANCE_CHARS = 8_000;
@@ -62,6 +64,36 @@ export interface VoiceCallReport {
   audioSeconds: number;
   tokensIn: number;
   tokensOut: number;
+  audioTokensIn: number;
+  audioTokensOut: number;
+}
+
+/** Published OpenAI prices, in US dollars: per million tokens, and per minute of live transcription. */
+const VOICE_CALL_PRICES: Readonly<Record<string, { textIn: number; textOut: number; audioIn: number; audioOut: number }>> = {
+  'gpt-realtime-2.1-mini': { textIn: 0.6, textOut: 2.4, audioIn: 10, audioOut: 20 },
+};
+const LIVE_TRANSCRIPTION_USD_PER_MINUTE: Readonly<Record<string, number>> = {
+  'gpt-live-transcribe': 0.017,
+};
+
+/**
+ * Estimated US dollars for one call: the voice model's tokens at their audio
+ * and text rates, plus the transcribed minutes. Undefined when either model's
+ * price is not known. An estimate, never an invoice.
+ */
+export function estimateVoiceCallUsd(
+  report: Pick<VoiceCallReport, 'audioSeconds' | 'tokensIn' | 'tokensOut' | 'audioTokensIn' | 'audioTokensOut'>,
+  models: { voice: string; transcription: string },
+): number | undefined {
+  const price = VOICE_CALL_PRICES[models.voice];
+  const perMinute = LIVE_TRANSCRIPTION_USD_PER_MINUTE[models.transcription];
+  if (price === undefined || perMinute === undefined) return undefined;
+  const textIn = Math.max(0, report.tokensIn - report.audioTokensIn);
+  const textOut = Math.max(0, report.tokensOut - report.audioTokensOut);
+  const tokens =
+    (textIn * price.textIn + report.audioTokensIn * price.audioIn + textOut * price.textOut + report.audioTokensOut * price.audioOut) /
+    1_000_000;
+  return tokens + (report.audioSeconds / 60) * perMinute;
 }
 
 export interface VoiceCallOrigin {
@@ -124,11 +156,17 @@ interface ActiveCall {
   queuedIds: Set<string>;
   seenUtterances: Set<string>;
   recentlySpoken: { text: string; at: number }[];
+  /** When the oldest unanswered spoken request was accepted. */
+  waitingSince: number | undefined;
+  cueSaid: boolean;
   stopTimer: () => void;
   report: Omit<VoiceCallReport, 'reason' | 'durationMs'>;
 }
 
-type Phrase = 'confirm' | 'failed' | 'stopped' | 'notAccepted' | 'more';
+/** Owner languages written in the Latin alphabet. */
+const LATIN_LANGUAGES: ReadonlySet<string> = new Set(['en', 'pt', 'es', 'fr', 'de', 'it']);
+
+type Phrase = 'confirm' | 'failed' | 'stopped' | 'notAccepted' | 'more' | 'working';
 
 /** The few sentences the call itself says, in the owner's language. */
 const PHRASES: Record<string, Record<Phrase, string>> = {
@@ -138,6 +176,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'The assistant is stopped on the server.',
     notAccepted: 'I could not accept that. Please try again.',
     more: 'The rest is on the screen.',
+    working: 'One moment.',
   },
   pt: {
     confirm: 'Isso precisa da sua confirmação na tela.',
@@ -145,6 +184,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'O assistente está parado no servidor.',
     notAccepted: 'Não consegui aceitar isso. Tente de novo.',
     more: 'O restante está na tela.',
+    working: 'Um momento.',
   },
   es: {
     confirm: 'Esto necesita tu confirmación en la pantalla.',
@@ -152,6 +192,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'El asistente está detenido en el servidor.',
     notAccepted: 'No pude aceptar eso. Inténtalo de nuevo.',
     more: 'El resto está en la pantalla.',
+    working: 'Un momento.',
   },
   fr: {
     confirm: "Cela demande votre confirmation à l'écran.",
@@ -159,6 +200,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: "L'assistant est arrêté sur le serveur.",
     notAccepted: "Je n'ai pas pu accepter cela. Veuillez réessayer.",
     more: "La suite est à l'écran.",
+    working: 'Un instant.',
   },
   de: {
     confirm: 'Das braucht deine Bestätigung auf dem Bildschirm.',
@@ -166,6 +208,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'Der Assistent ist auf dem Server angehalten.',
     notAccepted: 'Das konnte ich nicht annehmen. Bitte versuche es noch einmal.',
     more: 'Der Rest steht auf dem Bildschirm.',
+    working: 'Einen Moment.',
   },
   it: {
     confirm: 'Questo richiede la tua conferma sullo schermo.',
@@ -173,6 +216,7 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: "L'assistente è fermo sul server.",
     notAccepted: 'Non sono riuscito ad accettarlo. Riprova.',
     more: 'Il resto è sullo schermo.',
+    working: 'Un momento.',
   },
 };
 
@@ -239,8 +283,10 @@ export class VoiceCallService {
       queuedIds: new Set(),
       seenUtterances: new Set(),
       recentlySpoken: [],
+      waitingSince: undefined,
+      cueSaid: false,
       stopTimer: () => undefined,
-      report: { chatId: input.chatId, utterances: 0, spoken: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0 },
+      report: { chatId: input.chatId, utterances: 0, spoken: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
     };
     call.stopTimer = this.deps.timer.every(TICK_MS, () => this.tick(id));
     this.active = call;
@@ -282,9 +328,11 @@ export class VoiceCallService {
     if (event.kind === 'confirm') {
       // Approval is never given by voice: a misheard "yes" must not delete anything.
       this.say(call, this.phrase('confirm'));
+      this.settle(call, true);
     } else if (event.kind === 'done') {
       call.runIds.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
+      this.settle(call);
       const answer = this.deps.chats
         .getMessages(call.info.chatId, { limit: 20 })
         ?.find((message) => message.id === event.messageId);
@@ -297,6 +345,7 @@ export class VoiceCallService {
     } else if (event.kind === 'error') {
       call.runIds.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
+      this.settle(call);
       // The owner stopped it; saying so would only talk over them.
       if (event.code !== 'aborted') this.say(call, this.phrase('failed'));
     }
@@ -318,6 +367,8 @@ export class VoiceCallService {
       if (event.completed) call.report.spoken += 1;
       call.report.tokensIn += event.usage?.tokensIn ?? 0;
       call.report.tokensOut += event.usage?.tokensOut ?? 0;
+      call.report.audioTokensIn += event.usage?.audioTokensIn ?? 0;
+      call.report.audioTokensOut += event.usage?.audioTokensOut ?? 0;
     } else {
       call.lastActivityMs = now;
       call.report.audioSeconds += event.audioSeconds ?? 0;
@@ -326,6 +377,9 @@ export class VoiceCallService {
       call.seenUtterances.add(event.id);
       const text = event.text.replace(/\s+/g, ' ').trim().slice(0, MAX_UTTERANCE_CHARS);
       if (text.length === 0) return;
+      // A cough or a door transcribed as a word in another alphabet is noise,
+      // not a request: the owner's language is written in Latin letters.
+      if (LATIN_LANGUAGES.has(this.deps.language() ?? 'en') && !/[\p{Script=Latin}\p{N}]/u.test(text)) return;
       call.recentlySpoken = call.recentlySpoken.filter((entry) => now - entry.at <= ECHO_WINDOW_MS);
       if (call.recentlySpoken.some((entry) => isEchoOf(text, entry.text))) return;
       call.report.utterances += 1;
@@ -344,6 +398,7 @@ export class VoiceCallService {
     const result = this.deps.runs.startRun(call.info.chatId, text, [], { ...call.origin, executionMode });
     if (result.ok) {
       call.runIds.add(result.runId);
+      call.waitingSince ??= this.deps.clock.now();
       return;
     }
     if (result.reason === 'llm_stopped') {
@@ -367,9 +422,22 @@ export class VoiceCallService {
       return;
     }
     call.queuedIds.add(queued.message.id);
+    call.waitingSince ??= this.deps.clock.now();
     // Steering joins the run already in flight, so that run's answer is ours too.
     const live = this.deps.runs.liveRun(call.info.chatId);
     if (live !== undefined) call.runIds.add(live.runId);
+  }
+
+  /** An answer arrived (or the screen now asks): the wait, and its cue, start over. */
+  private settle(call: ActiveCall, keepWaiting = false): void {
+    const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
+    if (keepWaiting && pending) {
+      // The confirmation sentence was the sign of life; do not add another.
+      call.cueSaid = true;
+      return;
+    }
+    call.waitingSince = pending ? this.deps.clock.now() : undefined;
+    call.cueSaid = false;
   }
 
   private say(call: ActiveCall, text: string): void {
@@ -392,6 +460,11 @@ export class VoiceCallService {
     }
     // Silence while a task is working is patience, not abandonment.
     const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
+    // But the owner cannot see a spinner: after a few seconds, say so, once.
+    if (pending && !call.cueSaid && call.waitingSince !== undefined && now - call.waitingSince >= WORKING_CUE_MS) {
+      call.cueSaid = true;
+      this.say(call, this.phrase('working'));
+    }
     if (!pending && now - call.lastActivityMs >= (this.deps.limits?.idleMs ?? IDLE_CALL_MS)) {
       void this.end('idle');
     }

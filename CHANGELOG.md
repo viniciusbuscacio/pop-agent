@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Voice calls wait for the end of the sentence instead of the first pause,
+  ignore noise transcribed in another alphabet, and say "one moment" when an
+  answer takes more than four seconds. The call bar shows a slowly pulsing
+  phone while the microphone is live, and Usage now shows an estimated price
+  for each call.
+
 ## 0.4.20 — 2026-12-01
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

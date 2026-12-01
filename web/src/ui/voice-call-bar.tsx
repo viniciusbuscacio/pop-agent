@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Phone } from 'lucide-react';
 import { t } from '../i18n';
 import { useVoiceCallStore } from '../store/voice-call';
 import { Button } from './controls';
@@ -40,7 +41,12 @@ export function VoiceCallBar({ chatId }: { chatId: string }) {
       className="mx-auto flex w-full shrink-0 flex-wrap items-center gap-2 px-4 py-1 text-sm md:w-[95%]"
     >
       <span className="min-w-0 flex-1 truncate">
-        <span data-testid="voice-call-status">{label}</span>
+        {/* A slow pulse, not a flash: enough to notice that a microphone is
+            live, and still for anyone who asked for less motion. */}
+        <span data-testid="voice-call-live" className="inline-flex items-center gap-1.5 text-[var(--accent)] motion-safe:animate-pulse">
+          <Phone size={14} aria-hidden="true" />
+          <span data-testid="voice-call-status">{label}</span>
+        </span>
         {status === 'active' && startedAt !== undefined ? (
           <span data-testid="voice-call-elapsed" className="text-[var(--muted)]"> · {elapsed(now - startedAt)}</span>
         ) : null}

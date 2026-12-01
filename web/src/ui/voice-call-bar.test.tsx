@@ -40,6 +40,9 @@ describe('VoiceCallBar', () => {
     useVoiceCallStore.setState({ status: 'active', chatId: CHAT, callId: 'call-1', startedAt: Date.now() - 75_000 });
     show();
     expect(screen.getByTestId('voice-call-status').textContent).toBe('On a call');
+    const live = screen.getByTestId('voice-call-live');
+    expect(live.className).toContain('motion-safe:animate-pulse');
+    expect(live.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByTestId('voice-call-elapsed').textContent).toContain('1:15');
     const mute = screen.getByTestId('voice-call-mute');
     expect(mute.textContent).toBe('Mute');

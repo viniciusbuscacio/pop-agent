@@ -117,8 +117,12 @@ import {
 import { WhisperTranscriber } from './infrastructure/voice/whisper-transcriber.js';
 import { OpenAITranscriber } from './infrastructure/voice/openai-transcriber.js';
 import { SelectingTranscriber } from './application/voice/selecting-transcriber.js';
-import { VoiceCallService } from './application/voice/voice-call-service.js';
-import { DEFAULT_VOICE_CALL_MODEL, OpenAIRealtimeCallGateway } from './infrastructure/voice/openai-realtime-call.js';
+import { estimateVoiceCallUsd, VoiceCallService } from './application/voice/voice-call-service.js';
+import {
+  DEFAULT_VOICE_CALL_MODEL,
+  DEFAULT_VOICE_CALL_TRANSCRIPTION_MODEL,
+  OpenAIRealtimeCallGateway,
+} from './infrastructure/voice/openai-realtime-call.js';
 import { createApp } from './interface/http/app.js';
 import { McpService } from './application/mcp/mcp-service.js';
 import { A2aService } from './application/a2a/a2a-service.js';
@@ -862,14 +866,20 @@ const voiceCalls = new VoiceCallService({
   timer: intervalTimer,
   language: () => ownerLanguage.current(),
   // One line per call, with measurements only: never the audio or the words.
-  // The tokens are booked in the usage ledger; no price is guessed for them.
+  // The call is booked in the usage ledger with an estimated price: published
+  // rates times what was measured, or nothing when a rate is not known.
   report: (report) => {
+    const usd = estimateVoiceCallUsd(report, {
+      voice: DEFAULT_VOICE_CALL_MODEL,
+      transcription: DEFAULT_VOICE_CALL_TRANSCRIPTION_MODEL,
+    });
     console.log(
       `pop voice call: reason=${report.reason} seconds=${String(Math.round(report.durationMs / 1000))} ` +
         `utterances=${String(report.utterances)} spoken=${String(report.spoken)} ` +
-        `audio_seconds=${String(Math.round(report.audioSeconds))} tokens_in=${String(report.tokensIn)} tokens_out=${String(report.tokensOut)}`,
+        `audio_seconds=${String(Math.round(report.audioSeconds))} tokens_in=${String(report.tokensIn)} tokens_out=${String(report.tokensOut)} ` +
+        `audio_tokens_out=${String(report.audioTokensOut)} usd=${usd === undefined ? 'unknown' : usd.toFixed(4)}`,
     );
-    if (report.tokensIn + report.tokensOut === 0) return;
+    if (report.tokensIn + report.tokensOut === 0 && report.audioSeconds === 0) return;
     context.llmRuns.record({
       id: `call-${randomBytes(8).toString('hex')}`,
       chatId: '',
@@ -877,7 +887,7 @@ const voiceCalls = new VoiceCallService({
       model: DEFAULT_VOICE_CALL_MODEL,
       tokensIn: report.tokensIn,
       tokensOut: report.tokensOut,
-      cost: 0,
+      cost: usd ?? 0,
       createdAt: new Date(systemClock.now()).toISOString(),
       kind: 'service',
       purpose: 'voice-call',

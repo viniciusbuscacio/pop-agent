@@ -616,7 +616,8 @@ Normative rules:
 - **The browser carries audio only.** The page opens no WebRTC data channel, so
   it cannot configure or instruct the voice session.
 - **The voice model cannot act.** The session has no tools and never responds
-  automatically: voice activity ends a turn but creates no response. It speaks
+  automatically: the end of a turn is detected semantically, so a pause in the
+  middle of a sentence does not send half of it, and it creates no response. It speaks
   only when the server sends text, each time outside the session conversation,
   as text to render word for word. Fidelity is tested, not guaranteed; the
   transcript on screen is the authority.
@@ -631,7 +632,8 @@ Normative rules:
   one in progress, so a page that reloaded mid-call can call again at once.
   It survives navigation; a
   bar above the composer on every chat shows the state and elapsed time and
-  offers Mute and End call.
+  offers Mute and End call. Its phone icon and state label pulse slowly while
+  the call is up, and stay still under reduced motion.
 - **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
   nobody speaking and no spoken message still running. Call starts are rate
   limited.
@@ -642,12 +644,20 @@ Normative rules:
 - **Echo guard.** The browser requests echo cancellation. Independently, an
   utterance that repeats what the call spoke in the last 30 seconds is dropped
   rather than answered.
+- **Noise guard.** When the owner language is written in Latin letters, a
+  transcript with no Latin letter or digit is noise and is dropped.
+- **Working cue.** When a spoken request has no answer after 4 seconds, the
+  call says "one moment" once, in the owner language. It is not repeated for
+  the same wait, and a confirmation notice replaces it.
 - **Privacy.** Pop Agent records no call audio. Microphone audio and the text of
   spoken answers go to OpenAI regardless of which provider serves the chat;
   the owner allows this per provider (see Providers and Models). One journal
   line per call carries measurements only — reason, duration, counts, audio
-  seconds and tokens — and the tokens are booked in the usage ledger as a
-  `service` row with purpose `voice-call` and no guessed price.
+  seconds, tokens and estimated price — and the call is booked in the usage
+  ledger as a `service` row with purpose `voice-call`. The price is the voice
+  model's audio and text tokens at their published rates plus the transcribed
+  minutes; it is `unknown` (booked as zero) when a rate is not known, and an
+  estimate rather than an invoice.
 
 Voice calls and voice notes are independent: a call never uploads a recording,
 and allowing one does not allow the other. Lock-screen, background and car
