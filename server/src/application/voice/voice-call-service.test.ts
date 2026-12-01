@@ -16,13 +16,25 @@ const CHAT = 'chat-AAAAAAAAAAA';
 class FakeSession implements VoiceCallSession {
   readonly sdpAnswer = 'v=0 answer';
   spoken: string[] = [];
+  /** Texts spoken ahead of the queue: what was said again after a cut. */
+  again: string[] = [];
+  continued = 0;
   stops = 0;
   closes = 0;
-  speak(text: string): void {
+  speak(text: string, first = false): void {
     this.spoken.push(text);
+    if (first) this.again.push(text);
   }
-  stopSpeaking(): void {
+  continueSpeaking(): void {
+    this.continued += 1;
+  }
+  /** Whether an answer is playing, as the real session would know. */
+  playing = false;
+  stopSpeaking(): boolean {
     this.stops += 1;
+    const cut = this.playing;
+    this.playing = false;
+    return cut;
   }
   close(): Promise<void> {
     this.closes += 1;
@@ -333,11 +345,164 @@ describe('what Pop Agent answers', () => {
     expect(gateway.session.spoken).toEqual(['The task failed. The details are in the chat.']);
   });
 
-  it('stops talking when the owner talks over it, without touching the run', async () => {
+  it('keeps talking through breathing and listening sounds, and answers none of them', async () => {
+    language = 'pt';
     await startCall();
+    gateway.session.playing = true;
     gateway.emit({ kind: 'speech-started' });
-    expect(gateway.session.stops).toBe(1);
+    gateway.emit({ kind: 'partial', id: 'item-1', text: 'Hum' });
+    say('item-1', 'Hum.');
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'ok' });
+    expect(gateway.session.stops).toBe(0);
+    expect(gateway.session.playing).toBe(true);
+    // "Hum." was not a message; nothing was started for it.
     expect(started).toHaveLength(0);
+  });
+
+  it('stops talking as soon as the owner has said two words, without touching the run', async () => {
+    await startCall();
+    gateway.session.playing = true;
+    gateway.emit({ kind: 'partial', id: 'item-1', text: 'Espera' });
+    expect(gateway.session.playing).toBe(false);
+    gateway.session.playing = true;
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Qual' });
+    expect(gateway.session.playing).toBe(true);
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Qual é' });
+    expect(gateway.session.playing).toBe(false);
+    expect(started).toHaveLength(0);
+
+    await service.hangUp(service.current()!.id);
+    expect(reports[0]?.interruptions).toBe(2);
+  });
+
+  it('stops on a finished utterance too, when its words arrived all at once', async () => {
+    await startCall();
+    gateway.session.playing = true;
+    say('item-1', 'Para!');
+    expect(gateway.session.playing).toBe(false);
+    expect(started.map((entry) => entry.text)).toEqual(['Para!']);
+  });
+
+  it('is not interrupted by its own voice or by noise in another alphabet', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Resuma');
+    messages = [assistant('message-a', 'O relatório tem três seções e mil palavras.')];
+    runEvent({ kind: 'done', chatId: CHAT, runId: 'run-1', messageId: 'message-a' });
+    gateway.session.playing = true;
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'o relatório tem' });
+    gateway.emit({ kind: 'partial', id: 'item-3', text: '是的 好' });
+    expect(gateway.session.playing).toBe(true);
+  });
+});
+
+describe('an answer cut by a sound', () => {
+  const ANSWER = 'O tema foi o passé composé. Você praticou être e avoir. O ponto principal é a negação.';
+
+  async function answering(): Promise<void> {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Qual foi o tema?');
+    messages = [assistant('message-a', ANSWER)];
+    runEvent({ kind: 'done', chatId: CHAT, runId: 'run-1', messageId: 'message-a' });
+    gateway.session.stops = 0;
+  }
+
+  it('is spoken again from its sentence when the sound was a breath transcribed as "hum"', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 4_000, fraction: 0.5 });
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Hum' });
+    say('item-2', 'Hum.');
+    expect(gateway.session.again).toEqual(['Você praticou être e avoir. O ponto principal é a negação.']);
+    expect(gateway.session.stops).toBe(0);
+    // The breath was not a message.
+    expect(started).toHaveLength(1);
+  });
+
+  it('is spoken again after two seconds without a single word', async () => {
+    await answering();
+    gateway.emit({ kind: 'speech-started' });
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 500, fraction: 0.05 });
+    now += 1_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toEqual([]);
+    now += 1_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toEqual([ANSWER]);
+    // Decided once: later ticks do not say it a third time.
+    now += 5_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toHaveLength(1);
+  });
+
+  it('stays cut when the owner really interrupted', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 4_000, fraction: 0.5 });
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Espera' });
+    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
+    say('item-2', 'Espera, deixa eu falar.');
+    now += 20_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toEqual([]);
+    expect(gateway.session.stops).toBeGreaterThan(0);
+    expect(started.map((entry) => entry.text)).toEqual(['Qual foi o tema?', 'Espera, deixa eu falar.']);
+
+    await service.hangUp(service.current()!.id);
+    expect(reports[0]).toMatchObject({ interruptions: 1, resumes: 0 });
+  });
+
+  it('waits for the sentence when words were heard, then resumes if it was only an "ok"', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 4_000, fraction: 0.5 });
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Ok' });
+    now += 3_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toEqual([]);
+    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
+    say('item-2', 'Ok.');
+    expect(gateway.session.again).toHaveLength(1);
+    // "Ok." is still something the owner said.
+    expect(started.map((entry) => entry.text)).toEqual(['Qual foi o tema?', 'Ok.']);
+  });
+
+  it('stops waiting for a verdict that never comes', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 4_000, fraction: 0.5 });
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'Bom' });
+    now += 9_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toEqual([]);
+    now += 1_000;
+    ticks[0]?.();
+    expect(gateway.session.again).toHaveLength(1);
+  });
+
+  it('is not interrupted for good by its own echo', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 4_000, fraction: 0.5 });
+    gateway.emit({ kind: 'partial', id: 'item-2', text: 'o tema foi o passé' });
+    say('item-2', 'o tema foi o passé composé');
+    expect(gateway.session.again).toHaveLength(1);
+    expect(started).toHaveLength(1);
+  });
+
+  it('just moves on when nothing was left to say, and gives up after three repeats', async () => {
+    await answering();
+    gateway.emit({ kind: 'cut', text: ANSWER, playedMs: 9_000, fraction: 0.99 });
+    say('item-2', 'Hum.');
+    expect(gateway.session.again).toEqual([]);
+    expect(gateway.session.continued).toBe(1);
+
+    for (let round = 0; round < 4; round += 1) {
+      const text = gateway.session.again.at(-1) ?? ANSWER;
+      gateway.emit({ kind: 'cut', text, playedMs: 100, fraction: 0.01 });
+      say(`item-r${String(round)}`, 'Hum.');
+    }
+    expect(gateway.session.again).toHaveLength(3);
+    expect(gateway.session.continued).toBe(2);
+
+    await service.hangUp(service.current()!.id);
+    expect(reports[0]?.resumes).toBe(3);
   });
 });
 
@@ -411,7 +576,7 @@ describe('ending a call', () => {
     expect(stoppedTimers).toBe(1);
     expect(service.current()).toBeUndefined();
     expect(reports).toEqual([
-      { chatId: CHAT, reason: 'hangup', durationMs: 9_000, utterances: 2, spoken: 1, audioSeconds: 3, tokensIn: 10, tokensOut: 20, audioTokensIn: 0, audioTokensOut: 12 },
+      { chatId: CHAT, reason: 'hangup', durationMs: 9_000, utterances: 2, spoken: 1, interruptions: 0, resumes: 0, audioSeconds: 3, tokensIn: 10, tokensOut: 20, audioTokensIn: 0, audioTokensOut: 12 },
     ]);
   });
 

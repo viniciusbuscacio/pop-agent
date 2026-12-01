@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus } from 'lucide-react';
+import { Mic, Paperclip, Phone, Plus } from 'lucide-react';
 import { t } from '../i18n';
 import { BackButton, Menu, MenuItem, Pressable, SwitchField } from './controls';
 
@@ -104,11 +104,11 @@ export function ComposerActions({
           </div>
           <MenuItem role="button" testId="composer-model" label={t('chat.model')} shortcut="›" onClick={() => setPage('models')} />
           <p className="truncate px-4 pb-2 text-xs text-[var(--muted)]" title={modelLabel}>{modelLabel}</p>
-          <MenuItem offlineLocal role="button" testId="composer-attach" label={t('chat.attach')} onClick={() => { onAttach(); close(); }} />
-          <MenuItem offlineLocal role="button" testId={voice === 'recording' ? 'composer-mic-stop' : 'composer-mic'}
+          <MenuItem offlineLocal role="button" testId="composer-attach" icon={<Paperclip size={14} />} label={t('chat.attach')} onClick={() => { onAttach(); close(); }} />
+          <MenuItem offlineLocal role="button" testId={voice === 'recording' ? 'composer-mic-stop' : 'composer-mic'} icon={<Mic size={14} />}
             label={voice === 'recording' ? t('chat.micStop') : t('chat.mic')}
             disabled={voice === 'transcribing'} onClick={() => { onVoice(); close(); }} />
-          {call !== undefined && onCall !== undefined ? <MenuItem role="button" testId={call === 'idle' ? 'composer-call' : 'composer-call-end'}
+          {call !== undefined && onCall !== undefined ? <MenuItem role="button" testId={call === 'idle' ? 'composer-call' : 'composer-call-end'} icon={<Phone size={14} />}
             label={call === 'idle' ? t('chat.callStart') : t('chat.callEnd')}
             disabled={voice !== 'idle'} onClick={() => { onCall(); close(); }} /> : null}
           {busy ? <MenuItem role="button" testId="composer-menu-stop" label={t('chat.stop')} onClick={() => { onStop(); close(); }} /> : null}

@@ -219,7 +219,7 @@ export const en = {
   'chat.queueSave': 'Save queued message',
   'chat.queueCancelFailed': 'Could not cancel the queued message.',
   'chat.stop': 'Stop',
-  'chat.attach': 'Attache a file/photo',
+  'chat.attach': 'Attach a file/photo',
   'chat.mic': 'Record a voice note',
   'chat.micStop': 'Stop recording',
   'chat.callStart': 'Start a voice call',

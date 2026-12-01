@@ -623,8 +623,25 @@ Normative rules:
   transcript on screen is the authority.
 - **Confirmation is never given by voice.** A run that needs approval says so
   and waits for the on-screen confirmation.
-- **Speaking over the answer silences it** and cancels nothing. Stop remains
-  the way to cancel a run.
+- **Words interrupt, sounds do not.** The provider silences playback by
+  itself whenever the microphone picks up what might be speech, and a breath
+  is enough. The server therefore treats every such cut as provisional. It
+  stands when the transcript of what the owner is saying reaches two real
+  words, or one word that asks for it (para, pare, parar, espera, espere, pera, peraí,
+  chega, calma, não, silêncio, stop, wait, enough, no; case, accents and
+  punctuation ignored). Breathing, coughs and listening sounds (hum, hmm, mm,
+  ah, ahn, uh, eh, hã) never interrupt, and words people say while listening
+  (ok, sim, certo) do not interrupt on their own. In every other case the
+  answer is spoken again from the start of the sentence it was cut in: after
+  two seconds with no word heard, or when the sentence that cut it ends
+  without asking for silence, and at the latest after ten seconds. The same
+  answer is started over at most three times. Silencing cancels nothing: Stop
+  remains the way to cancel a run, and the full answer stays on screen.
+- **One text at a time.** The next text is sent to the provider only when the
+  previous one has finished playing, so the server always knows what is being
+  heard and how far it got.
+- **A listening sound is not a message.** A finished utterance made only of
+  those sounds is dropped. "Uhum" is kept: it means yes.
 - **Hanging up ends the audio only.** Messages already accepted keep running
   and their answers land in the chat. Closing the page, losing the connection
   and server shutdown all end the provider call.
@@ -1025,7 +1042,8 @@ rather than moving its right edge. Its height and button sizes stay unchanged.
 Show Thinking and Plan mode are switches inside Add; no persistent mode labels
 occupy the message box. Plan mode retains its distinct input placeholder. Model opens an in-place page with Back, reusing the shared grouped
 model picker. Attach files and voice recording are direct actions, and so is
-Start a voice call while calls are available. Controls
+Start a voice call while calls are available; these three carry a small
+decorative icon before their label. Controls
 remain English and share behavior across desktop, phone and installed PWA.
 The popup opens above the message box, left-aligned to Add and clamped to an
 8px viewport inset. It scrolls when necessary, closes on outside

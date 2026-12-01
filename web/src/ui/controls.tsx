@@ -983,7 +983,10 @@ export function MenuItem({
   shortcut,
   role = 'menuitem',
   offlineLocal = false,
+  icon,
 }: {
+  /** A small decorative icon before the label; the label still names the action. */
+  icon?: ReactNode;
   label: string;
   onClick: () => void;
   testId: string;
@@ -1005,7 +1008,12 @@ export function MenuItem({
         danger ? 'mt-1 border-t border-[var(--border)] text-[var(--danger)]' : ''
       }`}
     >
-      <span>{label}</span>{shortcut ? <span className="shrink-0 text-xs text-[var(--muted)]">{shortcut}</span> : null}
+      {icon === undefined ? <span>{label}</span> : (
+        <span className="flex min-w-0 items-center gap-2">
+          <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">{icon}</span>
+          <span>{label}</span>
+        </span>
+      )}{shortcut ? <span className="shrink-0 text-xs text-[var(--muted)]">{shortcut}</span> : null}
     </button>
   );
 }

@@ -28,7 +28,8 @@ class FakeGateway implements VoiceCallGateway {
     return Promise.resolve({
       sdpAnswer: 'v=0 answer',
       speak: () => undefined,
-      stopSpeaking: () => undefined,
+      continueSpeaking: () => undefined,
+      stopSpeaking: () => false,
       close: () => {
         this.closes += 1;
         return Promise.resolve();

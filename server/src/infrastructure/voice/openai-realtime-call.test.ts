@@ -41,6 +41,7 @@ let respond: (call: Call) => Response;
 let autoOpen: boolean;
 let events: VoiceCallEvent[];
 let gateway: OpenAIRealtimeCallGateway;
+let clock: number;
 
 beforeEach(() => {
   calls = [];
@@ -50,12 +51,14 @@ beforeEach(() => {
   key = KEY;
   autoOpen = true;
   events = [];
+  clock = 1_000_000;
   respond = () => new Response('v=0 answer', { status: 201, headers: { location: '/v1/realtime/calls/rtc_abc123' } });
   gateway = new OpenAIRealtimeCallGateway({
     allowed: () => allowed,
     apiKey: () => key,
     baseURL: 'https://api.openai.test/v1',
     timeoutMs: 50,
+    now: () => clock,
     fetch: ((url: string, init: RequestInit) => {
       const call = { url, init };
       calls.push(call);
@@ -165,6 +168,24 @@ describe('a call session', () => {
     ]);
   });
 
+  it('reports the words heard so far while an utterance is still being spoken', async () => {
+    await open();
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_1', delta: 'Espera,' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_1', delta: ' deixa eu' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_2', delta: 'Hum' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_1', delta: '' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_1', transcript: 'Espera, deixa eu falar.' });
+    // A new utterance that reuses nothing of the finished one.
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_1', delta: 'Novo' });
+    expect(events).toEqual([
+      { kind: 'partial', id: 'item_1', text: 'Espera,' },
+      { kind: 'partial', id: 'item_1', text: 'Espera, deixa eu' },
+      { kind: 'partial', id: 'item_2', text: 'Hum' },
+      { kind: 'utterance', id: 'item_1', text: 'Espera, deixa eu falar.' },
+      { kind: 'partial', id: 'item_1', text: 'Novo' },
+    ]);
+  });
+
   it('speaks one text at a time, outside the conversation, as text to render', async () => {
     const session = await open();
     session.speak('First sentence.');
@@ -190,17 +211,100 @@ describe('a call session', () => {
 
   it('cuts off speech and drops what was queued', async () => {
     const session = await open();
-    session.stopSpeaking();
+    expect(session.stopSpeaking()).toBe(false);
     expect(socket.sent).toHaveLength(0);
 
     session.speak('One.');
     session.speak('Two.');
-    session.stopSpeaking();
-    expect(socket.sent.slice(1)).toEqual([{ type: 'response.cancel' }, { type: 'output_audio_buffer.clear' }]);
+    expect(session.stopSpeaking()).toBe(true);
+    // Still being generated and not yet playing: cancel, and nothing to clear.
+    expect(socket.sent.slice(1)).toEqual([{ type: 'response.cancel' }]);
     socket.receive({ type: 'response.done', response: { status: 'cancelled' } });
     expect(events).toEqual([{ kind: 'spoken', completed: false, usage: { tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 } }]);
     // "Two." was dropped: nothing further is sent.
-    expect(socket.sent).toHaveLength(3);
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  const generated = (audioTokens: number) => ({
+    type: 'response.done',
+    response: { status: 'completed', usage: { input_tokens: 10, output_tokens: audioTokens, output_token_details: { audio_tokens: audioTokens } } },
+  });
+
+  it('waits for one text to finish playing before starting the next', async () => {
+    const session = await open();
+    session.speak('One.');
+    session.speak('Two.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(200));
+    // Generated in a moment, but ten seconds of audio are still playing.
+    expect(socket.sent).toHaveLength(1);
+    socket.receive({ type: 'output_audio_buffer.stopped' });
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it('reports a cut it did not ask for, with how much had played, and holds its tongue', async () => {
+    const session = await open();
+    session.speak('A long answer.');
+    session.speak('Next.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(200));
+    events = [];
+    clock += 4_000;
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    expect(events).toEqual([{ kind: 'cut', text: 'A long answer.', playedMs: 4_000, fraction: 0.4 }]);
+    // Nothing queued is spoken until the application decides what the cut meant.
+    expect(socket.sent).toHaveLength(1);
+
+    session.speak('answer.', true);
+    expect((socket.sent[1] as { response: { input: { content: { text: string }[] }[] } }).response.input[0]?.content[0]?.text).toBe('<say>answer.</say>');
+  });
+
+  it('resumes the queue when told there is nothing to say again', async () => {
+    const session = await open();
+    session.speak('One.');
+    session.speak('Two.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(40));
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    expect(socket.sent).toHaveLength(1);
+    session.continueSpeaking();
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it('cancels generation on a cut that arrives mid-generation, without a known fraction', async () => {
+    const session = await open();
+    session.speak('Being generated.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    clock += 700;
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    expect(socket.sent.at(-1)).toEqual({ type: 'response.cancel' });
+    expect(events).toEqual([{ kind: 'cut', text: 'Being generated.', playedMs: 700 }]);
+    // The cancelled response's own end is no longer news.
+    socket.receive({ type: 'response.done', response: { status: 'cancelled' } });
+    expect(events).toHaveLength(1);
+  });
+
+  it('clears what is playing when asked to stop, and does not report that as a cut', async () => {
+    const session = await open();
+    session.speak('Playing.');
+    session.speak('Queued.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(200));
+    events = [];
+    expect(session.stopSpeaking()).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({ type: 'output_audio_buffer.clear' });
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    expect(events).toEqual([]);
+    // Free again for the next thing to say.
+    session.speak('After.');
+    expect((socket.sent.at(-1) as { type: string }).type).toBe('response.create');
+  });
+
+  it('keeps the words already heard when the final transcript comes back empty', async () => {
+    await open();
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_9', delta: 'Espera, deixa' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_9', transcript: '' });
+    expect(events.at(-1)).toEqual({ kind: 'utterance', id: 'item_9', text: 'Espera, deixa' });
   });
 
   it('recovers when the provider refuses to speak, and ignores a late cancel error', async () => {

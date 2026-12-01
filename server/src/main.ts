@@ -875,7 +875,7 @@ const voiceCalls = new VoiceCallService({
     });
     console.log(
       `pop voice call: reason=${report.reason} seconds=${String(Math.round(report.durationMs / 1000))} ` +
-        `utterances=${String(report.utterances)} spoken=${String(report.spoken)} ` +
+        `utterances=${String(report.utterances)} spoken=${String(report.spoken)} interruptions=${String(report.interruptions)} resumes=${String(report.resumes)} ` +
         `audio_seconds=${String(Math.round(report.audioSeconds))} tokens_in=${String(report.tokensIn)} tokens_out=${String(report.tokensOut)} ` +
         `audio_tokens_out=${String(report.audioTokensOut)} usd=${usd === undefined ? 'unknown' : usd.toFixed(4)}`,
     );

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Voice calls are interrupted by words, not by sound. When breathing, a cough
+  or "hmm" cuts off an answer, it is spoken again from the sentence it was in,
+  and the sound does not become a message; two words, or a single "para",
+  "espera", "chega", "stop" and the like, silence it for good.
+- Attach, Record a voice note and Start a voice call show a small icon in the
+  chat's Add menu, and "Attach a file/photo" is spelled correctly.
+
 ## 0.4.21 — 2026-12-01
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
