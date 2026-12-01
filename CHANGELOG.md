@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.20 — 2026-12-01
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls with Pop Agent over WebRTC. Start a voice call in the chat's Add
   menu opens a live call: what you say is transcribed and sent as a normal
