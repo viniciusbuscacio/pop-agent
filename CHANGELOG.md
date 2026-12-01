@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.21 — 2026-12-01
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls wait for the end of the sentence instead of the first pause,
   ignore noise transcribed in another alphabet, and say "one moment" when an
