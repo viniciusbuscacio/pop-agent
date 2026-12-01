@@ -576,6 +576,84 @@ pretends to be durable model context. Each output is anchored to the settled
 history boundary at invocation, before any live answer or pending input. Later
 messages and snapshot refreshes must not move it to the end of the transcript.
 
+## Voice calls
+
+A voice call is a second way to type and a second way to read the same
+conversation. It is not a second agent. Pop Agent keeps the model, memory,
+skills, tools, Plan Mode and selected computer of the chat; the voice provider
+only hears and speaks.
+
+```text
+microphone ── WebRTC audio ──▶ OpenAI Realtime ◀── WebRTC audio ── speaker
+                                     ▲
+                        sideband control WebSocket
+                                     │
+browser ── SDP offer/answer ──▶ Pop Agent server ──▶ normal run / queue
+```
+
+Flow:
+
+1. Start a voice call is an action inside Add, shown only while
+   `GET /v1/voice/calls` reports `available`. It asks the browser for the
+   microphone from that user gesture.
+2. The browser sends only its SDP offer (`POST /v1/voice/calls`,
+   `{ chatId, sdp }`). The server opens the provider call with the stored
+   OpenAI key and returns the SDP answer and Pop Agent's own call ID.
+3. The server attaches to the same provider call over a sideband WebSocket.
+   Transcripts arrive there and every instruction to speak leaves from there.
+4. Each finished utterance is admitted exactly like a typed message: it starts
+   a run, or joins the durable queue as steering when a run is in flight, with
+   the chat's execution mode and the client/computer origin captured when the
+   call started. A repeated transcript is admitted once.
+5. When a run that carries a spoken message finishes, its answer is spoken.
+   Answers to messages typed during the call are not read aloud.
+
+Normative rules:
+
+- **No credential reaches the device.** Neither the permanent key nor an
+  ephemeral provider secret is sent to the browser, and the provider's call ID
+  stays on the server.
+- **The browser carries audio only.** The page opens no WebRTC data channel, so
+  it cannot configure or instruct the voice session.
+- **The voice model cannot act.** The session has no tools and never responds
+  automatically: voice activity ends a turn but creates no response. It speaks
+  only when the server sends text, each time outside the session conversation,
+  as text to render word for word. Fidelity is tested, not guaranteed; the
+  transcript on screen is the authority.
+- **Confirmation is never given by voice.** A run that needs approval says so
+  and waits for the on-screen confirmation.
+- **Speaking over the answer silences it** and cancels nothing. Stop remains
+  the way to cancel a run.
+- **Hanging up ends the audio only.** Messages already accepted keep running
+  and their answers land in the chat. Closing the page, losing the connection
+  and server shutdown all end the provider call.
+- **One call per installation**, bound to one chat. Starting a call ends the
+  one in progress, so a page that reloaded mid-call can call again at once.
+  It survives navigation; a
+  bar above the composer on every chat shows the state and elapsed time and
+  offers Mute and End call.
+- **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
+  nobody speaking and no spoken message still running. Call starts are rate
+  limited.
+- **What is said aloud** is the answer without Markdown, code blocks, tables or
+  bare links, shortened to about 900 characters at a sentence boundary, followed
+  by a pointer to the screen when anything was left out. The few sentences the
+  call itself says use the owner language.
+- **Echo guard.** The browser requests echo cancellation. Independently, an
+  utterance that repeats what the call spoke in the last 30 seconds is dropped
+  rather than answered.
+- **Privacy.** Pop Agent records no call audio. Microphone audio and the text of
+  spoken answers go to OpenAI regardless of which provider serves the chat;
+  the owner allows this per provider (see Providers and Models). One journal
+  line per call carries measurements only — reason, duration, counts, audio
+  seconds and tokens — and the tokens are booked in the usage ledger as a
+  `service` row with purpose `voice-call` and no guessed price.
+
+Voice calls and voice notes are independent: a call never uploads a recording,
+and allowing one does not allow the other. Lock-screen, background and car
+audio behavior is device-dependent and outside this contract; CarPlay and
+telephony are out of scope.
+
 ## Model and provider presentation
 
 The selected model identity is the `(provider, model)` pair. The picker:
@@ -936,7 +1014,8 @@ device safe-area inset, whichever is larger), so the box gains width to the left
 rather than moving its right edge. Its height and button sizes stay unchanged.
 Show Thinking and Plan mode are switches inside Add; no persistent mode labels
 occupy the message box. Plan mode retains its distinct input placeholder. Model opens an in-place page with Back, reusing the shared grouped
-model picker. Attach files and voice recording are direct actions. Controls
+model picker. Attach files and voice recording are direct actions, and so is
+Start a voice call while calls are available. Controls
 remain English and share behavior across desktop, phone and installed PWA.
 The popup opens above the message box, left-aligned to Add and clamped to an
 8px viewport inset. It scrolls when necessary, closes on outside

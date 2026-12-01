@@ -117,6 +117,8 @@ import {
 import { WhisperTranscriber } from './infrastructure/voice/whisper-transcriber.js';
 import { OpenAITranscriber } from './infrastructure/voice/openai-transcriber.js';
 import { SelectingTranscriber } from './application/voice/selecting-transcriber.js';
+import { VoiceCallService } from './application/voice/voice-call-service.js';
+import { DEFAULT_VOICE_CALL_MODEL, OpenAIRealtimeCallGateway } from './infrastructure/voice/openai-realtime-call.js';
 import { createApp } from './interface/http/app.js';
 import { McpService } from './application/mcp/mcp-service.js';
 import { A2aService } from './application/a2a/a2a-service.js';
@@ -844,6 +846,45 @@ const transcriber = new SelectingTranscriber({
     baseURL: providerDefinition('openai')?.baseURL ?? 'https://api.openai.com/v1',
   }),
 });
+// Voice calls (docs/specs/Spec-Pop-Frontend.md, "Voice calls"): OpenAI hears and
+// speaks, this server decides. The key stays here; the browser gets an SDP
+// answer and nothing else.
+const voiceCalls = new VoiceCallService({
+  gateway: new OpenAIRealtimeCallGateway({
+    allowed: () => providers.allowsVoiceCalls('openai'),
+    apiKey: () => providers.apiKey('openai'),
+    baseURL: providerDefinition('openai')?.baseURL ?? 'https://api.openai.com/v1',
+  }),
+  chats,
+  runs,
+  queue: queuedMessages,
+  clock: systemClock,
+  timer: intervalTimer,
+  language: () => ownerLanguage.current(),
+  // One line per call, with measurements only: never the audio or the words.
+  // The tokens are booked in the usage ledger; no price is guessed for them.
+  report: (report) => {
+    console.log(
+      `pop voice call: reason=${report.reason} seconds=${String(Math.round(report.durationMs / 1000))} ` +
+        `utterances=${String(report.utterances)} spoken=${String(report.spoken)} ` +
+        `audio_seconds=${String(Math.round(report.audioSeconds))} tokens_in=${String(report.tokensIn)} tokens_out=${String(report.tokensOut)}`,
+    );
+    if (report.tokensIn + report.tokensOut === 0) return;
+    context.llmRuns.record({
+      id: `call-${randomBytes(8).toString('hex')}`,
+      chatId: '',
+      provider: 'openai',
+      model: DEFAULT_VOICE_CALL_MODEL,
+      tokensIn: report.tokensIn,
+      tokensOut: report.tokensOut,
+      cost: 0,
+      createdAt: new Date(systemClock.now()).toISOString(),
+      kind: 'service',
+      purpose: 'voice-call',
+    });
+  },
+});
+
 // The best-effort LLM pass that cleans a raw transcript (§14).
 const voiceCleanup = new VoiceCleanup({
   complete: async (request, ctx) => (await providers.completeAsService(request, ctx)).text,
@@ -865,7 +906,7 @@ const integrations = new IntegrationService(context.integrations, {secrets: cont
 integrations.ensureAccessKey();
 const a2aInbound = new A2aInboundService({ repo: context.a2aInbound, clock: systemClock, chats, runs, integrations });
 const a2aProtocol = new SdkA2aServer(a2aInbound);
-hub.onIntegrationEvent = event => { integrations.observe(event); a2aInbound.observe(event); };
+hub.onIntegrationEvent = event => { integrations.observe(event); a2aInbound.observe(event); voiceCalls.observe(event); };
 for (const entry of context.runJournal.list()) integrations.observe({kind:'run-status',chatId:entry.chatId,runId:entry.runId,status:entry.state});
 const app = createApp({
   uiBridge: new UiBridgeService(),
@@ -891,6 +932,7 @@ const app = createApp({
   transcriber,
   voiceCleanup,
   voiceModels,
+  voiceCalls,
   userMemory: context.userMemory,
   skills: skillsVault,
   skillUsage: context.skillUsage,
@@ -1026,7 +1068,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {
     runs.flushInterrupted();
     filesIndex.close();
-    void (skillShadow?.close() ?? Promise.resolve()).finally(() => process.exit(0));
+    // A provider call left open would keep billing after the server is gone.
+    void Promise.allSettled([skillShadow?.close() ?? Promise.resolve(), voiceCalls.shutdown()]).finally(() => process.exit(0));
   });
 }
 

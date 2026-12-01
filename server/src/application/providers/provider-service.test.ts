@@ -1223,6 +1223,22 @@ describe('what an API key may be used for', () => {
     expect(service.allowsTranscription('openai')).toBe(false);
   });
 
+  it('offers voice calls only on a provider that can serve audio, off until allowed and apart from transcription', () => {
+    expect(service.status('openai')?.voiceCallsAllowed).toBe(false);
+    expect(service.status(OPENROUTER)).not.toHaveProperty('voiceCallsAllowed');
+
+    expect(service.setVoiceCallsAllowed('openai', true)).toBe(true);
+    expect(service.allowsVoiceCalls('openai')).toBe(true);
+    expect(service.status('openai')?.voiceCallsAllowed).toBe(true);
+    expect(service.allowsTranscription('openai')).toBe(false);
+
+    expect(service.setVoiceCallsAllowed(OPENROUTER, true)).toBe(false);
+    expect(service.allowsVoiceCalls(OPENROUTER)).toBe(false);
+
+    service.setVoiceCallsAllowed('openai', false);
+    expect(service.allowsVoiceCalls('openai')).toBe(false);
+  });
+
   it('keeps a first audio-capable key out of the chat chain while another provider can answer', () => {
     oauthAuthed.add('openai-codex');
 

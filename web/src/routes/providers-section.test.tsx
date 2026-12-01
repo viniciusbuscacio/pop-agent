@@ -327,7 +327,7 @@ describe('OpenAI API key card: allowed uses', () => {
     expect(screen.getAllByTestId('provider-card-uses')).toHaveLength(1);
   });
 
-  it('offers the three uses inside Edit, with calls not available yet', async () => {
+  it('offers the three uses inside Edit, all off until allowed', async () => {
     render(<ProvidersSection />);
     await openEditor();
 
@@ -335,7 +335,19 @@ describe('OpenAI API key card: allowed uses', () => {
     expect((screen.getByTestId('provider-use-transcription') as HTMLInputElement).checked).toBe(false);
     const calls = screen.getByTestId('provider-use-calls') as HTMLInputElement;
     expect(calls.checked).toBe(false);
-    expect(calls.disabled).toBe(true);
+    expect(calls.disabled).toBe(false);
+  });
+
+  it('applies voice calls on Save, alone, without touching transcription or chat', async () => {
+    render(<ProvidersSection />);
+    await openEditor();
+
+    await userEvent.click(screen.getByTestId('provider-use-calls'));
+    expect(setUses).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('provider-save'));
+
+    await waitFor(() => { expect(setUses).toHaveBeenCalledWith('openai', { voiceCalls: true }); });
+    expect(setEnabled).not.toHaveBeenCalled();
   });
 
   it('applies audio transcription on Save without turning the key into a chat model', async () => {

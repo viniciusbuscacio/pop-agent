@@ -60,6 +60,8 @@ import { createUpdateRoutes } from './update-routes.js';
 import type { PiCandidateService } from '../../application/update/pi-candidate-service.js';
 import type { PiActivationService } from '../../application/update/pi-activation-service.js';
 import { createVoiceRoutes } from './voice-routes.js';
+import { createVoiceCallRoutes } from './voice-call-routes.js';
+import type { VoiceCallService } from '../../application/voice/voice-call-service.js';
 import { createWebAuthnRoutes } from './webauthn-routes.js';
 import {
   createChatRoutes,
@@ -117,6 +119,8 @@ export interface AppDeps {
   transcriber: Transcriber;
   voiceCleanup: VoiceCleanup;
   voiceModels: VoiceModelStore;
+  /** Voice calls; absent in a build or test that does not wire a provider for them. */
+  voiceCalls?: VoiceCallService;
   userMemory: UserMemoryRepo;
   skills: SkillsRepo;
   /** Use counts behind the Skills screen; absent in tests that do not care. */
@@ -284,6 +288,9 @@ export function createApp(deps: AppDeps): Hono {
         }),
       ),
       sessionGuarded(createVoiceRoutes(deps)),
+      ...(deps.voiceCalls === undefined
+        ? []
+        : [sessionGuarded(createVoiceCallRoutes({ voiceCalls: deps.voiceCalls, localConnections: deps.localConnections, clock: deps.clock }))]),
       sessionGuarded(createBackupRoutes(deps)),
       sessionGuarded(createPushRoutes(deps)),
       sessionGuarded(createFilesRoutes(deps)),

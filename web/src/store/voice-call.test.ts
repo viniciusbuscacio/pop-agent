@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../services/api';
+import { VoiceCallDeviceError } from '../services/voice-call';
+import { useNotificationsStore } from './notifications';
+import { useVoiceCallStore } from './voice-call';
+
+const state = vi.fn();
+const connect = vi.fn();
+const end = vi.fn();
+
+vi.mock('../services/voice-call', async (original) => ({
+  ...(await original<typeof import('../services/voice-call')>()),
+  voiceCallService: {
+    state: () => state() as Promise<unknown>,
+    connect: (chatId: string, onEnded: () => void) => connect(chatId, onEnded) as Promise<unknown>,
+    end: (callId: string) => end(callId) as Promise<unknown>,
+  },
+}));
+
+const CHAT = 'chat-AAAAAAAAAAA';
+let setMuted: ReturnType<typeof vi.fn>;
+let close: ReturnType<typeof vi.fn>;
+let ended: () => void;
+
+function toast(): string | undefined {
+  return useNotificationsStore.getState().toast?.message;
+}
+
+beforeEach(async () => {
+  await useVoiceCallStore.getState().hangUp();
+  useVoiceCallStore.setState({ available: false });
+  useNotificationsStore.setState({ toast: undefined });
+  setMuted = vi.fn();
+  close = vi.fn();
+  state.mockReset().mockResolvedValue({ available: true, call: null });
+  end.mockReset().mockResolvedValue(undefined);
+  connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void) => {
+    ended = onEnded;
+    return Promise.resolve({ call: { id: 'call-1', chatId: CHAT, startedAt: '', endsAt: '' }, setMuted, close });
+  });
+});
+
+describe('voice call store', () => {
+  it('learns availability from the server and keeps the last answer when offline', async () => {
+    await useVoiceCallStore.getState().refresh();
+    expect(useVoiceCallStore.getState().available).toBe(true);
+    state.mockRejectedValue(new Error('offline'));
+    await useVoiceCallStore.getState().refresh();
+    expect(useVoiceCallStore.getState().available).toBe(true);
+  });
+
+  it('goes from connecting to active on the chat that started it', async () => {
+    const starting = useVoiceCallStore.getState().start(CHAT);
+    expect(useVoiceCallStore.getState()).toMatchObject({ status: 'connecting', chatId: CHAT });
+    await starting;
+    expect(useVoiceCallStore.getState()).toMatchObject({ status: 'active', chatId: CHAT, callId: 'call-1', muted: false });
+    expect(useVoiceCallStore.getState().startedAt).toBeTypeOf('number');
+  });
+
+  it('never opens a second call on top of the first', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    await useVoiceCallStore.getState().start('chat-BBBBBBBBBBB');
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('mutes and unmutes the microphone only while active', async () => {
+    useVoiceCallStore.getState().toggleMuted();
+    expect(useVoiceCallStore.getState().muted).toBe(false);
+    await useVoiceCallStore.getState().start(CHAT);
+    useVoiceCallStore.getState().toggleMuted();
+    expect(setMuted).toHaveBeenLastCalledWith(true);
+    expect(useVoiceCallStore.getState().muted).toBe(true);
+    useVoiceCallStore.getState().toggleMuted();
+    expect(setMuted).toHaveBeenLastCalledWith(false);
+  });
+
+  it('hangs up here first and then on the server, even if the server is unreachable', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    end.mockRejectedValue(new Error('offline'));
+    await useVoiceCallStore.getState().hangUp();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledWith('call-1');
+    expect(useVoiceCallStore.getState()).toMatchObject({ status: 'idle', chatId: undefined, callId: undefined });
+  });
+
+  it('returns to idle and says so when the connection is lost', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    ended();
+    expect(useVoiceCallStore.getState().status).toBe('idle');
+    expect(toast()).toBe('Call ended. Anything already accepted continues in the chat.');
+    // Nothing left to end on the server from here.
+    await useVoiceCallStore.getState().hangUp();
+    expect(end).not.toHaveBeenCalled();
+  });
+
+  it('closes a call that finishes connecting after it was cancelled', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    connect.mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const starting = useVoiceCallStore.getState().start(CHAT);
+    await useVoiceCallStore.getState().hangUp();
+    expect(useVoiceCallStore.getState().status).toBe('idle');
+
+    resolve({ call: { id: 'call-late', chatId: CHAT, startedAt: '', endsAt: '' }, setMuted, close });
+    await starting;
+    expect(useVoiceCallStore.getState().status).toBe('idle');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledWith('call-late');
+  });
+
+  it('stays quiet when a cancelled attempt fails afterwards', async () => {
+    let reject: (error: unknown) => void = () => undefined;
+    connect.mockImplementation(() => new Promise((_done, fail) => { reject = fail; }));
+    const starting = useVoiceCallStore.getState().start(CHAT);
+    await useVoiceCallStore.getState().hangUp();
+    reject(new VoiceCallDeviceError('mic_denied'));
+    await starting;
+    expect(toast()).toBeUndefined();
+  });
+
+  it('explains a refused microphone', async () => {
+    connect.mockRejectedValue(new VoiceCallDeviceError('mic_denied'));
+    await useVoiceCallStore.getState().start(CHAT);
+    expect(useVoiceCallStore.getState().status).toBe('idle');
+    expect(toast()).toBe('The microphone was not allowed. Allow it for this site and try again.');
+  });
+
+  it('shows the server refusal as written and hides the control when calls are not allowed', async () => {
+    useVoiceCallStore.setState({ available: true });
+    connect.mockRejectedValue(new ApiError('voice_calls_not_allowed', 'Allow "Voice calls" in Settings.', 403));
+    await useVoiceCallStore.getState().start(CHAT);
+    expect(toast()).toBe('Allow "Voice calls" in Settings.');
+    expect(useVoiceCallStore.getState().available).toBe(false);
+  });
+
+  it('keeps the control when the refusal is only that a call is already up', async () => {
+    useVoiceCallStore.setState({ available: true });
+    connect.mockRejectedValue(new ApiError('voice_call_active', 'A voice call is already in progress.', 409));
+    await useVoiceCallStore.getState().start(CHAT);
+    expect(toast()).toBe('A voice call is already in progress.');
+    expect(useVoiceCallStore.getState().available).toBe(true);
+  });
+
+  it('falls back to a plain sentence when the server cannot be reached', async () => {
+    connect.mockRejectedValue(new ApiError('server_unreachable', 'reconnecting', 0));
+    await useVoiceCallStore.getState().start(CHAT);
+    expect(toast()).toBe('The call could not be started.');
+  });
+});

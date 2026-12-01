@@ -17,6 +17,7 @@ import { ChatMessage } from '../ui/chat-message';
 import { PopBubbleMark } from '../ui/pop-bubble-mark';
 import { Composer } from '../ui/composer';
 import { LocalDeliveries, useDeliveryLabel, useLocalDeliveries } from '../ui/local-delivery';
+import { VoiceCallBar } from '../ui/voice-call-bar';
 import { RunStatusLine } from '../ui/run-status-line';
 import { resendSource } from '../lib/resend';
 import { useResendAction } from '../lib/resend-action';
@@ -550,6 +551,7 @@ export function ChatPage() {
         </p>
       ) : null}
 
+      <VoiceCallBar chatId={chatId} />
       <div data-testid="run-status-slot" className="h-7 shrink-0">
         {live !== undefined ? (
           <RunStatusLine status={confirm === undefined ? live.status : 'approval'} />

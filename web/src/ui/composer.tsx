@@ -17,6 +17,7 @@ import { providersService } from '../services/providers';
 import { flattenFiles, useFilesStore } from '../store/files';
 import { useThinkingStore } from '../store/thinking';
 import { useNotificationsStore } from '../store/notifications';
+import { useVoiceCallStore } from '../store/voice-call';
 import {
   ModelMenu,
   SlashMenu,
@@ -117,6 +118,13 @@ export function Composer({
   const showThinking = useThinkingStore((state) => state.show);
   const toggleThinking = useThinkingStore((state) => state.toggle);
   const notify = useNotificationsStore((state) => state.notify);
+  const callAvailable = useVoiceCallStore((state) => state.available);
+  const callStatus = useVoiceCallStore((state) => state.status);
+  const refreshCall = useVoiceCallStore((state) => state.refresh);
+  const startCall = useVoiceCallStore((state) => state.start);
+  const endCall = useVoiceCallStore((state) => state.hangUp);
+  // Whether calls are allowed can change in Settings between two visits.
+  useEffect(() => { void refreshCall(); }, [chatId, refreshCall]);
   // @-mentions: files already in Files, attached by reference (no re-upload).
   // The path is the identifier the server gets; the name is what the menu and
   // the chip show.
@@ -883,6 +891,9 @@ export function Composer({
             }}
             onAttach={() => picker.current?.click()} voice={voice} onVoice={() => void toggleRecording()}
             busy={busy} onStop={onStop}
+            {...(callAvailable || callStatus !== 'idle'
+              ? { call: callStatus, onCall: () => void (callStatus === 'idle' ? startCall(chatId) : endCall()) }
+              : {})}
             modelPicker={close => (
               <ModelPicker
                 id="composer-model"

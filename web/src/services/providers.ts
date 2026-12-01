@@ -58,7 +58,7 @@ export const providersService = {
   },
 
   /** What the provider's API key may be used for besides chat. */
-  setUses(providerId: string, uses: { transcription: boolean }): Promise<ProvidersResponse> {
+  setUses(providerId: string, uses: { transcription?: boolean; voiceCalls?: boolean }): Promise<ProvidersResponse> {
     return apiRequest<ProvidersResponse>(`/providers/${providerId}/uses`, { method: 'PUT', body: uses });
   },
 

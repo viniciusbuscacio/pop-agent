@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Voice calls with Pop Agent over WebRTC. Start a voice call in the chat's Add
+  menu opens a live call: what you say is transcribed and sent as a normal
+  message, and the answer is spoken back. The conversation keeps its own
+  model, memory, skills, tools and Plan Mode; OpenAI Realtime only hears and
+  speaks, with no tools and no answers of its own. The OpenAI key stays on the
+  server. Hanging up ends the audio and never cancels accepted work. Off until
+  "Voice calls" is allowed on the OpenAI provider; calls end after 30 minutes
+  or 5 idle minutes.
+
 ## 0.4.19 — 2026-11-30
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

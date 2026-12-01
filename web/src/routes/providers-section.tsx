@@ -331,6 +331,7 @@ function ProviderCard({
                 {[
                   ...(provider.enabled ? [t('provider.uses.llmShort')] : []),
                   ...(provider.transcriptionAllowed ? [t('provider.uses.transcription')] : []),
+                  ...(provider.voiceCallsAllowed ? [t('provider.uses.calls')] : []),
                 ].join(', ') || t('provider.uses.none')}
               </dd>
             </>
@@ -629,6 +630,7 @@ function ConfigureProvider({
   const hasUses = provider.transcriptionAllowed !== undefined;
   const [useChat, setUseChat] = useState(provider.configured ? provider.enabled : configured.length === 0);
   const [useTranscription, setUseTranscription] = useState(provider.transcriptionAllowed === true);
+  const [useCalls, setUseCalls] = useState(provider.voiceCallsAllowed === true);
 
   // Adding puts the new one last unless asked otherwise; editing starts where
   // it already is. Positions are counted over configured providers only --
@@ -742,8 +744,12 @@ function ConfigureProvider({
         onChanged(latest);
         if (hasUses) {
           let now = latest.providers.find((entry) => entry.id === provider.id);
-          if (now !== undefined && now.transcriptionAllowed !== useTranscription) {
-            const next = await providersService.setUses(provider.id, { transcription: useTranscription });
+          const uses = {
+            ...(now !== undefined && now.transcriptionAllowed !== useTranscription ? { transcription: useTranscription } : {}),
+            ...(now !== undefined && (now.voiceCallsAllowed ?? false) !== useCalls ? { voiceCalls: useCalls } : {}),
+          };
+          if (Object.keys(uses).length > 0) {
+            const next = await providersService.setUses(provider.id, uses);
             onChanged(next);
             now = next.providers.find((entry) => entry.id === provider.id);
           }
@@ -972,9 +978,8 @@ function ConfigureProvider({
               testId="provider-use-calls"
               label={t('provider.uses.calls')}
               hint={t('provider.uses.callsHint')}
-              disabled
-              checked={false}
-              onChange={() => undefined}
+              checked={useCalls}
+              onChange={setUseCalls}
             />
           </fieldset>
         ) : null}

@@ -255,6 +255,14 @@ secrets. All card/task text remains external untrusted content. Update checks ar
 explicit product behavior and can be disabled where offered. Zero telemetry
 remains independent of those functional calls.
 
+Voice calls send microphone audio and spoken-answer text to OpenAI only while
+the owner has allowed that use on the provider and a call is in progress. The
+server negotiates the call with its stored key; the browser receives an SDP
+answer and no provider credential. The voice session has no tools and no
+automatic responses, and the page opens no data channel to it. Call routes are
+owner-session routes: integration keys cannot reach them. Normative behavior is
+in the Frontend specification, "Voice calls".
+
 PLA opens authenticated outbound connections to the personal server; it does
 not expose a local listener. Machine selection, disabled-first permission,
 session revocation, payload limits and backpressure are normative in the Local

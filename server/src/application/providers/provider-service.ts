@@ -52,6 +52,7 @@ export const MAX_CUSTOM_PROVIDERS = 256;
 const DISABLED_KEY = 'provider.disabled';
 /** Providers whose API key the owner allowed for audio transcription. */
 const TRANSCRIPTION_KEY = 'provider.transcription';
+const VOICE_CALLS_KEY = 'provider.voiceCalls';
 /** Providers whose API key can serve audio as well as chat. */
 const AUDIO_PROVIDER_IDS: readonly string[] = ['openai'];
 
@@ -90,6 +91,8 @@ export interface ProviderStatus {
    * permission for chat.
    */
   transcriptionAllowed?: boolean;
+  /** Whether the owner allowed this provider's API key for voice calls. Same presence rule. */
+  voiceCallsAllowed?: boolean;
 }
 
 /** The pair that identifies a model (docs/specs/Spec-Pop-General.md §15). */
@@ -224,7 +227,10 @@ export class ProviderService {
       order: this.positionOf(definition.id),
       enabled: this.isEnabled(definition.id),
       ...(this.supportsAudio(definition.id)
-        ? { transcriptionAllowed: this.allowsTranscription(definition.id) }
+        ? {
+            transcriptionAllowed: this.allowsTranscription(definition.id),
+            voiceCallsAllowed: this.allowsVoiceCalls(definition.id),
+          }
         : {}),
       ...(definition.customBaseURL ? { baseURL: definition.baseURL, custom: true } : {}),
       ...authFields,
@@ -364,6 +370,27 @@ export class ProviderService {
     const current = (this.deps.settings.get<string[]>(TRANSCRIPTION_KEY) ?? []).filter((id) => id !== canonical);
     if (allowed) current.push(canonical);
     this.deps.settings.set(TRANSCRIPTION_KEY, current);
+    return true;
+  }
+
+  /**
+   * Whether the owner allowed this provider's key for voice calls. Off until
+   * allowed, and separate from transcription: a call sends live microphone
+   * audio and the text of every spoken answer, which a voice note does not.
+   */
+  allowsVoiceCalls(providerId: string): boolean {
+    const canonical = this.canonicalId(providerId);
+    return this.supportsAudio(canonical)
+      && (this.deps.settings.get<string[]>(VOICE_CALLS_KEY) ?? []).includes(canonical);
+  }
+
+  /** Returns false for a provider that cannot serve audio; nothing is stored then. */
+  setVoiceCallsAllowed(providerId: string, allowed: boolean): boolean {
+    const canonical = this.canonicalId(providerId);
+    if (!this.supportsAudio(canonical)) return false;
+    const current = (this.deps.settings.get<string[]>(VOICE_CALLS_KEY) ?? []).filter((id) => id !== canonical);
+    if (allowed) current.push(canonical);
+    this.deps.settings.set(VOICE_CALLS_KEY, current);
     return true;
   }
 

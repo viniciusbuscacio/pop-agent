@@ -1,0 +1,424 @@
+import { randomBytes } from 'node:crypto';
+import type { Chat, Message, MessageClient } from '../../domain/chat/chat.js';
+import type { StartRunOptions, StartRunResult } from '../chat/run-state.js';
+import type { Clock } from '../ports/clock.js';
+import type { RunEvent } from '../ports/event-sink.js';
+import type { Timer } from '../ports/timer.js';
+import {
+  VoiceCallError,
+  type VoiceCallEvent,
+  type VoiceCallFailure,
+  type VoiceCallGateway,
+  type VoiceCallSession,
+} from '../ports/voice-call-gateway.js';
+import { isEchoOf, speakableText } from './speakable-text.js';
+
+/**
+ * Voice calls (docs/specs/Spec-Pop-Frontend.md, "Voice calls").
+ *
+ * A call is a second way to type and a second way to read, nothing more. What
+ * the owner says is transcribed and admitted through the same run and queue
+ * path as a typed message, so the model, memory, skills, tools, Plan Mode and
+ * selected computer are exactly the conversation's own. What Pop Agent answers
+ * is handed to the provider as text to say. The provider session has no tools
+ * and never answers on its own.
+ *
+ * Hanging up ends the audio. A message that was already accepted keeps
+ * running, and its answer lands in the conversation like any other.
+ */
+
+/** A call ends on its own after this long, whatever is happening. */
+export const MAX_CALL_MS = 30 * 60_000;
+/** A call with nobody talking and nothing pending ends after this long. */
+export const IDLE_CALL_MS = 5 * 60_000;
+const TICK_MS = 5_000;
+/** How long a spoken sentence stays a candidate for its own echo. */
+const ECHO_WINDOW_MS = 30_000;
+const MAX_UTTERANCE_CHARS = 8_000;
+
+export type VoiceCallEndReason =
+  | 'hangup'
+  | 'replaced'
+  | 'provider_closed'
+  | 'idle'
+  | 'max_duration'
+  | 'chat_unavailable'
+  | 'shutdown';
+
+export interface VoiceCallInfo {
+  id: string;
+  chatId: string;
+  startedAt: string;
+  endsAt: string;
+}
+
+/** Measurements of one finished call. Never audio, words or identifiers of content. */
+export interface VoiceCallReport {
+  chatId: string;
+  reason: VoiceCallEndReason;
+  durationMs: number;
+  utterances: number;
+  spoken: number;
+  audioSeconds: number;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+export interface VoiceCallOrigin {
+  client?: MessageClient;
+  localConnectionId?: string;
+}
+
+export type VoiceCallStartResult =
+  | { ok: true; call: VoiceCallInfo; sdp: string }
+  | { ok: false; reason: 'chat_not_found' | 'chat_archived' | 'call_active' }
+  | { ok: false; reason: VoiceCallFailure; message: string };
+
+interface QueueWrite {
+  ok: boolean;
+  message?: { id: string };
+}
+
+export interface VoiceCallDeps {
+  gateway: VoiceCallGateway;
+  chats: {
+    get(id: string): Chat | undefined;
+    getMessages(chatId: string, options: { limit?: number }): Message[] | undefined;
+  };
+  runs: {
+    startRun(chatId: string, text: string, attachments: never[], options: StartRunOptions): StartRunResult;
+    liveRun(chatId: string): { runId: string } | undefined;
+  };
+  queue: {
+    enqueue(
+      chatId: string,
+      input: {
+        text: string;
+        attachments: never[];
+        filePaths: never[];
+        deliveryMode: 'steer';
+        executionMode: 'normal' | 'plan';
+        client?: MessageClient;
+        localConnectionId?: string;
+      },
+    ): QueueWrite;
+  };
+  clock: Clock;
+  timer: Timer;
+  /** The owner's language as an ISO-639-1 code, or nothing when unknown. */
+  language: () => string | undefined;
+  /** Called once per finished call. Must not throw. */
+  report?: (report: VoiceCallReport) => void;
+  limits?: { maxMs?: number; idleMs?: number };
+}
+
+interface ActiveCall {
+  info: VoiceCallInfo;
+  session: VoiceCallSession;
+  origin: VoiceCallOrigin;
+  startedAtMs: number;
+  lastActivityMs: number;
+  /** Runs whose answer this call owes the owner out loud. */
+  runIds: Set<string>;
+  /** Follow-ups this call queued, until the run that serves them starts. */
+  queuedIds: Set<string>;
+  seenUtterances: Set<string>;
+  recentlySpoken: { text: string; at: number }[];
+  stopTimer: () => void;
+  report: Omit<VoiceCallReport, 'reason' | 'durationMs'>;
+}
+
+type Phrase = 'confirm' | 'failed' | 'stopped' | 'notAccepted' | 'more';
+
+/** The few sentences the call itself says, in the owner's language. */
+const PHRASES: Record<string, Record<Phrase, string>> = {
+  en: {
+    confirm: 'This needs your confirmation on the screen.',
+    failed: 'The task failed. The details are in the chat.',
+    stopped: 'The assistant is stopped on the server.',
+    notAccepted: 'I could not accept that. Please try again.',
+    more: 'The rest is on the screen.',
+  },
+  pt: {
+    confirm: 'Isso precisa da sua confirmação na tela.',
+    failed: 'A tarefa falhou. Os detalhes estão no chat.',
+    stopped: 'O assistente está parado no servidor.',
+    notAccepted: 'Não consegui aceitar isso. Tente de novo.',
+    more: 'O restante está na tela.',
+  },
+  es: {
+    confirm: 'Esto necesita tu confirmación en la pantalla.',
+    failed: 'La tarea falló. Los detalles están en el chat.',
+    stopped: 'El asistente está detenido en el servidor.',
+    notAccepted: 'No pude aceptar eso. Inténtalo de nuevo.',
+    more: 'El resto está en la pantalla.',
+  },
+  fr: {
+    confirm: "Cela demande votre confirmation à l'écran.",
+    failed: 'La tâche a échoué. Les détails sont dans la conversation.',
+    stopped: "L'assistant est arrêté sur le serveur.",
+    notAccepted: "Je n'ai pas pu accepter cela. Veuillez réessayer.",
+    more: "La suite est à l'écran.",
+  },
+  de: {
+    confirm: 'Das braucht deine Bestätigung auf dem Bildschirm.',
+    failed: 'Die Aufgabe ist fehlgeschlagen. Die Details stehen im Chat.',
+    stopped: 'Der Assistent ist auf dem Server angehalten.',
+    notAccepted: 'Das konnte ich nicht annehmen. Bitte versuche es noch einmal.',
+    more: 'Der Rest steht auf dem Bildschirm.',
+  },
+  it: {
+    confirm: 'Questo richiede la tua conferma sullo schermo.',
+    failed: "L'attività non è riuscita. I dettagli sono nella chat.",
+    stopped: "L'assistente è fermo sul server.",
+    notAccepted: 'Non sono riuscito ad accettarlo. Riprova.',
+    more: 'Il resto è sullo schermo.',
+  },
+};
+
+export class VoiceCallService {
+  private active: ActiveCall | undefined;
+  private starting = false;
+
+  constructor(private readonly deps: VoiceCallDeps) {}
+
+  /** Whether a call could start right now; `false` hides the control. */
+  available(): boolean {
+    return this.deps.gateway.availability() === 'ok';
+  }
+
+  current(): VoiceCallInfo | undefined {
+    return this.active?.info;
+  }
+
+  async start(input: { chatId: string; sdp: string; origin?: VoiceCallOrigin }): Promise<VoiceCallStartResult> {
+    const chat = this.deps.chats.get(input.chatId);
+    if (chat === undefined) return { ok: false, reason: 'chat_not_found' };
+    if (chat.archived) return { ok: false, reason: 'chat_archived' };
+    if (this.starting) return { ok: false, reason: 'call_active' };
+    this.starting = true;
+    // One call per installation: one owner, one voice, one bill. A new call
+    // replaces the one in progress rather than being refused, because the
+    // usual reason for a second start is a page that reloaded mid-call and
+    // can no longer reach the first.
+    await this.end('replaced');
+
+    // Events can arrive before `open` resolves; they wait for the call to exist.
+    const early: VoiceCallEvent[] = [];
+    let deliver = (event: VoiceCallEvent): void => {
+      early.push(event);
+    };
+    let session: VoiceCallSession;
+    try {
+      const language = this.deps.language();
+      session = await this.deps.gateway.open({
+        sdp: input.sdp,
+        ...(language === undefined ? {} : { language }),
+        onEvent: (event) => deliver(event),
+      });
+    } catch (error) {
+      this.starting = false;
+      if (error instanceof VoiceCallError) return { ok: false, reason: error.failure, message: error.message };
+      return { ok: false, reason: 'unreachable', message: 'The voice provider could not be reached.' };
+    }
+
+    const now = this.deps.clock.now();
+    const id = `call-${randomBytes(8).toString('hex')}`;
+    const call: ActiveCall = {
+      info: {
+        id,
+        chatId: input.chatId,
+        startedAt: new Date(now).toISOString(),
+        endsAt: new Date(now + this.maxMs()).toISOString(),
+      },
+      session,
+      origin: input.origin ?? {},
+      startedAtMs: now,
+      lastActivityMs: now,
+      runIds: new Set(),
+      queuedIds: new Set(),
+      seenUtterances: new Set(),
+      recentlySpoken: [],
+      stopTimer: () => undefined,
+      report: { chatId: input.chatId, utterances: 0, spoken: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0 },
+    };
+    call.stopTimer = this.deps.timer.every(TICK_MS, () => this.tick(id));
+    this.active = call;
+    this.starting = false;
+    deliver = (event) => this.onProviderEvent(id, event);
+    for (const event of early) deliver(event);
+    return { ok: true, call: call.info, sdp: session.sdpAnswer };
+  }
+
+  /** Ends the audio. Accepted work keeps running in the conversation. */
+  async hangUp(callId: string): Promise<boolean> {
+    if (this.active?.info.id !== callId) return false;
+    await this.end('hangup');
+    return true;
+  }
+
+  /** For process shutdown: no provider session may outlive the server. */
+  async shutdown(): Promise<void> {
+    await this.end('shutdown');
+  }
+
+  /** Fed every run event; only those of the call's own conversation matter. */
+  observe(event: RunEvent): void {
+    const call = this.active;
+    if (call === undefined || !('chatId' in event) || event.chatId !== call.info.chatId) return;
+
+    if (event.kind === 'chat-deleted' || (event.kind === 'chat-archived-changed' && event.archived)) {
+      void this.end('chat_unavailable');
+      return;
+    }
+    if (event.kind === 'run-started') {
+      if (event.queuedMessageId !== undefined && call.queuedIds.delete(event.queuedMessageId)) {
+        call.runIds.add(event.runId);
+      }
+      return;
+    }
+    if (!('runId' in event) || event.runId === undefined || !call.runIds.has(event.runId)) return;
+
+    if (event.kind === 'confirm') {
+      // Approval is never given by voice: a misheard "yes" must not delete anything.
+      this.say(call, this.phrase('confirm'));
+    } else if (event.kind === 'done') {
+      call.runIds.delete(event.runId);
+      call.lastActivityMs = this.deps.clock.now();
+      const answer = this.deps.chats
+        .getMessages(call.info.chatId, { limit: 20 })
+        ?.find((message) => message.id === event.messageId);
+      if (answer === undefined || answer.role !== 'assistant') return;
+      const speakable = speakableText(answer.content);
+      const text = speakable.partial
+        ? `${speakable.text} ${this.phrase('more')}`.trim()
+        : speakable.text;
+      this.say(call, text);
+    } else if (event.kind === 'error') {
+      call.runIds.delete(event.runId);
+      call.lastActivityMs = this.deps.clock.now();
+      // The owner stopped it; saying so would only talk over them.
+      if (event.code !== 'aborted') this.say(call, this.phrase('failed'));
+    }
+  }
+
+  private onProviderEvent(callId: string, event: VoiceCallEvent): void {
+    const call = this.active;
+    if (call === undefined || call.info.id !== callId) return;
+    const now = this.deps.clock.now();
+
+    if (event.kind === 'closed') {
+      void this.end('provider_closed');
+    } else if (event.kind === 'speech-started') {
+      call.lastActivityMs = now;
+      // Talking over the answer silences it. The run itself is untouched.
+      call.session.stopSpeaking();
+    } else if (event.kind === 'spoken') {
+      call.lastActivityMs = now;
+      if (event.completed) call.report.spoken += 1;
+      call.report.tokensIn += event.usage?.tokensIn ?? 0;
+      call.report.tokensOut += event.usage?.tokensOut ?? 0;
+    } else {
+      call.lastActivityMs = now;
+      call.report.audioSeconds += event.audioSeconds ?? 0;
+      // A reconnect may replay the same transcript; one utterance is one message.
+      if (call.seenUtterances.has(event.id)) return;
+      call.seenUtterances.add(event.id);
+      const text = event.text.replace(/\s+/g, ' ').trim().slice(0, MAX_UTTERANCE_CHARS);
+      if (text.length === 0) return;
+      call.recentlySpoken = call.recentlySpoken.filter((entry) => now - entry.at <= ECHO_WINDOW_MS);
+      if (call.recentlySpoken.some((entry) => isEchoOf(text, entry.text))) return;
+      call.report.utterances += 1;
+      this.admit(call, text);
+    }
+  }
+
+  /** The same admission a typed message gets: start a run, or join the queue. */
+  private admit(call: ActiveCall, text: string): void {
+    const chat = this.deps.chats.get(call.info.chatId);
+    if (chat === undefined || chat.archived) {
+      void this.end('chat_unavailable');
+      return;
+    }
+    const executionMode = chat.executionMode ?? 'normal';
+    const result = this.deps.runs.startRun(call.info.chatId, text, [], { ...call.origin, executionMode });
+    if (result.ok) {
+      call.runIds.add(result.runId);
+      return;
+    }
+    if (result.reason === 'llm_stopped') {
+      this.say(call, this.phrase('stopped'));
+      return;
+    }
+    if (result.reason !== 'run_in_progress' && result.reason !== 'deployment_pending') {
+      void this.end('chat_unavailable');
+      return;
+    }
+    const queued = this.deps.queue.enqueue(call.info.chatId, {
+      text,
+      attachments: [],
+      filePaths: [],
+      deliveryMode: 'steer',
+      executionMode,
+      ...call.origin,
+    });
+    if (!queued.ok || queued.message === undefined) {
+      this.say(call, this.phrase('notAccepted'));
+      return;
+    }
+    call.queuedIds.add(queued.message.id);
+    // Steering joins the run already in flight, so that run's answer is ours too.
+    const live = this.deps.runs.liveRun(call.info.chatId);
+    if (live !== undefined) call.runIds.add(live.runId);
+  }
+
+  private say(call: ActiveCall, text: string): void {
+    if (text.length === 0) return;
+    call.recentlySpoken.push({ text, at: this.deps.clock.now() });
+    call.session.speak(text);
+  }
+
+  private phrase(key: Phrase): string {
+    return (PHRASES[this.deps.language() ?? 'en'] ?? PHRASES['en'])![key];
+  }
+
+  private tick(callId: string): void {
+    const call = this.active;
+    if (call === undefined || call.info.id !== callId) return;
+    const now = this.deps.clock.now();
+    if (now - call.startedAtMs >= this.maxMs()) {
+      void this.end('max_duration');
+      return;
+    }
+    // Silence while a task is working is patience, not abandonment.
+    const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
+    if (!pending && now - call.lastActivityMs >= (this.deps.limits?.idleMs ?? IDLE_CALL_MS)) {
+      void this.end('idle');
+    }
+  }
+
+  private maxMs(): number {
+    return this.deps.limits?.maxMs ?? MAX_CALL_MS;
+  }
+
+  private async end(reason: VoiceCallEndReason): Promise<void> {
+    const call = this.active;
+    if (call === undefined) return;
+    this.active = undefined;
+    call.stopTimer();
+    try {
+      await call.session.close();
+    } catch {
+      // Already gone is the state we want.
+    }
+    try {
+      this.deps.report?.({
+        ...call.report,
+        reason,
+        durationMs: this.deps.clock.now() - call.startedAtMs,
+      });
+    } catch {
+      // Measuring must never break a call.
+    }
+  }
+}

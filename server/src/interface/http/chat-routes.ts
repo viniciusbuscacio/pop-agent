@@ -242,7 +242,7 @@ function authenticatedSession(c: Context, auth: AuthService): TokenPayload | und
   return verified.ok ? verified.payload : undefined;
 }
 
-function readClient(c: Context): MessageClient | undefined {
+export function readClient(c: Context): MessageClient | undefined {
   const kind = c.req.header(CLIENT_HEADER);
   if (kind === undefined || !isClientKind(kind)) return undefined;
 
@@ -264,7 +264,7 @@ function readClient(c: Context): MessageClient | undefined {
   };
 }
 
-function selectLocalConnection(
+export function selectLocalConnection(
   c: Context,
   registry: LocalConnectionRegistry,
   client: MessageClient | undefined,

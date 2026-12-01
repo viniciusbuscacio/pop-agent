@@ -51,7 +51,10 @@ const orderSchema = z
   })
   .strict();
 const enabledSchema = z.object({ enabled: z.boolean() }).strict();
-const usesSchema = z.object({ transcription: z.boolean() }).strict();
+const usesSchema = z
+  .object({ transcription: z.boolean().optional(), voiceCalls: z.boolean().optional() })
+  .strict()
+  .refine((uses) => uses.transcription !== undefined || uses.voiceCalls !== undefined);
 const createCustomSchema = z.object({ name: z.string().min(1).max(100).optional() }).strict();
 const patchCustomSchema = z
   .object({
@@ -234,9 +237,11 @@ export function createProviderRoutes(deps: ProviderRoutesDeps): Hono {
     if (body === undefined) return badBody(c);
     const parsed = usesSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
-    if (!deps.providers.setTranscriptionAllowed(id, parsed.data.transcription)) {
+    if (!deps.providers.supportsAudio(id)) {
       return apiError(c, 400, 'invalid_field', 'This provider cannot be used for audio.');
     }
+    if (parsed.data.transcription !== undefined) deps.providers.setTranscriptionAllowed(id, parsed.data.transcription);
+    if (parsed.data.voiceCalls !== undefined) deps.providers.setVoiceCallsAllowed(id, parsed.data.voiceCalls);
     return c.json({ providers: deps.providers.statuses().map(toStatusDto) } satisfies ProvidersResponse);
   });
 
@@ -531,5 +536,6 @@ function toStatusDto(status: import('../../application/providers/provider-servic
     ...(status.custom === undefined ? {} : { custom: status.custom }),
     ...(status.authErrorAt === undefined ? {} : { authErrorAt: status.authErrorAt }),
     ...(status.transcriptionAllowed === undefined ? {} : { transcriptionAllowed: status.transcriptionAllowed }),
+    ...(status.voiceCallsAllowed === undefined ? {} : { voiceCallsAllowed: status.voiceCallsAllowed }),
   };
 }

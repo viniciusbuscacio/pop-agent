@@ -96,7 +96,12 @@ allowed uses, or "Nothing"). The choices are:
   permits voice notes to be sent with this key. It is off until the owner
   allows it and is reported as `transcriptionAllowed` only for such a provider.
   The route refuses any other provider.
-- **Audio calls** is shown disabled until the feature exists; nothing is stored.
+- **Voice calls** (`PUT /v1/providers/:id/uses`, `{ voiceCalls }`) permits live
+  calls with this key: microphone audio and the text of spoken answers go to
+  this provider, whichever provider serves the chat. It is off until the owner
+  allows it, reported as `voiceCallsAllowed`, and independent of audio
+  transcription. Each field of the route changes alone; the route refuses a
+  provider that cannot serve audio.
 
 Storing a first key on such a provider while another provider can already
 serve runs leaves the chat use off, so a key added for audio never becomes a

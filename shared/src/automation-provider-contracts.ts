@@ -126,6 +126,12 @@ export interface ProviderStatusDTO {
    * permission for chat.
    */
   transcriptionAllowed?: boolean;
+  /**
+   * Whether the owner allowed this provider's API key for voice calls: live
+   * microphone audio and the text of spoken answers go to the provider. Present
+   * only for a provider that can serve audio.
+   */
+  voiceCallsAllowed?: boolean;
 }
 
 export interface ProvidersResponse {

@@ -7,7 +7,7 @@ import { BackButton, Menu, MenuItem, Pressable, SwitchField } from './controls';
 /** One bounded action surface, with in-place model navigation on every device. */
 export function ComposerActions({
   modelPicker, modelLabel, modelRequest, chatId, thinking, onThinking,
-  plan, onPlan, planPending, locked, onOpen, onAttach, voice, onVoice, busy, onStop,
+  plan, onPlan, planPending, locked, onOpen, onAttach, voice, onVoice, busy, onStop, call, onCall,
 }: {
   modelPicker: (close: () => void) => ReactNode;
   modelLabel: string; modelRequest: number; chatId: string;
@@ -15,6 +15,8 @@ export function ComposerActions({
   plan: boolean; onPlan: () => void; planPending: boolean;
   locked: boolean; onOpen: () => void; onAttach: () => void; voice: 'idle' | 'recording' | 'transcribing';
   onVoice: () => void; busy: boolean; onStop: () => void;
+  /** Absent when voice calls are not available on this installation. */
+  call?: 'idle' | 'connecting' | 'active'; onCall?: () => void;
 }) {
   const [page, setPage] = useState<'actions' | 'models' | undefined>();
   const [position, setPosition] = useState<CSSProperties>({});
@@ -106,6 +108,9 @@ export function ComposerActions({
           <MenuItem offlineLocal role="button" testId={voice === 'recording' ? 'composer-mic-stop' : 'composer-mic'}
             label={voice === 'recording' ? t('chat.micStop') : t('chat.mic')}
             disabled={voice === 'transcribing'} onClick={() => { onVoice(); close(); }} />
+          {call !== undefined && onCall !== undefined ? <MenuItem role="button" testId={call === 'idle' ? 'composer-call' : 'composer-call-end'}
+            label={call === 'idle' ? t('chat.callStart') : t('chat.callEnd')}
+            disabled={voice !== 'idle'} onClick={() => { onCall(); close(); }} /> : null}
           {busy ? <MenuItem role="button" testId="composer-menu-stop" label={t('chat.stop')} onClick={() => { onStop(); close(); }} /> : null}
         </>}
       </Menu>, document.body) : null}

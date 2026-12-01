@@ -77,6 +77,7 @@ function expectedProviders(openrouter: { configured: boolean; source: string | n
         order: 2,
         enabled: true,
         transcriptionAllowed: false,
+        voiceCallsAllowed: false,
       },
       {
         id: 'anthropic',
@@ -236,6 +237,25 @@ describe('PUT /v1/providers/:id/uses', () => {
     expect((await authed('/v1/providers/ghost/uses', { method: 'PUT', body: JSON.stringify({ transcription: true }) })).status).toBe(404);
     expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: 'yes' }) })).status).toBe(400);
     expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: true, llm: true }) })).status).toBe(400);
+    expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({}) })).status).toBe(400);
+  });
+
+  it('allows voice calls separately from transcription, off until allowed', async () => {
+    type Body = { providers: { id: string; transcriptionAllowed?: boolean; voiceCallsAllowed?: boolean }[] };
+    const openai = async (res: Response) => ((await res.json()) as Body).providers.find((entry) => entry.id === 'openai');
+
+    const calls = await openai(await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ voiceCalls: true }) }));
+    expect(calls).toMatchObject({ voiceCallsAllowed: true, transcriptionAllowed: false });
+
+    // Each use changes alone: allowing one never touches the other.
+    const both = await openai(await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ transcription: true }) }));
+    expect(both).toMatchObject({ voiceCallsAllowed: true, transcriptionAllowed: true });
+
+    const withdrawn = await openai(await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ voiceCalls: false }) }));
+    expect(withdrawn).toMatchObject({ voiceCallsAllowed: false, transcriptionAllowed: true });
+
+    expect((await authed('/v1/providers/openrouter/uses', { method: 'PUT', body: JSON.stringify({ voiceCalls: true }) })).status).toBe(400);
+    expect((await authed('/v1/providers/openai/uses', { method: 'PUT', body: JSON.stringify({ voiceCalls: 'yes' }) })).status).toBe(400);
   });
 });
 
