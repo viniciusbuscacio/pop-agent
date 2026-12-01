@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.22 — 2026-12-01
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls are interrupted by words, not by sound. When breathing, a cough
   or "hmm" cuts off an answer, it is spoken again from the sentence it was in,
