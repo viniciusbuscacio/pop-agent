@@ -59,6 +59,7 @@ export class SseHub implements EventSink {
 
 /** New additive event kinds are withheld from legacy cached web bundles. */
 function minimumEventVersion(event: StreamEvent): number {
+  if (event.kind === 'appearance-change') return 4;
   if (event.kind === 'resources-changed') return 3;
   return event.kind === 'chat-archived-changed' || event.kind === 'chat-model-changed' ? 2 : 1;
 }
@@ -109,6 +110,13 @@ export function toStreamEvent(event: RunEvent): StreamEvent {
       };
     case 'local-machines-changed':
       return { kind: 'local-machines-changed' };
+    case 'appearance-change':
+      return {
+        kind: 'appearance-change',
+        target: event.target,
+        ...(event.theme === undefined ? {} : { theme: event.theme }),
+        ...(event.mode === undefined ? {} : { mode: event.mode }),
+      };
     case 'delta':
       return {
         kind: 'delta',

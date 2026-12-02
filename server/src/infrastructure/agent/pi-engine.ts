@@ -30,6 +30,7 @@ import { buildFileTools } from '../files/file-tools.js';
 import type { FilesService } from '../../application/files/files-service.js';
 import { buildNoteTools } from '../notes/note-tools.js';
 import { buildTaskTools } from './task-tools.js';
+import { buildAppearanceTools, type AppearanceToolsApi } from './appearance-tools.js';
 import { buildSkillTools } from '../skills/skill-tools.js';
 import type { SkillsRepo } from '../../application/ports/skills-repo.js';
 import type { NotesVault } from '../notes/notes-vault.js';
@@ -92,6 +93,8 @@ export const SYSTEM_PROMPT = [
   '"Notes" (notas) are your own vault: notes_list and its siblings.',
   'Pop Agent also runs scheduled tasks for the user; list_scheduled_tasks shows',
   'them, including yours.',
+  'The app has colour themes and a light/dark mode, chosen per device; each message',
+  'says what the sending device shows, and set_appearance reads or changes it there.',
   // Owner-requested maintenance and background learning are separate workflows.
   'When the owner explicitly asks you to create or edit a skill, do the requested',
   'work now in Normal Mode. Use skill_read to inspect references and skill_write',
@@ -320,6 +323,8 @@ export interface SdkPiEngineOptions {
   onSkillRead?: (slug: string) => void;
   /** Current background auto-skill policy, read whenever a session opens (§8). */
   autoSkillsEnabled?: () => boolean;
+  /** The sending device's theme and mode, per conversation; absent where no client reports one. */
+  appearance?: (chatId: string) => AppearanceToolsApi;
   /** MCP tools are built per session so enabled servers and capabilities stay current. */
   mcpTools?: (defineTool: typeof import('@earendil-works/pi-coding-agent').defineTool, chatId: string) => ToolDefinition[];
   /**
@@ -542,6 +547,9 @@ export class SdkPiEngine implements PiEngine {
       ...(this.options.scheduledTasks === undefined
         ? []
         : buildTaskTools(sdk.defineTool, this.options.scheduledTasks, () => Date.now())),
+      ...(this.options.appearance === undefined
+        ? []
+        : buildAppearanceTools(sdk.defineTool, this.options.appearance(options.chatId))),
       ...(this.options.memory === undefined
         ? []
         : buildMemoryTools(

@@ -18,13 +18,17 @@ function describe(kind: string, platform: string | undefined): string {
 
 /** Keep each turn self-contained, including missing metadata. Never include IPs. */
 export function channelNote(
-  current: { kind: string; platform?: string } | undefined,
+  current: { kind: string; platform?: string; appearance?: { theme: string; mode: string; choice: string } } | undefined,
   _previousKind?: string,
 ): string {
   if (current === undefined) {
     return '[Pop Agent: this message arrived through an unidentified client; device and platform are unknown. Do not infer them from earlier messages.]';
   }
-  return `[Pop Agent: this message arrived through ${describe(current.kind, current.platform)}. Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]`;
+  // The theme is per device, so it is stated per message like the device itself.
+  const look = current.appearance === undefined
+    ? ''
+    : ` That device shows the "${current.appearance.theme}" theme in ${current.appearance.mode} mode${current.appearance.choice === 'system' ? ' (following the system setting)' : ''}; set_appearance reads or changes it there.`;
+  return `[Pop Agent: this message arrived through ${describe(current.kind, current.platform)}.${look} Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]`;
 }
 
 /** Exclude Pop's transport metadata from per-message skill relevance. */

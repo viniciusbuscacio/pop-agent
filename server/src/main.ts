@@ -117,6 +117,7 @@ import {
 import { WhisperTranscriber } from './infrastructure/voice/whisper-transcriber.js';
 import { OpenAITranscriber } from './infrastructure/voice/openai-transcriber.js';
 import { SelectingTranscriber } from './application/voice/selecting-transcriber.js';
+import { ClientAppearanceRegistry } from './application/appearance/client-appearance.js';
 import { estimateVoiceCallUsd, VoiceCallService } from './application/voice/voice-call-service.js';
 import {
   DEFAULT_VOICE_CALL_MODEL,
@@ -207,6 +208,8 @@ if (agent === 'pi') {
 
 const workspace = ensureWorkspace(resolveWorkspace());
 const hub = new SseHub();
+// What each conversation's device looks like, as last reported: in memory only.
+const clientAppearance = new ClientAppearanceRegistry({ sink: hub });
 context.userMemory.onChanged = () => hub.invalidate(['memory']);
 context.settings.onChanged = (key) => {
   if (key === 'app') hub.invalidate(['settings']);
@@ -445,6 +448,10 @@ function piBridge(): PiAgentBridge {
       notesVault,
       memory: context.memory,
       scheduledTasks: () => context.tasks.list(),
+      appearance: (chatId) => ({
+        current: () => clientAppearance.current(chatId),
+        change: (change) => clientAppearance.change(chatId, change),
+      }),
       chatStats: (chatId) => ({ messages: context.chats.countMessages(chatId) }),
       memorySearch: hybridMemory,
       userMemory: context.userMemory,
@@ -943,6 +950,7 @@ const app = createApp({
   voiceCleanup,
   voiceModels,
   voiceCalls,
+  appearance: clientAppearance,
   userMemory: context.userMemory,
   skills: skillsVault,
   skillUsage: context.skillUsage,

@@ -1,4 +1,5 @@
 import {
+  APPEARANCE_HEADER,
   CLIENT_HEADER,
   CLIENT_PLATFORM_HEADER,
   EVENT_STREAM_VERSION,
@@ -6,7 +7,9 @@ import {
   LOCAL_CONNECTION_HEADER,
   ONBOARDING_TOKEN_HEADER,
   SESSION_TOKEN_HEADER,
+  formatAppearance,
 } from '@pop-agent/shared';
+import { currentAppearance } from './appearance';
 import { healthMonitor } from './health';
 import { session } from './session';
 import {
@@ -109,7 +112,10 @@ export function clientEnvironment(): ClientEnvironment {
 }
 
 function clientHeaders(client = clientEnvironment()): Record<string, string> {
+  // How this tab looks right now, so the agent can name the theme and change it here.
+  const appearance = currentAppearance();
   return {
+    ...(appearance === undefined ? {} : { [APPEARANCE_HEADER]: formatAppearance(appearance) }),
     [CLIENT_HEADER]: client.kind,
     [CLIENT_PLATFORM_HEADER]: client.platform,
     'x-pop-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone,

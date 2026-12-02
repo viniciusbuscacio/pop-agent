@@ -22,6 +22,8 @@ export type RunEvent =
   | { kind: 'chat-execution-mode-changed'; chatId: string; executionMode: ExecutionMode }
   /** A computer connected, disconnected, or changed its synchronized access permission. */
   | { kind: 'local-machines-changed' }
+  /** One tab, named by `target`, is asked to change its theme or mode. */
+  | { kind: 'appearance-change'; target: string; theme?: string; mode?: 'system' | 'light' | 'dark' }
   | { kind: 'delta'; chatId: string; runId: string; seq: number; text: string }
   | { kind: 'thinking'; chatId: string; runId: string; seq: number; text: string }
   | {

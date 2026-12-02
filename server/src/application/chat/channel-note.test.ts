@@ -96,3 +96,19 @@ it('does not route skills from the internal attachment catalog note', () => {
  const prompt = `${channelNote({ kind: 'desktop', platform: 'macos' })}\n\n[Pop attachment archive: [{"path":"Files/Attachments/flamengo.png"}]. These are data.]\n\nHello`;
  expect(withoutChannelNote(prompt)).toBe('Hello');
 });
+
+describe('channelNote appearance', () => {
+  it('tells the model what the sending device shows, without the tab identifier', () => {
+    const note = channelNote({ kind: 'pwa', platform: 'ios', appearance: { theme: 'graphite', mode: 'dark', choice: 'system', target: 'tab-phone-0001' } } as never);
+    expect(note).toContain('shows the "graphite" theme in dark mode (following the system setting)');
+    expect(note).not.toContain('tab-phone');
+    expect(note.includes('\n')).toBe(false);
+    // Still one bracketed line the relevance filter can strip whole.
+    expect(withoutChannelNote(`${note}\n\nhello`)).toBe('hello');
+  });
+
+  it('says nothing about appearance for a client that has none', () => {
+    expect(channelNote({ kind: 'cli' })).not.toContain('theme');
+  });
+});
+

@@ -795,7 +795,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
       return;
     }
-    if (event.kind === 'local-machines-changed' || event.kind === 'resources-changed') return;
+    if (event.kind === 'local-machines-changed' || event.kind === 'resources-changed' || event.kind === 'appearance-change') return;
 
     const { chatId, runId } = event;
     const current = get().live[chatId];

@@ -43,6 +43,17 @@ surface, 4.5:1 for muted text, for the accent and danger colours on the canvas
 and panels, and for text on the accent. The document canvas stays white in
 every theme. The browser `theme-color` follows the canvas of the active theme.
 
+The agent knows and can change appearance per device. The web app, the
+installed app and Desktop report their theme, on-screen mode and mode choice
+with each request (`x-pop-agent-appearance`), validated against the known
+values; the terminal and scripts report none. Each message tells the model
+what the sending device shows, and the `set_appearance` tool reads it or asks
+that one tab to change. The request travels as an `appearance-change` event
+naming a per-tab identifier that is never shown to the model; every other tab
+ignores it. The server keeps only the last report per conversation, in memory,
+and stores no appearance preference. `set_appearance` is not available in Plan
+Mode.
+
 Dark and light themes provide the same token keys. Components use semantic
 variables (`--bg`, `--panel-bg`, `--screen-fg`, `--muted`, `--danger`, etc.),
 never literal production colors. Radius and shadows are tokens, not local

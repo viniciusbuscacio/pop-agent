@@ -32,6 +32,7 @@ export interface VoiceCallRoutesDeps {
   voiceCalls: VoiceCallService;
   localConnections: LocalConnectionRegistry;
   clock: Clock;
+  appearance?: { note(chatId: string, appearance: NonNullable<ReturnType<typeof readClient>>['appearance']): void };
 }
 
 export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
@@ -61,6 +62,7 @@ export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
     // The computer selected on this device rides on every spoken message, the
     // same way it rides on a typed one.
     const client = readClient(c);
+    deps.appearance?.note(parsed.data.chatId, client?.appearance);
     const selected = selectLocalConnection(c, deps.localConnections, client);
     const result = await deps.voiceCalls.start({
       chatId: parsed.data.chatId,

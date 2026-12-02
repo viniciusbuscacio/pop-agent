@@ -119,6 +119,8 @@ export interface AppDeps {
   transcriber: Transcriber;
   voiceCleanup: VoiceCleanup;
   voiceModels: VoiceModelStore;
+  /** The last appearance each conversation's device reported, for the agent's set_appearance. */
+  appearance?: { note(chatId: string, appearance: import('../../domain/chat/chat.js').ClientAppearance | undefined): void };
   /** Voice calls; absent in a build or test that does not wire a provider for them. */
   voiceCalls?: VoiceCallService;
   userMemory: UserMemoryRepo;
@@ -290,7 +292,7 @@ export function createApp(deps: AppDeps): Hono {
       sessionGuarded(createVoiceRoutes(deps)),
       ...(deps.voiceCalls === undefined
         ? []
-        : [sessionGuarded(createVoiceCallRoutes({ voiceCalls: deps.voiceCalls, localConnections: deps.localConnections, clock: deps.clock }))]),
+        : [sessionGuarded(createVoiceCallRoutes({ voiceCalls: deps.voiceCalls, localConnections: deps.localConnections, clock: deps.clock, ...(deps.appearance === undefined ? {} : { appearance: deps.appearance }) }))]),
       sessionGuarded(createBackupRoutes(deps)),
       sessionGuarded(createPushRoutes(deps)),
       sessionGuarded(createFilesRoutes(deps)),

@@ -108,8 +108,21 @@ export interface Message {
   client?: MessageClient;
 }
 
+/** How the sending device looked; its own setting, reported and never stored as a preference. */
+export interface ClientAppearance {
+  theme: string;
+  /** What was on screen. */
+  mode: 'light' | 'dark';
+  /** What the owner chose; `system` resolves to `mode`. */
+  choice: 'system' | 'light' | 'dark';
+  /** Names the one tab that sent the message. Never shown to the model. */
+  target: string;
+}
+
 /** Where a message came from. `ip` is for audit and never reaches the model. */
 export interface MessageClient {
+  /** Present for clients that have an appearance to report: the web app, the installed app, Desktop. */
+  appearance?: ClientAppearance;
   /** Validated IANA zone supplied by the device; not its clock. */
   timeZone?: string;
   kind: string;

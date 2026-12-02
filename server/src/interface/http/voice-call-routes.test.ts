@@ -42,6 +42,7 @@ let chats: Map<string, Chat>;
 let started: { text: string; options: unknown }[];
 let now: number;
 let app: Hono;
+let noted: [string, unknown][];
 
 beforeEach(() => {
   gateway = new FakeGateway();
@@ -64,7 +65,8 @@ beforeEach(() => {
     language: () => undefined,
   });
   app = new Hono();
-  app.route('/v1', createVoiceCallRoutes({ voiceCalls, localConnections: {} as never, clock: { now: () => now } }));
+  noted = [];
+  app.route('/v1', createVoiceCallRoutes({ voiceCalls, localConnections: {} as never, clock: { now: () => now }, appearance: { note: (chatId, appearance) => noted.push([chatId, appearance]) } }));
 });
 
 function post(body: unknown, headers: Record<string, string> = {}): Promise<Response> {
@@ -105,6 +107,17 @@ describe('/v1/voice/calls', () => {
 
     const state = (await (await app.request('/v1/voice/calls')).json()) as { call: { id: string } | null };
     expect(state.call?.id).toBe(body.call.id);
+  });
+
+  it('notes how the calling device looks, and nothing when it does not say or says nonsense', async () => {
+    await post({ chatId: CHAT, sdp: OFFER }, { 'x-pop-agent-client': 'pwa', 'x-pop-agent-appearance': 'graphite;dark;system;tab-phone-0001' });
+    await post({ chatId: CHAT, sdp: OFFER }, { 'x-pop-agent-client': 'pwa', 'x-pop-agent-appearance': 'neon;dark;system;tab-phone-0001' });
+    await post({ chatId: CHAT, sdp: OFFER });
+    expect(noted).toEqual([
+      [CHAT, { theme: 'graphite', mode: 'dark', choice: 'system', target: 'tab-phone-0001' }],
+      [CHAT, undefined],
+      [CHAT, undefined],
+    ]);
   });
 
   it('refuses a malformed body', async () => {

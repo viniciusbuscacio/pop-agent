@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pop Agent knows which theme and mode the device you are writing from is
+  using, and can change them there when asked ("switch to Graphite", "use the
+  light mode"). Only that device changes; nothing is stored on the server.
+
 ## 0.4.25 — 2026-12-02
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

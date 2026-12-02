@@ -8,8 +8,10 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   CLIENT_HEADER,
+  APPEARANCE_HEADER,
   CLIENT_PLATFORM_HEADER,
   EVENT_STREAM_VERSION,
+  parseAppearance,
   EVENT_STREAM_VERSION_HEADER,
   LOCAL_CONNECTION_HEADER,
   isClientKind,
@@ -204,6 +206,8 @@ export interface RejectedLocalSelectionDiagnostic {
 }
 
 export interface ChatRoutesDeps {
+  /** Present when the agent can read and change the sending device's theme. */
+  appearance?: { note(chatId: string, appearance: MessageClient['appearance']): void };
   /** Present when voice calls are wired; Stop then silences the call as well. */
   voiceCalls?: { silence(chatId: string): boolean };
   auth: AuthService;
@@ -257,12 +261,15 @@ export function readClient(c: Context): MessageClient | undefined {
   const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
   const socket = connInfo(c);
   const ip = forwarded !== undefined && forwarded.length > 0 ? forwarded : socket;
+  // Validated against the known themes and modes, like the kind above.
+  const appearance = parseAppearance(c.req.header(APPEARANCE_HEADER));
 
   return {
     kind,
     ...(timeZone === undefined ? {} : { timeZone }),
     ...(platform === undefined || platform.length === 0 ? {} : { platform: platform.slice(0, 40) }),
     ...(ip === undefined ? {} : { ip }),
+    ...(appearance === undefined ? {} : { appearance }),
   };
 }
 
@@ -543,6 +550,8 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
 
     const chatId = c.req.param('id');
     const client = readClient(c);
+    // The device this conversation is now being written from, for set_appearance.
+    deps.appearance?.note(chatId, client?.appearance);
     const key = parsed.data.clientMessageId === undefined ? undefined : {
       clientMessageId: parsed.data.clientMessageId,
       fingerprint: messageFingerprint({
