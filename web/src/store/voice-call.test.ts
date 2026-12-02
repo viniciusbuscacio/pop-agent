@@ -8,6 +8,8 @@ const state = vi.fn();
 const connect = vi.fn();
 const end = vi.fn();
 const silence = vi.fn();
+const sounds = { ring: vi.fn(), stopRing: vi.fn(), connected: vi.fn(), ended: vi.fn() };
+vi.mock('../services/call-sounds', () => ({ callSounds: { ring: () => { sounds.ring(); return sounds.stopRing; }, connected: () => sounds.connected(), ended: () => sounds.ended() } }));
 
 vi.mock('../services/voice-call', async (original) => ({
   ...(await original<typeof import('../services/voice-call')>()),
@@ -32,6 +34,7 @@ function toast(): string | undefined {
 beforeEach(async () => {
   await useVoiceCallStore.getState().hangUp();
   useVoiceCallStore.setState({ available: false });
+  for (const sound of Object.values(sounds)) sound.mockClear();
   useNotificationsStore.setState({ toast: undefined });
   setMuted = vi.fn();
   close = vi.fn();
@@ -60,6 +63,40 @@ describe('voice call store', () => {
     await starting;
     expect(useVoiceCallStore.getState()).toMatchObject({ status: 'active', chatId: CHAT, callId: 'call-1', muted: false });
     expect(useVoiceCallStore.getState().startedAt).toBeTypeOf('number');
+  });
+
+  it('rings while connecting, chimes when it connects and when it ends', async () => {
+    const starting = useVoiceCallStore.getState().start(CHAT);
+    expect(sounds.ring).toHaveBeenCalledTimes(1);
+    expect(sounds.stopRing).not.toHaveBeenCalled();
+    await starting;
+    expect(sounds.stopRing).toHaveBeenCalledTimes(1);
+    expect(sounds.connected).toHaveBeenCalledTimes(1);
+    expect(sounds.ended).not.toHaveBeenCalled();
+    await useVoiceCallStore.getState().hangUp();
+    expect(sounds.ended).toHaveBeenCalledTimes(1);
+    // Nothing to hang up: no sound.
+    await useVoiceCallStore.getState().hangUp();
+    expect(sounds.ended).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops ringing and sounds the end when the call is cancelled, refused or lost', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    connect.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    const cancelled = useVoiceCallStore.getState().start(CHAT);
+    await useVoiceCallStore.getState().hangUp();
+    expect([sounds.stopRing.mock.calls.length, sounds.ended.mock.calls.length, sounds.connected.mock.calls.length]).toEqual([1, 1, 0]);
+    resolve({ call: { id: 'call-late', chatId: CHAT, startedAt: '', endsAt: '' }, setMuted, close });
+    await cancelled;
+    expect(sounds.connected).not.toHaveBeenCalled();
+
+    connect.mockRejectedValueOnce(new VoiceCallDeviceError('mic_denied'));
+    await useVoiceCallStore.getState().start(CHAT);
+    expect([sounds.stopRing.mock.calls.length, sounds.ended.mock.calls.length]).toEqual([2, 2]);
+
+    await useVoiceCallStore.getState().start(CHAT);
+    ended();
+    expect(sounds.ended).toHaveBeenCalledTimes(3);
   });
 
   it('never opens a second call on top of the first', async () => {

@@ -650,8 +650,15 @@ Normative rules:
   one in progress, so a page that reloaded mid-call can call again at once.
   It survives navigation; a
   bar above the composer on every chat shows the state and elapsed time and
-  offers Mute and End call. Its phone icon and state label pulse slowly while
-  the call is up, and stay still under reduced motion.
+  offers Mute and End call. Its phone icon and state label sit in a badge
+  whose background pulses in the accent colour, mixed into the canvas so the
+  text keeps its contrast in every theme; under reduced motion the badge holds
+  a steady tint.
+- **Call sounds.** The device rings softly while the call connects, plays two
+  rising notes when it connects and two falling notes when it ends, however it
+  ends. They are synthesised in the browser from the tap that starts the call;
+  there are no audio files. A device that cannot play them stays silent and
+  the call proceeds.
 - **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
   nobody speaking and no spoken message still running. Call starts are rate
   limited.

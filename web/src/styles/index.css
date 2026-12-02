@@ -139,3 +139,27 @@ input[type='search']::-webkit-search-cancel-button:hover {
 @media (prefers-reduced-motion: reduce) {
   .rest-api-dot { animation: none; }
 }
+
+/* The badge of a voice call in progress. The accent is mixed into the canvas
+   rather than used whole, so the text on it keeps its contrast in every theme
+   -- including Graphite, whose accent is nearly white. */
+.call-live {
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  animation: call-live 1.6s ease-in-out infinite;
+}
+
+@keyframes call-live {
+  0%,
+  100% {
+    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-live {
+    animation: none;
+  }
+}

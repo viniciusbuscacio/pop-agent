@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { t } from '../i18n';
 import { ApiError } from '../services/api';
+import { callSounds } from '../services/call-sounds';
 import { VoiceCallDeviceError, voiceCallService, type VoiceCallConnection } from '../services/voice-call';
 import { useNotificationsStore } from './notifications';
 
@@ -32,6 +33,13 @@ interface VoiceCallState {
 let connection: VoiceCallConnection | undefined;
 /** Bumped by every start and hang-up, so a late answer knows it was overtaken. */
 let attempt = 0;
+/** Stops the ringing of the call being connected, if one is. */
+let stopRinging: () => void = () => undefined;
+
+function silenceRing(): void {
+  stopRinging();
+  stopRinging = () => undefined;
+}
 
 const IDLE = { status: 'idle', chatId: undefined, callId: undefined, muted: false, speaking: false, startedAt: undefined } as const;
 
@@ -54,12 +62,16 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
   start: async (chatId) => {
     if (get().status !== 'idle') return;
     const mine = ++attempt;
+    // Straight from the tap: a browser only lets a page make sound from one.
+    silenceRing();
+    stopRinging = callSounds.ring();
     set({ status: 'connecting', chatId, muted: false });
     try {
       const opened = await voiceCallService.connect(chatId, () => {
         if (mine !== attempt) return;
         connection = undefined;
         set({ ...IDLE });
+        callSounds.ended();
         notify(t('call.ended'));
       }, (speaking) => {
         if (mine === attempt) set({ speaking });
@@ -72,9 +84,13 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
         return;
       }
       connection = opened;
+      silenceRing();
+      callSounds.connected();
       set({ status: 'active', callId: opened.call.id, startedAt: Date.now() });
     } catch (error) {
       if (mine !== attempt) return;
+      silenceRing();
+      callSounds.ended();
       connection = undefined;
       set({ ...IDLE });
       if (error instanceof VoiceCallDeviceError) {
@@ -91,7 +107,10 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
 
   hangUp: async () => {
     attempt += 1;
-    const { callId } = get();
+    const { callId, status } = get();
+    silenceRing();
+    // Hanging up is heard, whether the call was up or still ringing.
+    if (status !== 'idle') callSounds.ended();
     const current = connection;
     connection = undefined;
     current?.close();

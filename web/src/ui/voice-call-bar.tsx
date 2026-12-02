@@ -41,9 +41,10 @@ export function VoiceCallBar({ chatId }: { chatId: string }) {
       className="mx-auto flex w-full shrink-0 flex-wrap items-center gap-2 px-4 py-1 text-sm md:w-[95%]"
     >
       <span className="min-w-0 flex-1 truncate">
-        {/* A slow pulse, not a flash: enough to notice that a microphone is
-            live, and still for anyone who asked for less motion. */}
-        <span data-testid="voice-call-live" className="inline-flex items-center gap-1.5 text-[var(--accent)] motion-safe:animate-pulse">
+        {/* A badge whose background breathes in the accent colour: a live
+            microphone must be noticed at a glance, not found. It holds a
+            steady tint for anyone who asked for less motion. */}
+        <span data-testid="voice-call-live" className="call-live inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium text-[var(--screen-fg)]">
           <Phone size={14} aria-hidden="true" />
           <span data-testid="voice-call-status">{label}</span>
         </span>
