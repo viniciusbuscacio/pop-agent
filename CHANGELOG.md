@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The ring of a voice call is more digital: four short, high notes going up
+  and back that fade away, instead of two held low pulses.
+
 ## 0.4.28 — 2026-12-02
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

@@ -10,7 +10,7 @@ class FakeContext {
   destination = {};
   constructor() { contexts += 1; }
   resume(): Promise<void> { return Promise.resolve(); }
-  createGain() { return { gain: { setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined }, connect: () => undefined }; }
+  createGain() { return { gain: { setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined }, connect: () => undefined }; }
   createOscillator() {
     const tone: Tone = { frequency: 0, start: 0, stop: 0 };
     tones.push(tone);
@@ -35,7 +35,9 @@ describe('callSounds', () => {
     const { callSounds } = await import('./call-sounds');
     const stop = callSounds.ring();
     expect(tones).toHaveLength(4);
-    vi.advanceTimersByTime(2_400);
+    // Two notes, up and back, twice.
+    expect(tones.map((tone) => tone.frequency > 1_000)).toEqual([false, true, false, true]);
+    vi.advanceTimersByTime(2_000);
     expect(tones).toHaveLength(8);
     stop();
     vi.advanceTimersByTime(10_000);
