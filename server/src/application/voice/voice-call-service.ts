@@ -11,8 +11,8 @@ import {
   type VoiceCallGateway,
   type VoiceCallSession,
 } from '../ports/voice-call-gateway.js';
-import { isFillerOnly, shouldInterrupt } from './barge-in.js';
-import { isEchoOf, remainingSpeech, speakableText } from './speakable-text.js';
+import { isEchoTail, isFillerOnly } from './barge-in.js';
+import { isEchoOf, speakableText } from './speakable-text.js';
 
 /**
  * Voice calls (docs/specs/Spec-Pop-Frontend.md, "Voice calls").
@@ -35,12 +35,8 @@ export const IDLE_CALL_MS = 5 * 60_000;
 const TICK_MS = 1_000;
 /** Silence after a spoken request lasts this long before the call says it is working. */
 export const WORKING_CUE_MS = 4_000;
-/** A cut with no word heard after this long was a breath, not the owner: speak again. */
-export const NOISE_VERDICT_MS = 2_000;
-/** A cut with words heard but no finished sentence is settled after this long. */
-const CUT_VERDICT_MS = 10_000;
-/** The same answer is not started over more than this many times. */
-const MAX_RESUMES = 3;
+/** After the microphone reopens, the last words spoken may still be in the room this long. */
+const ECHO_TAIL_MS = 3_000;
 /** How long a spoken sentence stays a candidate for its own echo. */
 const ECHO_WINDOW_MS = 30_000;
 const MAX_UTTERANCE_CHARS = 8_000;
@@ -68,10 +64,8 @@ export interface VoiceCallReport {
   durationMs: number;
   utterances: number;
   spoken: number;
-  /** Times the owner's words cut off an answer. */
+  /** Times Stop silenced what the call was saying. */
   interruptions: number;
-  /** Times an answer cut by a sound that was not words was spoken again. */
-  resumes: number;
   audioSeconds: number;
   tokensIn: number;
   tokensOut: number;
@@ -167,10 +161,8 @@ interface ActiveCall {
   queuedIds: Set<string>;
   seenUtterances: Set<string>;
   recentlySpoken: { text: string; at: number }[];
-  /** Playback the provider cut, until what was heard says whether the owner meant it. */
-  pendingCut: { text: string; playedMs: number; fraction?: number; at: number; heardWords: boolean; resumes: number } | undefined;
-  /** The text last spoken again, to count repeats of the same answer. */
-  lastResume: { text: string; count: number } | undefined;
+  /** When the microphone last reopened after the call spoke. */
+  listeningSince: number | undefined;
   /** When the oldest unanswered spoken request was accepted. */
   waitingSince: number | undefined;
   cueSaid: boolean;
@@ -298,12 +290,11 @@ export class VoiceCallService {
       queuedIds: new Set(),
       seenUtterances: new Set(),
       recentlySpoken: [],
-      pendingCut: undefined,
-      lastResume: undefined,
+      listeningSince: undefined,
       waitingSince: undefined,
       cueSaid: false,
       stopTimer: () => undefined,
-      report: { chatId: input.chatId, utterances: 0, spoken: 0, interruptions: 0, resumes: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
+      report: { chatId: input.chatId, utterances: 0, spoken: 0, interruptions: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
     };
     call.stopTimer = this.deps.timer.every(TICK_MS, () => this.tick(id));
     this.active = call;
@@ -311,6 +302,19 @@ export class VoiceCallService {
     deliver = (event) => this.onProviderEvent(id, event);
     for (const event of early) deliver(event);
     return { ok: true, call: call.info, sdp: session.sdpAnswer };
+  }
+
+  /**
+   * Stop, pressed on any device for this conversation: whatever the call is
+   * saying or about to say is dropped, and the microphone opens again. The
+   * caller cancels the run; this only makes the voice agree with it.
+   */
+  silence(chatId: string): boolean {
+    const call = this.active;
+    if (call === undefined || call.info.chatId !== chatId) return false;
+    const stopped = call.session.stopSpeaking();
+    if (stopped) call.report.interruptions += 1;
+    return stopped;
   }
 
   /** Ends the audio. Accepted work keeps running in the conversation. */
@@ -376,27 +380,9 @@ export class VoiceCallService {
     if (event.kind === 'closed') {
       void this.end('provider_closed');
     } else if (event.kind === 'speech-started') {
-      // A breath sounds like the start of speech. It keeps the call alive and
-      // decides nothing: only words interrupt.
       call.lastActivityMs = now;
-    } else if (event.kind === 'cut') {
-      // The provider silenced the answer because the microphone heard
-      // something. Whether to say it again waits for what was heard.
-      const resumes = call.lastResume?.text === event.text ? call.lastResume.count : 0;
-      call.pendingCut = {
-        text: event.text,
-        playedMs: event.playedMs,
-        ...(event.fraction === undefined ? {} : { fraction: event.fraction }),
-        at: now,
-        heardWords: false,
-        resumes,
-      };
-    } else if (event.kind === 'partial') {
-      call.lastActivityMs = now;
-      if (call.pendingCut !== undefined && this.isOwnersLanguage(event.text) && !isFillerOnly(event.text)) {
-        call.pendingCut.heardWords = true;
-      }
-      this.interruptIfAsked(call, event.text, now);
+    } else if (event.kind === 'listening') {
+      call.listeningSince = now;
     } else if (event.kind === 'spoken') {
       call.lastActivityMs = now;
       if (event.completed) call.report.spoken += 1;
@@ -408,9 +394,6 @@ export class VoiceCallService {
       call.lastActivityMs = now;
       call.report.audioSeconds += event.audioSeconds ?? 0;
       this.onUtterance(call, event.id, event.text, now);
-      // The sentence is over. If it did not ask for silence, the answer it
-      // cut is owed again -- whether it was a breath, an echo or an "ok".
-      if (this.active === call && call.pendingCut !== undefined) this.resume(call);
     }
   }
 
@@ -427,42 +410,19 @@ export class VoiceCallService {
     if (isFillerOnly(text)) return;
     call.recentlySpoken = call.recentlySpoken.filter((entry) => now - entry.at <= ECHO_WINDOW_MS);
     if (call.recentlySpoken.some((entry) => isEchoOf(text, entry.text))) return;
-    // Covers the utterance whose words arrived all at once.
-    this.interruptIfAsked(call, text, now);
-    call.report.utterances += 1;
-    this.admit(call, text);
-  }
-
-  /** Says again what a sound that was not a request cut off, from the sentence it was in. */
-  private resume(call: ActiveCall): void {
-    const cut = call.pendingCut;
-    if (cut === undefined) return;
-    call.pendingCut = undefined;
-    const rest = cut.resumes >= MAX_RESUMES ? '' : remainingSpeech(cut.text, cut);
-    if (rest.length === 0) {
-      call.session.continueSpeaking();
+    // The microphone was closed while the call spoke, but the last word can
+    // still be in the room the moment it reopens.
+    const last = call.recentlySpoken.at(-1);
+    if (
+      last !== undefined &&
+      call.listeningSince !== undefined &&
+      now - call.listeningSince <= ECHO_TAIL_MS &&
+      isEchoTail(text, last.text)
+    ) {
       return;
     }
-    call.lastResume = { text: rest, count: cut.resumes + 1 };
-    call.report.resumes += 1;
-    call.recentlySpoken.push({ text: rest, at: this.deps.clock.now() });
-    call.session.speak(rest, true);
-  }
-
-  /**
-   * Silences the answer when the owner has said enough to mean it: two real
-   * words, or one that asks to stop. The call's own voice coming back through
-   * a loudspeaker does not count. The run itself is never touched.
-   */
-  private interruptIfAsked(call: ActiveCall, heard: string, now: number): void {
-    if (!this.isOwnersLanguage(heard) || !shouldInterrupt(heard)) return;
-    const recent = call.recentlySpoken.filter((entry) => now - entry.at <= ECHO_WINDOW_MS);
-    if (recent.some((entry) => isEchoOf(heard, entry.text, 2))) return;
-    // The owner meant it: what was cut stays cut, and nothing queued is said.
-    const cut = call.pendingCut !== undefined;
-    call.pendingCut = undefined;
-    const stopped = call.session.stopSpeaking();
-    if (cut || stopped) call.report.interruptions += 1;
+    call.report.utterances += 1;
+    this.admit(call, text);
   }
 
   /** False for noise transcribed in an alphabet the owner does not write in. */
@@ -540,12 +500,6 @@ export class VoiceCallService {
     if (now - call.startedAtMs >= this.maxMs()) {
       void this.end('max_duration');
       return;
-    }
-    if (call.pendingCut !== undefined) {
-      const waited = now - call.pendingCut.at;
-      // No word at all after two seconds: it was a breath. Words but no end of
-      // sentence after ten: stop waiting for a verdict that is not coming.
-      if (waited >= (call.pendingCut.heardWords ? CUT_VERDICT_MS : NOISE_VERDICT_MS)) this.resume(call);
     }
     // Silence while a task is working is patience, not abandonment.
     const pending = call.runIds.size > 0 || call.queuedIds.size > 0;

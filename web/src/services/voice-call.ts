@@ -27,6 +27,11 @@ export interface VoiceCallConnection {
   close(): void;
 }
 
+/** How often the incoming audio is sampled to tell speech from silence. */
+const SPEAKING_POLL_MS = 250;
+/** Energy gained in one sample above which the voice is audibly speaking. */
+const SPEAKING_ENERGY = 0.0005;
+
 /** A dropped connection gets this long to come back before the call is over. */
 const DISCONNECT_GRACE_MS = 8_000;
 
@@ -39,6 +44,14 @@ export const voiceCallService = {
     return apiRequest<VoiceCallStateResponse>('/voice/calls');
   },
 
+  /**
+   * Stop during a call: silences what is being said and cancels the run, if
+   * one is still working. It is the chat's own Stop; the server does both.
+   */
+  async silence(chatId: string): Promise<void> {
+    await apiRequest<{ stopped: boolean }>(`/chats/${chatId}/stop`, { method: 'POST' });
+  },
+
   /** Ends the call on the server. Accepted work keeps running in the chat. */
   async end(callId: string): Promise<void> {
     await apiRequest<{ ended: boolean }>(`/voice/calls/${callId}`, { method: 'DELETE' });
@@ -49,7 +62,7 @@ export const voiceCallService = {
    * accepted it. `onEnded` fires when the connection is lost for good, from
    * either side. Must be called from a user gesture.
    */
-  async connect(chatId: string, onEnded: () => void): Promise<VoiceCallConnection> {
+  async connect(chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void = () => undefined): Promise<VoiceCallConnection> {
     if (typeof RTCPeerConnection === 'undefined' || navigator.mediaDevices?.getUserMedia === undefined) {
       throw new VoiceCallDeviceError('mic_unavailable');
     }
@@ -69,12 +82,14 @@ export const voiceCallService = {
     audio.setAttribute('playsinline', '');
     let wakeLock: WakeLockLike | undefined;
     let graceTimer: number | undefined;
+    let speakingTimer: number | undefined;
     let closed = false;
 
     const close = (): void => {
       if (closed) return;
       closed = true;
       window.clearTimeout(graceTimer);
+      window.clearInterval(speakingTimer);
       for (const track of stream.getTracks()) track.stop();
       audio.srcObject = null;
       peer.onconnectionstatechange = null;
@@ -119,6 +134,34 @@ export const voiceCallService = {
           graceTimer = window.setTimeout(lost, DISCONNECT_GRACE_MS);
         }
       };
+
+      // Whether the voice is audible right now, read from the connection's
+      // own statistics: it needs no audio graph and no signal from the server.
+      // It only decides when Stop is offered; nothing depends on it for safety.
+      let energy: number | undefined;
+      let speaking = false;
+      let quiet = 0;
+      speakingTimer = window.setInterval(() => {
+        void peer.getStats().then((report) => {
+          if (closed) return;
+          let total: number | undefined;
+          report.forEach((entry: { type?: string; kind?: string; totalAudioEnergy?: number }) => {
+            if (entry.type === 'inbound-rtp' && entry.kind === 'audio' && typeof entry.totalAudioEnergy === 'number') {
+              total = entry.totalAudioEnergy;
+            }
+          });
+          if (total === undefined) return;
+          const gained = energy === undefined ? 0 : total - energy;
+          energy = total;
+          quiet = gained > SPEAKING_ENERGY ? 0 : quiet + 1;
+          // Two quiet samples in a row end it: a pause between sentences does not.
+          const now = gained > SPEAKING_ENERGY || (speaking && quiet < 3);
+          if (now !== speaking) {
+            speaking = now;
+            onSpeaking(now);
+          }
+        }).catch(() => undefined);
+      }, SPEAKING_POLL_MS);
 
       // A phone that locks its screen stops the microphone; keep it awake.
       const locker = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockLike> } }).wakeLock;

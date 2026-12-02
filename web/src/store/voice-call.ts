@@ -17,11 +17,15 @@ interface VoiceCallState {
   chatId: string | undefined;
   callId: string | undefined;
   muted: boolean;
+  /** Whether the call's voice is audible right now; Stop is offered while it is. */
+  speaking: boolean;
   /** Epoch milliseconds, for the elapsed clock. */
   startedAt: number | undefined;
   refresh: () => Promise<void>;
   start: (chatId: string) => Promise<void>;
   hangUp: () => Promise<void>;
+  /** Stop: silence what is being said, and cancel the run if one is working. */
+  silence: () => Promise<void>;
   toggleMuted: () => void;
 }
 
@@ -29,7 +33,7 @@ let connection: VoiceCallConnection | undefined;
 /** Bumped by every start and hang-up, so a late answer knows it was overtaken. */
 let attempt = 0;
 
-const IDLE = { status: 'idle', chatId: undefined, callId: undefined, muted: false, startedAt: undefined } as const;
+const IDLE = { status: 'idle', chatId: undefined, callId: undefined, muted: false, speaking: false, startedAt: undefined } as const;
 
 function notify(message: string): void {
   useNotificationsStore.getState().notify(message);
@@ -57,6 +61,8 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
         connection = undefined;
         set({ ...IDLE });
         notify(t('call.ended'));
+      }, (speaking) => {
+        if (mine === attempt) set({ speaking });
       });
       if (mine !== attempt) {
         // Cancelled while it was connecting: a call nobody asked for anymore
@@ -96,6 +102,18 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
     } catch {
       // The audio is already closed here; the server ends the call when the
       // provider notices, and by its own idle limit at the latest.
+    }
+  },
+
+  silence: async () => {
+    const { status, chatId } = get();
+    if (status !== 'active' || chatId === undefined) return;
+    // Hide Stop at once; the audio follows within a moment.
+    set({ speaking: false });
+    try {
+      await voiceCallService.silence(chatId);
+    } catch {
+      // Offline: the answer plays out. There is nothing local to cut.
     }
   },
 

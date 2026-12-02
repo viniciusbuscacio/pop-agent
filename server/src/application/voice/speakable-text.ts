@@ -65,30 +65,6 @@ export function speakableText(markdown: string, maxChars: number = MAX_SPOKEN_CH
   return { text, partial };
 }
 
-/** A conservative speaking rate, for when the real duration of a text is not known. */
-const SPEECH_CHARS_PER_SECOND = 12;
-
-/**
- * What is left to say of a text whose playback was cut, starting again at the
- * beginning of the sentence that was being spoken. Repeating half a sentence
- * is fine; skipping one is not, so every estimate errs towards repeating.
- * `fraction` is how much had played; without it the time played is used.
- */
-export function remainingSpeech(text: string, played: { fraction?: number; playedMs: number }): string {
-  if (text.length === 0) return '';
-  const fraction = played.fraction ?? ((played.playedMs / 1000) * SPEECH_CHARS_PER_SECOND) / text.length;
-  if (fraction >= 0.97) return '';
-  const position = Math.floor(Math.max(0, fraction - 0.04) * text.length);
-  let start = 0;
-  const boundary = /[.!?…:;]\s+/g;
-  for (let match = boundary.exec(text); match !== null; match = boundary.exec(text)) {
-    const next = match.index + match[0].length;
-    if (next > position) break;
-    start = next;
-  }
-  return text.slice(start).trim();
-}
-
 /** Lowercase words only, so two renderings of the same sentence compare equal. */
 function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -100,9 +76,9 @@ function words(text: string): string[] {
  * this is the guard that keeps a leak from becoming a loop in which Pop Agent
  * answers itself and bills the owner for it.
  */
-export function isEchoOf(heard: string, spoken: string, minWords = 3): boolean {
+export function isEchoOf(heard: string, spoken: string): boolean {
   const heardWords = words(heard);
-  if (heardWords.length < minWords) return false;
+  if (heardWords.length < 3) return false;
   const spokenText = ` ${words(spoken).join(' ')} `;
   if (spokenText.includes(` ${heardWords.join(' ')} `)) return true;
   const spokenSet = new Set(words(spoken));

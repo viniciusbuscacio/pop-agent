@@ -109,11 +109,8 @@ export class OpenAIRealtimeCallGateway implements VoiceCallGateway {
               model: this.options.transcriptionModel ?? DEFAULT_VOICE_CALL_TRANSCRIPTION_MODEL,
               ...(input.language === undefined ? {} : { language: input.language }),
             },
-            // A turn ends when the sentence sounds finished, not at the first
-            // pause: someone thinking aloud must not be answered mid-thought.
-            // It never starts or interrupts a response -- the model stays
-            // silent until this server tells it what to say.
-            turn_detection: { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: false },
+            // The model stays silent until this server tells it what to say.
+            turn_detection: LISTENING,
           },
           output: { voice: this.options.voice ?? DEFAULT_VOICE_CALL_VOICE },
         },
@@ -177,29 +174,50 @@ export class OpenAIRealtimeCallGateway implements VoiceCallGateway {
 const AUDIO_TOKENS_PER_SECOND = 20;
 /** Playback that never reports its end is given up on this long after it should have finished. */
 const PLAYBACK_GRACE_MS = 3_000;
+/**
+ * The microphone reopens this long after the provider says playback ended:
+ * the device is still playing the last syllable, and the room still holds it.
+ */
+const REOPEN_DELAY_MS = 500;
+
+/**
+ * How a turn ends while the microphone is open: when the sentence sounds
+ * finished, not at the first pause. It never starts or interrupts a response.
+ */
+const LISTENING = { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: false } as const;
 
 interface Speaking {
   text: string;
+  /** The provider's identifier for the response rendering this text, once known. */
+  responseId?: string;
   /** The provider is still producing audio for this text. */
   generating: boolean;
   /** When playback began on the device, once it has. */
   startedAt?: number;
-  /** Known once generation ends; with the fixed rate it gives the duration. */
-  audioTokens?: number;
-  /** Silenced on purpose: its end is not an interruption to report. */
+  /** Silenced on purpose. */
   discarded?: boolean;
   watchdog?: ReturnType<typeof setTimeout>;
 }
 
+/**
+ * One call. It is half-duplex by design: while an answer is being spoken the
+ * provider's voice detection is off, so neither the owner's breathing nor the
+ * answer's own echo from a loudspeaker can cut the answer short or come back
+ * as a message. The owner interrupts with Stop, not by talking over it.
+ */
 class RealtimeCallSession implements VoiceCallSession {
   private queue: string[] = [];
   private current: Speaking | undefined;
-  /** Set when playback was cut: nothing else is spoken until the application decides what the cut meant. */
-  private held = false;
+  private micClosed = false;
+  private reopenTimer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private opened = false;
   /** Words heard so far, per utterance still being transcribed. */
   private readonly partials = new Map<string, string>();
+  /** Responses this session cancelled; their late endings are not news. */
+  private readonly stale = new Set<string>();
+  /** Texts already said again once after an unexpected cut. */
+  private readonly retried = new Set<string>();
   private readonly waiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
 
   constructor(
@@ -243,35 +261,30 @@ class RealtimeCallSession implements VoiceCallSession {
     });
   }
 
-  speak(text: string, first = false): void {
+  speak(text: string): void {
     if (this.closed || text.length === 0) return;
-    if (first) {
-      this.queue.unshift(text);
-      this.held = false;
-    } else {
-      this.queue.push(text);
-    }
-    this.pump();
-  }
-
-  continueSpeaking(): void {
-    this.held = false;
+    this.queue.push(text);
     this.pump();
   }
 
   stopSpeaking(): boolean {
     const had = this.queue.length > 0 || this.current !== undefined;
     this.queue = [];
-    this.held = false;
     const current = this.current;
     if (this.closed || current === undefined) return had;
     current.discarded = true;
     // Each command is sent only where it applies: cancelling a response that
     // already ended, or clearing a buffer that is not playing, is an error on
     // the provider's side and was seen to disturb the transcript in progress.
-    if (current.generating) this.send({ type: 'response.cancel' });
+    if (current.generating) {
+      if (current.responseId !== undefined) this.stale.add(current.responseId);
+      this.send({ type: 'response.cancel' });
+      // Cancelled once: the "cleared" that follows must not cancel again.
+      current.generating = false;
+    }
     if (current.startedAt !== undefined) this.send({ type: 'output_audio_buffer.clear' });
-    else if (!current.generating) this.finish();
+    // Not playing: there will be no "cleared" to wait for.
+    else this.finish();
     return had;
   }
 
@@ -289,9 +302,13 @@ class RealtimeCallSession implements VoiceCallSession {
   }
 
   private pump(): void {
-    if (this.closed || this.held || this.current !== undefined) return;
+    if (this.closed || this.current !== undefined) return;
     const text = this.queue.shift();
-    if (text === undefined) return;
+    if (text === undefined) {
+      this.reopenMicSoon();
+      return;
+    }
+    this.closeMic();
     this.current = { text, generating: true };
     this.send({
       type: 'response.create',
@@ -313,6 +330,29 @@ class RealtimeCallSession implements VoiceCallSession {
     });
   }
 
+  /** Voice detection off: from here until playback ends, nothing the microphone hears counts. */
+  private closeMic(): void {
+    if (this.reopenTimer !== undefined) clearTimeout(this.reopenTimer);
+    this.reopenTimer = undefined;
+    if (this.micClosed) return;
+    this.micClosed = true;
+    this.send({ type: 'session.update', session: { type: 'realtime', audio: { input: { turn_detection: null } } } });
+  }
+
+  private reopenMicSoon(): void {
+    if (!this.micClosed || this.reopenTimer !== undefined) return;
+    this.reopenTimer = setTimeout(() => {
+      this.reopenTimer = undefined;
+      if (this.closed || this.current !== undefined) return;
+      this.micClosed = false;
+      // What the microphone picked up meanwhile was the answer itself.
+      this.send({ type: 'input_audio_buffer.clear' });
+      this.send({ type: 'session.update', session: { type: 'realtime', audio: { input: { turn_detection: LISTENING } } } });
+      this.onEvent({ kind: 'listening' });
+    }, REOPEN_DELAY_MS);
+    this.reopenTimer.unref?.();
+  }
+
   private onMessage(raw: string): void {
     let event: Record<string, unknown>;
     try {
@@ -326,12 +366,10 @@ class RealtimeCallSession implements VoiceCallSession {
     } else if (type === 'conversation.item.input_audio_transcription.delta') {
       const id = event['item_id'];
       const delta = event['delta'];
-      if (typeof id !== 'string' || typeof delta !== 'string' || delta.length === 0) return;
-      const text = (this.partials.get(id) ?? '') + delta;
+      if (typeof id !== 'string' || typeof delta !== 'string') return;
       // Bounded: a runaway transcript must not grow without limit.
       if (this.partials.size > 32) this.partials.clear();
-      this.partials.set(id, text.slice(0, 2_000));
-      this.onEvent({ kind: 'partial', id, text });
+      this.partials.set(id, ((this.partials.get(id) ?? '') + delta).slice(0, 2_000));
     } else if (type === 'conversation.item.input_audio_transcription.completed') {
       const id = event['item_id'];
       const final = event['transcript'];
@@ -347,8 +385,13 @@ class RealtimeCallSession implements VoiceCallSession {
         text,
         ...(typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? { audioSeconds: seconds } : {}),
       });
+    } else if (type === 'response.created') {
+      const id = (event['response'] as { id?: unknown } | undefined)?.id;
+      if (typeof id === 'string' && this.current !== undefined && this.current.generating && this.current.responseId === undefined) {
+        this.current.responseId = id;
+      }
     } else if (type === 'response.done') {
-      this.onGenerated(event['response'] as { status?: unknown; usage?: Record<string, unknown> } | undefined);
+      this.onGenerated(event['response'] as { id?: unknown; status?: unknown; usage?: Record<string, unknown> } | undefined);
     } else if (type === 'output_audio_buffer.started') {
       if (this.current !== undefined && this.current.startedAt === undefined) this.current.startedAt = this.now();
     } else if (type === 'output_audio_buffer.stopped') {
@@ -368,9 +411,11 @@ class RealtimeCallSession implements VoiceCallSession {
   }
 
   /** The provider finished producing the audio, which is well before it finishes playing. */
-  private onGenerated(response: { status?: unknown; usage?: Record<string, unknown> } | undefined): void {
+  private onGenerated(response: { id?: unknown; status?: unknown; usage?: Record<string, unknown> } | undefined): void {
+    if (typeof response?.id === 'string' && this.stale.delete(response.id)) return;
     const current = this.current;
     if (current === undefined || !current.generating) return;
+    if (typeof response?.id === 'string' && current.responseId !== undefined && response.id !== current.responseId) return;
     current.generating = false;
     const count = (value: unknown): number =>
       typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
@@ -383,12 +428,12 @@ class RealtimeCallSession implements VoiceCallSession {
     };
     const completed = response?.status === 'completed';
     this.onEvent({ kind: 'spoken', completed, usage });
-    if (!completed || current.startedAt === undefined) {
-      // Nothing is playing, or what was playing is being discarded.
-      if (current.startedAt === undefined || current.discarded !== true) this.finish();
+    if (current.startedAt === undefined) {
+      // Nothing reached the device: there is no playback to wait for.
+      this.finish();
       return;
     }
-    current.audioTokens = usage.audioTokensOut;
+    if (current.discarded === true) return;
     // The end of playback is an event; this is for the day it does not come.
     const remaining = (usage.audioTokensOut / AUDIO_TOKENS_PER_SECOND) * 1000 - (this.now() - current.startedAt);
     current.watchdog = setTimeout(() => {
@@ -398,25 +443,21 @@ class RealtimeCallSession implements VoiceCallSession {
   }
 
   /**
-   * Playback was cut short. The provider does this by itself whenever the
-   * microphone picks up a sound that might be speech -- a breath is enough --
-   * so unless this server asked for it, the application is told what was lost
-   * and decides whether to say it again.
+   * Playback was cut short. With the microphone closed that only happens on
+   * request -- except for a sound that slipped in during the instant before
+   * voice detection went off. That answer is said again, once.
    */
   private onCleared(): void {
     const current = this.current;
     if (current === undefined) return;
-    if (current.generating) this.send({ type: 'response.cancel' });
-    if (current.discarded !== true && current.startedAt !== undefined) {
-      const playedMs = Math.max(0, this.now() - current.startedAt);
-      const totalMs = current.audioTokens === undefined ? 0 : (current.audioTokens / AUDIO_TOKENS_PER_SECOND) * 1000;
-      this.held = true;
-      this.onEvent({
-        kind: 'cut',
-        text: current.text,
-        playedMs,
-        ...(totalMs > 0 ? { fraction: Math.min(1, playedMs / totalMs) } : {}),
-      });
+    if (current.generating) {
+      if (current.responseId !== undefined) this.stale.add(current.responseId);
+      this.send({ type: 'response.cancel' });
+    }
+    if (current.discarded !== true && !this.retried.has(current.text)) {
+      if (this.retried.size > 64) this.retried.clear();
+      this.retried.add(current.text);
+      this.queue.unshift(current.text);
     }
     this.finish();
   }
@@ -429,6 +470,10 @@ class RealtimeCallSession implements VoiceCallSession {
   private forget(): void {
     if (this.current?.watchdog !== undefined) clearTimeout(this.current.watchdog);
     this.current = undefined;
+    if (this.closed && this.reopenTimer !== undefined) {
+      clearTimeout(this.reopenTimer);
+      this.reopenTimer = undefined;
+    }
   }
 
   private send(event: Record<string, unknown>): void {

@@ -17,7 +17,7 @@ function show(chatId = CHAT) {
 beforeEach(() => {
   hangUp.mockClear();
   toggleMuted.mockClear();
-  useVoiceCallStore.setState({ status: 'idle', chatId: undefined, callId: undefined, muted: false, startedAt: undefined, hangUp, toggleMuted });
+  useVoiceCallStore.setState({ status: 'idle', chatId: undefined, callId: undefined, muted: false, speaking: false, startedAt: undefined, hangUp, toggleMuted });
 });
 afterEach(cleanup);
 

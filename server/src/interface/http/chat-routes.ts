@@ -204,6 +204,8 @@ export interface RejectedLocalSelectionDiagnostic {
 }
 
 export interface ChatRoutesDeps {
+  /** Present when voice calls are wired; Stop then silences the call as well. */
+  voiceCalls?: { silence(chatId: string): boolean };
   auth: AuthService;
   chats: ChatService;
   files: FilesService;
@@ -755,6 +757,9 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     if (deps.chats.get(id) === undefined) return chatNotFound(c);
     const stopped = deps.runs.stopRun(id);
     deps.queuedMessages.drain(id);
+    // On a voice call, Stop also means "stop talking": the answer being
+    // spoken is dropped even when its run already finished.
+    deps.voiceCalls?.silence(id);
     return c.json({ stopped });
   });
 

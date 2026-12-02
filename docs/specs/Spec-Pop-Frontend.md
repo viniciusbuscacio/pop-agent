@@ -623,25 +623,22 @@ Normative rules:
   transcript on screen is the authority.
 - **Confirmation is never given by voice.** A run that needs approval says so
   and waits for the on-screen confirmation.
-- **Words interrupt, sounds do not.** The provider silences playback by
-  itself whenever the microphone picks up what might be speech, and a breath
-  is enough. The server therefore treats every such cut as provisional. It
-  stands when the transcript of what the owner is saying reaches two real
-  words, or one word that asks for it (para, pare, parar, espera, espere, pera, peraí,
-  chega, calma, não, silêncio, stop, wait, enough, no; case, accents and
-  punctuation ignored). Breathing, coughs and listening sounds (hum, hmm, mm,
-  ah, ahn, uh, eh, hã) never interrupt, and words people say while listening
-  (ok, sim, certo) do not interrupt on their own. In every other case the
-  answer is spoken again from the start of the sentence it was cut in: after
-  two seconds with no word heard, or when the sentence that cut it ends
-  without asking for silence, and at the latest after ten seconds. The same
-  answer is started over at most three times. Silencing cancels nothing: Stop
-  remains the way to cancel a run, and the full answer stays on screen.
+- **Half-duplex.** While the call is speaking, the microphone is closed: the
+  server switches the provider's voice detection off before each text and back
+  on half a second after the last one finishes playing, discarding whatever
+  was captured meanwhile. Nothing said, breathed or echoed during an answer
+  can cut it short or become a message. There is no way to interrupt by
+  talking over it.
+- **Stop interrupts.** During a call the composer's Stop, and Stop in Add, are
+  offered while the voice is audible as well as while a run is working. Stop
+  cancels the run if one is working and silences what is being said, queued
+  speech included; the microphone reopens. `POST /v1/chats/:id/stop` does both
+  on the server, so Stop on any device has the same effect.
 - **One text at a time.** The next text is sent to the provider only when the
-  previous one has finished playing, so the server always knows what is being
-  heard and how far it got.
+  previous one has finished playing.
 - **A listening sound is not a message.** A finished utterance made only of
-  those sounds is dropped. "Uhum" is kept: it means yes.
+  sounds such as hum, hmm, mm, ah, ahn, uh, eh or hã is dropped. "Uhum" is
+  kept: it means yes.
 - **Hanging up ends the audio only.** Messages already accepted keep running
   and their answers land in the chat. Closing the page, losing the connection
   and server shutdown all end the provider call.
@@ -658,9 +655,11 @@ Normative rules:
   bare links, shortened to about 900 characters at a sentence boundary, followed
   by a pointer to the screen when anything was left out. The few sentences the
   call itself says use the owner language.
-- **Echo guard.** The browser requests echo cancellation. Independently, an
-  utterance that repeats what the call spoke in the last 30 seconds is dropped
-  rather than answered.
+- **Echo guard.** The closed microphone is the main defence; the browser also
+  requests echo cancellation. Independently, an utterance that repeats what
+  the call spoke in the last 30 seconds is dropped, and so is an utterance of
+  up to four words, all of them from the text just spoken, heard within three
+  seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
 - **Working cue.** When a spoken request has no answer after 4 seconds, the

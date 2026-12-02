@@ -7,12 +7,14 @@ import { useVoiceCallStore } from './voice-call';
 const state = vi.fn();
 const connect = vi.fn();
 const end = vi.fn();
+const silence = vi.fn();
 
 vi.mock('../services/voice-call', async (original) => ({
   ...(await original<typeof import('../services/voice-call')>()),
   voiceCallService: {
     state: () => state() as Promise<unknown>,
-    connect: (chatId: string, onEnded: () => void) => connect(chatId, onEnded) as Promise<unknown>,
+    connect: (chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void) => connect(chatId, onEnded, onSpeaking) as Promise<unknown>,
+    silence: (chatId: string) => silence(chatId) as Promise<unknown>,
     end: (callId: string) => end(callId) as Promise<unknown>,
   },
 }));
@@ -21,6 +23,7 @@ const CHAT = 'chat-AAAAAAAAAAA';
 let setMuted: ReturnType<typeof vi.fn>;
 let close: ReturnType<typeof vi.fn>;
 let ended: () => void;
+let speakingChanged: (speaking: boolean) => void;
 
 function toast(): string | undefined {
   return useNotificationsStore.getState().toast?.message;
@@ -34,8 +37,10 @@ beforeEach(async () => {
   close = vi.fn();
   state.mockReset().mockResolvedValue({ available: true, call: null });
   end.mockReset().mockResolvedValue(undefined);
-  connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void) => {
+  silence.mockReset().mockResolvedValue(undefined);
+  connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void) => {
     ended = onEnded;
+    speakingChanged = onSpeaking;
     return Promise.resolve({ call: { id: 'call-1', chatId: CHAT, startedAt: '', endsAt: '' }, setMuted, close });
   });
 });
@@ -72,6 +77,26 @@ describe('voice call store', () => {
     expect(useVoiceCallStore.getState().muted).toBe(true);
     useVoiceCallStore.getState().toggleMuted();
     expect(setMuted).toHaveBeenLastCalledWith(false);
+  });
+
+  it('follows whether the voice is audible, and Stop silences it through the chat', async () => {
+    await useVoiceCallStore.getState().silence();
+    expect(silence).not.toHaveBeenCalled();
+
+    await useVoiceCallStore.getState().start(CHAT);
+    speakingChanged(true);
+    expect(useVoiceCallStore.getState().speaking).toBe(true);
+    await useVoiceCallStore.getState().silence();
+    expect(silence).toHaveBeenCalledWith(CHAT);
+    expect(useVoiceCallStore.getState().speaking).toBe(false);
+
+    // Offline: nothing breaks, and the call stays up.
+    silence.mockRejectedValue(new Error('offline'));
+    await useVoiceCallStore.getState().silence();
+    expect(useVoiceCallStore.getState().status).toBe('active');
+
+    await useVoiceCallStore.getState().hangUp();
+    expect(useVoiceCallStore.getState().speaking).toBe(false);
   });
 
   it('hangs up here first and then on the server, even if the server is unreachable', async () => {

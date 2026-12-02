@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEchoOf, remainingSpeech, speakableText } from './speakable-text.js';
+import { isEchoOf, speakableText } from './speakable-text.js';
 
 describe('speakableText', () => {
   it('leaves a plain sentence alone', () => {
@@ -38,36 +38,6 @@ describe('speakableText', () => {
 
   it('returns nothing for an answer that is only code', () => {
     expect(speakableText('```\nx\n```')).toEqual({ text: '', partial: true });
-  });
-});
-
-describe('remainingSpeech', () => {
-  const text = 'O tema foi o passé composé. Você praticou être e avoir. O ponto principal é a negação.';
-
-  it('starts over when almost nothing had played', () => {
-    expect(remainingSpeech(text, { fraction: 0.02, playedMs: 300 })).toBe(text);
-    expect(remainingSpeech(text, { fraction: 0, playedMs: 0 })).toBe(text);
-  });
-
-  it('goes back to the start of the sentence that was being spoken', () => {
-    expect(remainingSpeech(text, { fraction: 0.5, playedMs: 4000 })).toBe('Você praticou être e avoir. O ponto principal é a negação.');
-    expect(remainingSpeech(text, { fraction: 0.8, playedMs: 6000 })).toBe('O ponto principal é a negação.');
-  });
-
-  it('repeats the sentence that had only just ended rather than risk skipping one', () => {
-    const justAfterFirst = (text.indexOf('Você') + 1) / text.length;
-    expect(remainingSpeech(text, { fraction: justAfterFirst, playedMs: 2500 })).toBe(text);
-  });
-
-  it('has nothing left when it had all but finished', () => {
-    expect(remainingSpeech(text, { fraction: 0.98, playedMs: 8000 })).toBe('');
-    expect(remainingSpeech('', { playedMs: 0 })).toBe('');
-  });
-
-  it('estimates from the time played when the duration is unknown, erring towards repeating', () => {
-    // 3 s at 12 characters per second is 36 characters: still inside the second sentence.
-    expect(remainingSpeech(text, { playedMs: 3_000 })).toBe('Você praticou être e avoir. O ponto principal é a negação.');
-    expect(remainingSpeech(text, { playedMs: 60_000 })).toBe('');
   });
 });
 

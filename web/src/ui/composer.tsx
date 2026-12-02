@@ -123,6 +123,16 @@ export function Composer({
   const refreshCall = useVoiceCallStore((state) => state.refresh);
   const startCall = useVoiceCallStore((state) => state.start);
   const endCall = useVoiceCallStore((state) => state.hangUp);
+  const silenceCall = useVoiceCallStore((state) => state.silence);
+  // On a call, Stop is also how the owner interrupts the voice: the
+  // microphone is closed while it speaks, so talking over it does nothing.
+  const callSpeaking = useVoiceCallStore((state) => state.status === 'active' && state.chatId === chatId && state.speaking);
+  // The chat's own Stop cancels the run and, on the server, silences the
+  // call. With no run left there is only the voice to silence.
+  const stopAll = (): void => {
+    if (busy) onStop();
+    else void silenceCall();
+  };
   // Whether calls are allowed can change in Settings between two visits.
   useEffect(() => { void refreshCall(); }, [chatId, refreshCall]);
   // @-mentions: files already in Files, attached by reference (no re-upload).
@@ -890,7 +900,7 @@ export function Composer({
                 .finally(() => setPlanPending(false));
             }}
             onAttach={() => picker.current?.click()} voice={voice} onVoice={() => void toggleRecording()}
-            busy={busy} onStop={onStop}
+            busy={busy || callSpeaking} onStop={stopAll}
             {...(callAvailable || callStatus !== 'idle'
               ? { call: callStatus, onCall: () => void (callStatus === 'idle' ? startCall(chatId) : endCall()) }
               : {})}
@@ -1025,8 +1035,8 @@ export function Composer({
                 <SendIcon />
               </IconButton>
             </>
-          ) : busy && !canSend ? (
-            <IconButton testId="composer-stop" label={t('chat.stop')} stop onClick={onStop}>
+          ) : (busy || callSpeaking) && !canSend ? (
+            <IconButton testId="composer-stop" label={t('chat.stop')} stop onClick={stopAll}>
               <StopIcon />
             </IconButton>
           ) : (
