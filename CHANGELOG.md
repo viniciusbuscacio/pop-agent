@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.28 — 2026-12-02
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls sound like calls: a soft ring while connecting, two rising notes
   when connected and two falling notes when the call ends. The "On a call"
