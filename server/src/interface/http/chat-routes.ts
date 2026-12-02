@@ -8,6 +8,7 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   CLIENT_HEADER,
+  APPEARANCE_EVENT_VERSION,
   APPEARANCE_HEADER,
   CLIENT_PLATFORM_HEADER,
   EVENT_STREAM_VERSION,
@@ -237,7 +238,7 @@ export interface ChatRoutesDeps {
  */
 function eventStreamVersion(c: Context): number {
   const parsed = Number.parseInt(c.req.header(EVENT_STREAM_VERSION_HEADER) ?? '1', 10);
-  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, EVENT_STREAM_VERSION) : 1;
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, Math.max(EVENT_STREAM_VERSION, APPEARANCE_EVENT_VERSION)) : 1;
 }
 
 function authenticatedSession(c: Context, auth: AuthService): TokenPayload | undefined {

@@ -29,8 +29,6 @@ export type StreamEvent =
   | { kind: 'chat-model-changed'; chatId: string; provider: string; model: string }
   | { kind: 'chat-execution-mode-changed'; chatId: string; executionMode: ExecutionMode }
   | { kind: 'local-machines-changed' }
-  /** The agent asked one tab, named by `target`, to change how it looks. Every other tab ignores it. */
-  | { kind: 'appearance-change'; target: string; theme?: string; mode?: 'system' | 'light' | 'dark' }
   | { kind: 'delta'; chatId: string; runId: string; seq: number; text: string }
   | { kind: 'thinking'; chatId: string; runId: string; seq: number; text: string }
   | {

@@ -24,6 +24,25 @@ export interface ClientAppearance {
   target: string;
 }
 
+/**
+ * The agent asked one tab, named by `target`, to change how it looks. Every
+ * other tab ignores it. It is deliberately not part of `StreamEvent`: that
+ * union is compiled into the terminal client, which has no appearance and
+ * never receives this event.
+ */
+export interface AppearanceChangeEvent {
+  kind: 'appearance-change';
+  target: string;
+  theme?: string;
+  mode?: AppearanceMode;
+}
+
+/**
+ * The event-stream version at which a client understands
+ * `appearance-change`. Only clients that report an appearance announce it.
+ */
+export const APPEARANCE_EVENT_VERSION = 4;
+
 const TARGET = /^[A-Za-z0-9-]{8,48}$/;
 
 export function formatAppearance(appearance: ClientAppearance): string {

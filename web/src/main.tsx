@@ -6,6 +6,7 @@ import { applyFontSize, useFontStore } from './store/font';
 import { applyTheme, PALETTES, useThemeStore } from './store/theme';
 import { tabId } from './services/appearance';
 import { eventStream } from './services/events';
+import type { AppearanceChangeEvent } from '@pop-agent/shared';
 import './services/pwa-install';
 import './styles/index.css';
 
@@ -18,11 +19,12 @@ applyFontSize(useFontStore.getState().choice);
 
 // The agent can change the theme or the mode on the device it is being talked
 // to from. The request names one tab; every other tab lets it pass.
-eventStream.subscribe((event) => {
+eventStream.subscribe((received) => {
+  const event = received as unknown as AppearanceChangeEvent;
   if (event.kind !== 'appearance-change' || event.target !== tabId()) return;
   const theme = PALETTES.find((entry) => entry.id === event.theme)?.id;
   if (theme !== undefined) useThemeStore.getState().setPalette(theme);
-  if (event.mode !== undefined) useThemeStore.getState().setChoice(event.mode);
+  if (event.mode === 'system' || event.mode === 'light' || event.mode === 'dark') useThemeStore.getState().setChoice(event.mode);
 });
 
 const container = document.getElementById('root');

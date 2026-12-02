@@ -1,4 +1,5 @@
 import {
+  APPEARANCE_EVENT_VERSION,
   APPEARANCE_HEADER,
   CLIENT_HEADER,
   CLIENT_PLATFORM_HEADER,
@@ -119,7 +120,8 @@ function clientHeaders(client = clientEnvironment()): Record<string, string> {
     [CLIENT_HEADER]: client.kind,
     [CLIENT_PLATFORM_HEADER]: client.platform,
     'x-pop-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
-    [EVENT_STREAM_VERSION_HEADER]: String(EVENT_STREAM_VERSION),
+    // This client has an appearance, so it also understands being asked to change it.
+    [EVENT_STREAM_VERSION_HEADER]: String(Math.max(EVENT_STREAM_VERSION, APPEARANCE_EVENT_VERSION)),
   };
 }
 

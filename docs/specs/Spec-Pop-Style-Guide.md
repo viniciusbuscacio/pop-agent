@@ -50,7 +50,9 @@ values; the terminal and scripts report none. Each message tells the model
 what the sending device shows, and the `set_appearance` tool reads it or asks
 that one tab to change. The request travels as an `appearance-change` event
 naming a per-tab identifier that is never shown to the model; every other tab
-ignores it. The server keeps only the last report per conversation, in memory,
+ignores it. Only clients that report an appearance ask for the event-stream
+version that carries it, so the terminal client never receives it and its
+published bytes are unaffected. The server keeps only the last report per conversation, in memory,
 and stores no appearance preference. `set_appearance` is not available in Plan
 Mode.
 
