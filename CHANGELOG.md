@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.30 — 2026-12-02
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - A voice call survives a lost connection, such as a lift or a change of
   network: the bar shows "Reconnecting…" and the same call comes back when the
