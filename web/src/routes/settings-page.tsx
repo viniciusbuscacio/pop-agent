@@ -46,7 +46,7 @@ import { applyUpdate, checkForUpdateNow } from '../services/pwa-update';
 import { UpdateDiagnostics } from '../ui/update-diagnostics';
 import { useAuthStore } from '../store/auth';
 import { useFontStore, type FontSizeChoice } from '../store/font';
-import { useThemeStore, type ThemeChoice } from '../store/theme';
+import { PALETTES, useThemeStore, type ThemeChoice } from '../store/theme';
 import { BackButton, Button, Card, CheckField, SearchField, Select, StatusNote, SwitchField, TextField, Pressable } from '../ui/controls';
 import { RecoveryKeyPanel } from '../ui/recovery-key-panel';
 import { LOCAL_POP_AGENT_VERSION } from '../build-info';
@@ -838,10 +838,45 @@ function VoiceModelCard() {
 function AppearanceSection() {
   const choice = useThemeStore((state) => state.choice);
   const setChoice = useThemeStore((state) => state.setChoice);
+  const palette = useThemeStore((state) => state.palette);
+  const setPalette = useThemeStore((state) => state.setPalette);
+  const mode = useThemeStore((state) => state.mode);
 
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4">
+        <fieldset className="flex min-w-0 flex-col gap-2">
+          <legend className="mb-2 text-sm text-[var(--key-fg-dim)]">{t('settings.appearance.palette')}</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="settings-palettes">
+            {PALETTES.map((entry) => (
+              <Pressable
+                key={entry.id}
+                type="button"
+                data-testid={`settings-palette-${entry.id}`}
+                aria-pressed={entry.id === palette}
+                onClick={() => setPalette(entry.id)}
+                className="flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-control)] p-1 text-left"
+              >
+                {/* The tile carries its own theme, so it shows what choosing it would look like. */}
+                <span
+                  aria-hidden="true"
+                  data-palette={entry.id}
+                  data-theme={mode}
+                  className={`flex h-14 items-end gap-1.5 rounded-[var(--radius-control)] border bg-[var(--bg)] p-2 ${
+                    entry.id === palette ? 'border-[var(--accent)]' : 'border-[var(--border)]'
+                  }`}
+                >
+                  <span className="h-6 flex-1 rounded border border-[var(--border)] bg-[var(--panel-bg)]" />
+                  <span className="h-2 w-6 rounded-full bg-[var(--muted)]" />
+                  <span className="h-4 w-4 rounded-full bg-[var(--accent)]" />
+                </span>
+                <span className={`truncate px-1 text-sm ${entry.id === palette ? 'text-[var(--screen-fg)]' : 'text-[var(--muted)]'}`}>
+                  {entry.name}
+                </span>
+              </Pressable>
+            ))}
+          </div>
+        </fieldset>
         <Select
           id="settings-theme"
           data-testid="settings-theme"

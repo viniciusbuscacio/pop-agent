@@ -99,7 +99,8 @@ device behavior, cache and convergence.
 
 ## Boot and session lifecycle
 
-`main.tsx` applies theme and font state before rendering and mounts `App`.
+`main.tsx` applies mode, theme and font state before rendering and mounts `App`.
+The inline script in `index.html` applies mode and theme before the first paint.
 `App` keeps global connection, update and toast surfaces above the protected
 route tree so login/setup failures still receive honest status.
 

@@ -32,6 +32,17 @@ primitives and may pass layout classes only. A page must not create a second
 visual skin through border, background, radius, shadow, focus or typography
 classes.
 
+Appearance has two independent choices, both remembered per device: the
+**mode** (System, Light or Dark, on `data-theme`) and the **theme** (a family of
+colours, on `data-palette`). Every theme provides a light and a dark colour
+map with exactly the default theme's colour keys and overrides nothing else:
+radius and shadows belong to the mode. Pop is the default theme; an unknown
+stored theme falls back to it. A theme is accepted only when the token test
+passes its contrast floor: 7:1 for primary and secondary text on every
+surface, 4.5:1 for muted text, for the accent and danger colours on the canvas
+and panels, and for text on the accent. The document canvas stays white in
+every theme. The browser `theme-color` follows the canvas of the active theme.
+
 Dark and light themes provide the same token keys. Components use semantic
 variables (`--bg`, `--panel-bg`, `--screen-fg`, `--muted`, `--danger`, etc.),
 never literal production colors. Radius and shadows are tokens, not local

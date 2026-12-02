@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { applyTheme, useThemeStore } from './theme';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyTheme, PALETTES, useThemeStore } from './theme';
 
 beforeEach(() => {
   localStorage.clear();
-  useThemeStore.setState({ choice: 'system' });
+  delete document.documentElement.dataset['palette'];
+  useThemeStore.setState({ choice: 'system', palette: 'pop' });
 });
 
 describe('theme', () => {
@@ -22,5 +23,33 @@ describe('theme', () => {
     expect(localStorage.getItem('pop-agent.theme')).toBe('light');
     expect(document.documentElement.dataset['theme']).toBe('light');
     expect(useThemeStore.getState().choice).toBe('light');
+    expect(useThemeStore.getState().mode).toBe('light');
+  });
+
+  it('offers the default theme first', () => {
+    expect(PALETTES[0].id).toBe('pop');
+    expect(new Set(PALETTES.map((entry) => entry.id)).size).toBe(PALETTES.length);
+  });
+
+  it('applies the theme next to the mode, and each changes without the other', () => {
+    applyTheme('dark');
+    expect(document.documentElement.dataset['palette']).toBe('pop');
+
+    useThemeStore.getState().setChoice('dark');
+    useThemeStore.getState().setPalette('graphite');
+    expect(document.documentElement.dataset['palette']).toBe('graphite');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(localStorage.getItem('pop-agent.palette')).toBe('graphite');
+
+    useThemeStore.getState().setChoice('light');
+    expect(document.documentElement.dataset['palette']).toBe('graphite');
+    expect(document.documentElement.dataset['theme']).toBe('light');
+  });
+
+  it('falls back to the default for a theme this version does not know', async () => {
+    localStorage.setItem('pop-agent.palette', 'neon-from-the-future');
+    vi.resetModules();
+    const fresh = await import('./theme');
+    expect(fresh.useThemeStore.getState().palette).toBe('pop');
   });
 });

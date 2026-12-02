@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Themes. Settings → Appearance now has a Theme next to the Mode: Pop (the
+  look so far), Graphite (neutral greys, no accent colour), Clay (warm paper
+  and terracotta), Midnight (true black) and Forest. Each has a light and a
+  dark version, so System, Light and Dark work with all of them. The choice is
+  remembered per device, and the phone's status bar follows the theme.
+
 ## 0.4.24 — 2026-12-02
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

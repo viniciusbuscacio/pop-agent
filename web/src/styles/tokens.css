@@ -4,11 +4,13 @@
  * variables -- a hardcoded colour anywhere is a bug.
  *
  * Two complete maps: whatever a component needs in dark, it also gets in
- * light. The regression test asserts they stay in step.
+ * light. The regression test asserts they stay in step. These two are the
+ * default theme, Pop; the other themes follow and override colours only.
  */
 
 :root,
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+[data-palette='pop'][data-theme='dark'] {
   --document-bg: #ffffff;
   --bg: #202020;
   --screen-fg: #ffffff;
@@ -38,7 +40,8 @@
   --shadow-menu: 0 10px 24px rgba(0, 0, 0, 0.32);
 }
 
-:root[data-theme='light'] {
+:root[data-theme='light'],
+[data-palette='pop'][data-theme='light'] {
   /* A warm canvas keeps the light theme from reading as a blank white page;
      controls stay white so the hierarchy remains visible without heavy lines. */
   --document-bg: #ffffff;
@@ -68,4 +71,218 @@
   --radius-composer: 1rem;
   --shadow-panel: 0 1px 2px rgba(60, 48, 32, 0.08), 0 4px 12px rgba(60, 48, 32, 0.04);
   --shadow-menu: 0 10px 24px rgba(60, 48, 32, 0.16);
+}
+
+/*
+ * Themes. A theme is a pair of colour maps, one per mode; the mode (light or
+ * dark) stays on `data-theme`, so everything that only cares about light
+ * versus dark keeps working, and the theme goes on `data-palette`. Only colours
+ * change: shape and shadows come from the mode above.
+ *
+ * The selectors are not tied to :root, so a preview tile can carry its own
+ * pair of attributes and show a theme other than the page's.
+ */
+
+/* Graphite: neutral greys, no accent colour. */
+[data-palette='graphite'][data-theme='dark'] {
+  --document-bg: #ffffff;
+  --bg: #181818;
+  --screen-fg: #ffffff;
+  --titlebar-fg: #d3d3d3;
+  --accent: #ececec;
+  --accent-hover: #d4d4d4;
+  --accent-fg: #181818;
+  --border: #2e2e2e;
+  --panel-bg: #212121;
+  --panel-hover: #2c2c2c;
+  --notice-bg: #262626;
+  --notice-border: #4a4a4a;
+  --input-bg: #2a2a2a;
+  --muted: #949494;
+  --key-fg-dim: #d3d3d3;
+  --danger: #ff9a9a;
+  --success: #5fcf8a;
+  --hover-overlay: rgba(255, 255, 255, 0.07);
+  --backdrop: rgba(0, 0, 0, 0.7);
+  --switch-thumb-off: rgba(255, 255, 255, 0.6);
+  --switch-thumb-on: #181818;
+  --scroll-thumb: rgba(255, 255, 255, 0.25);
+}
+
+[data-palette='graphite'][data-theme='light'] {
+  --document-bg: #ffffff;
+  --bg: #ffffff;
+  --screen-fg: #0d0d0d;
+  --titlebar-fg: #0d0d0d;
+  --accent: #1f1f1f;
+  --accent-hover: #333333;
+  --accent-fg: #ffffff;
+  --border: #e3e3e3;
+  --panel-bg: #f7f7f7;
+  --panel-hover: #efefef;
+  --notice-bg: #f3f3f3;
+  --notice-border: #c9c9c9;
+  --input-bg: #f4f4f4;
+  --muted: #666666;
+  --key-fg-dim: #303030;
+  --danger: #c42b1c;
+  --success: #107c41;
+  --hover-overlay: rgba(0, 0, 0, 0.05);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --switch-thumb-off: #5f5f5f;
+  --switch-thumb-on: #ffffff;
+  --scroll-thumb: rgba(0, 0, 0, 0.25);
+}
+
+/* Clay: warm paper and terracotta. */
+[data-palette='clay'][data-theme='dark'] {
+  --document-bg: #ffffff;
+  --bg: #1f1e1c;
+  --screen-fg: #f5f3ee;
+  --titlebar-fg: #d9d5cc;
+  --accent: #e08a6a;
+  --accent-hover: #d97757;
+  --accent-fg: #2a1810;
+  --border: #38352f;
+  --panel-bg: #292724;
+  --panel-hover: #33302c;
+  --notice-bg: #3a2c22;
+  --notice-border: #7a5340;
+  --input-bg: #191816;
+  --muted: #a39e93;
+  --key-fg-dim: #d6d1c7;
+  --danger: #ff9d8f;
+  --success: #7cc68d;
+  --hover-overlay: rgba(255, 244, 230, 0.06);
+  --backdrop: rgba(0, 0, 0, 0.65);
+  --switch-thumb-off: rgba(255, 255, 255, 0.6);
+  --switch-thumb-on: #2a1810;
+  --scroll-thumb: rgba(255, 244, 230, 0.26);
+}
+
+[data-palette='clay'][data-theme='light'] {
+  --document-bg: #ffffff;
+  --bg: #faf9f5;
+  --screen-fg: #141413;
+  --titlebar-fg: #141413;
+  --accent: #ae5630;
+  --accent-hover: #9a4a28;
+  --accent-fg: #ffffff;
+  --border: #e3dacc;
+  --panel-bg: #ffffff;
+  --panel-hover: #f0eee6;
+  --notice-bg: #f7ece4;
+  --notice-border: #dba88e;
+  --input-bg: #ffffff;
+  --muted: #6c6960;
+  --key-fg-dim: #3d3d3a;
+  --danger: #b3261e;
+  --success: #1f7a45;
+  --hover-overlay: rgba(60, 45, 30, 0.055);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --switch-thumb-off: #6b675f;
+  --switch-thumb-on: #ffffff;
+  --scroll-thumb: rgba(20, 20, 19, 0.26);
+}
+
+/* Midnight: true black for OLED screens, with a cool blue. */
+[data-palette='midnight'][data-theme='dark'] {
+  --document-bg: #ffffff;
+  --bg: #000000;
+  --screen-fg: #f2f4f8;
+  --titlebar-fg: #c9ced8;
+  --accent: #8ab4ff;
+  --accent-hover: #74a3f5;
+  --accent-fg: #06142e;
+  --border: #23262d;
+  --panel-bg: #0e0f12;
+  --panel-hover: #17191e;
+  --notice-bg: #0f1b2e;
+  --notice-border: #2f4f85;
+  --input-bg: #08090b;
+  --muted: #8b93a1;
+  --key-fg-dim: #c9ced8;
+  --danger: #ff8f9c;
+  --success: #4fd08a;
+  --hover-overlay: rgba(255, 255, 255, 0.08);
+  --backdrop: rgba(0, 0, 0, 0.75);
+  --switch-thumb-off: rgba(255, 255, 255, 0.6);
+  --switch-thumb-on: #06142e;
+  --scroll-thumb: rgba(255, 255, 255, 0.3);
+}
+
+[data-palette='midnight'][data-theme='light'] {
+  --document-bg: #ffffff;
+  --bg: #f4f6fa;
+  --screen-fg: #101828;
+  --titlebar-fg: #101828;
+  --accent: #2f5bd6;
+  --accent-hover: #264fc0;
+  --accent-fg: #ffffff;
+  --border: #d8dde8;
+  --panel-bg: #ffffff;
+  --panel-hover: #edf0f6;
+  --notice-bg: #e8eefc;
+  --notice-border: #9db4ee;
+  --input-bg: #ffffff;
+  --muted: #5b6577;
+  --key-fg-dim: #2b3445;
+  --danger: #c42b1c;
+  --success: #107c41;
+  --hover-overlay: rgba(16, 24, 40, 0.05);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --switch-thumb-off: #5b6577;
+  --switch-thumb-on: #ffffff;
+  --scroll-thumb: rgba(16, 24, 40, 0.26);
+}
+
+/* Forest: deep greens. */
+[data-palette='forest'][data-theme='dark'] {
+  --document-bg: #ffffff;
+  --bg: #151a17;
+  --screen-fg: #f1f5f2;
+  --titlebar-fg: #cfd8d2;
+  --accent: #6fd3a0;
+  --accent-hover: #5cc18e;
+  --accent-fg: #06281a;
+  --border: #2b332e;
+  --panel-bg: #1d2420;
+  --panel-hover: #262f2a;
+  --notice-bg: #1c3026;
+  --notice-border: #3f7a5c;
+  --input-bg: #101412;
+  --muted: #8f9c94;
+  --key-fg-dim: #cfd8d2;
+  --danger: #ff9d98;
+  --success: #6fd3a0;
+  --hover-overlay: rgba(235, 255, 244, 0.06);
+  --backdrop: rgba(0, 0, 0, 0.65);
+  --switch-thumb-off: rgba(255, 255, 255, 0.6);
+  --switch-thumb-on: #06281a;
+  --scroll-thumb: rgba(235, 255, 244, 0.26);
+}
+
+[data-palette='forest'][data-theme='light'] {
+  --document-bg: #ffffff;
+  --bg: #f4f7f3;
+  --screen-fg: #16201a;
+  --titlebar-fg: #16201a;
+  --accent: #1f7a4d;
+  --accent-hover: #196a42;
+  --accent-fg: #ffffff;
+  --border: #d9e1d8;
+  --panel-bg: #ffffff;
+  --panel-hover: #ecf1ea;
+  --notice-bg: #e6f3ea;
+  --notice-border: #94c7a6;
+  --input-bg: #ffffff;
+  --muted: #5a665e;
+  --key-fg-dim: #2c3a31;
+  --danger: #c42b1c;
+  --success: #1a7f48;
+  --hover-overlay: rgba(22, 32, 26, 0.05);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --switch-thumb-off: #5a665e;
+  --switch-thumb-on: #ffffff;
+  --scroll-thumb: rgba(22, 32, 26, 0.26);
 }

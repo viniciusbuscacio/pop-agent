@@ -11,7 +11,7 @@ clearHardRefreshMarker();
 
 // index.html already set the theme before the first paint; this keeps the
 // store and the document in step once React takes over.
-applyTheme(useThemeStore.getState().choice);
+applyTheme(useThemeStore.getState().choice, useThemeStore.getState().palette);
 applyFontSize(useFontStore.getState().choice);
 
 const container = document.getElementById('root');
