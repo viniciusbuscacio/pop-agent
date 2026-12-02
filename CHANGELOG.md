@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.25 — 2026-12-02
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Themes. Settings → Appearance now has a Theme next to the Mode: Pop (the
   look so far), Graphite (neutral greys, no accent colour), Clay (warm paper
