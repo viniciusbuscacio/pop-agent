@@ -18,6 +18,12 @@ export interface VoiceCallStartRequest {
   chatId: string;
   /** The browser's SDP offer. */
   sdp: string;
+  /**
+   * The call this device was on when its connection dropped. The same call
+   * continues over the new connection, or the request is refused when that
+   * call was ended on purpose.
+   */
+  resume?: string;
 }
 
 export interface VoiceCallStartResponse {

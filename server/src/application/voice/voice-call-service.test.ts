@@ -675,3 +675,70 @@ describe('ending a call', () => {
     expect(gateway.session.closes).toBe(2);
   });
 });
+
+describe('VoiceCallService.start with resume', () => {
+  it('carries the same call on over a new connection', async () => {
+    const id = await startCall();
+    const before = service.current();
+    const oldSession = gateway.session;
+    const oldEmit = gateway.emit;
+    gateway.session = new FakeSession();
+    now += 5_000;
+    const resumed = await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: id });
+    expect(resumed).toMatchObject({ ok: true, call: { id, endsAt: before?.endsAt } });
+    expect(gateway.opened).toHaveLength(2);
+    expect(oldSession.closes).toBe(1);
+    expect(gateway.session.closes).toBe(0);
+    expect(reports).toHaveLength(0);
+
+    // The replaced connection closing, or still talking, changes nothing.
+    oldEmit({ kind: 'closed' });
+    oldEmit({ kind: 'utterance', id: 'old', text: 'a ghost' });
+    expect(service.current()?.id).toBe(id);
+    expect(started).toHaveLength(0);
+
+    say('u1', 'still there?');
+    expect(started).toHaveLength(1);
+  });
+
+  it('keeps the call when the new connection cannot be opened', async () => {
+    const id = await startCall();
+    gateway.failure = new VoiceCallError('unreachable', 'down');
+    expect(await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: id })).toMatchObject({ ok: false, reason: 'unreachable' });
+    gateway.failure = undefined;
+    expect(service.current()?.id).toBe(id);
+    say('u1', 'hello');
+    expect(started).toHaveLength(1);
+  });
+
+  it('starts again when only the provider gave up on the call', async () => {
+    const id = await startCall();
+    gateway.emit({ kind: 'closed' });
+    await Promise.resolve();
+    expect(service.current()).toBeUndefined();
+    const again = await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: id });
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.call.id).not.toBe(id);
+  });
+
+  it('does not bring back a call that was ended on purpose', async () => {
+    const id = await startCall();
+    await service.hangUp(id);
+    expect(await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: id })).toEqual({ ok: false, reason: 'call_ended' });
+
+    const idle = await startCall();
+    now += 20_000;
+    ticks.at(-1)!();
+    await Promise.resolve();
+    expect(reports.at(-1)?.reason).toBe('idle');
+    expect(await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: idle })).toEqual({ ok: false, reason: 'call_ended' });
+    expect(service.current()).toBeUndefined();
+  });
+
+  it('does not take the place of a call that replaced it', async () => {
+    const first = await startCall();
+    const second = await startCall();
+    expect(await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: first })).toEqual({ ok: false, reason: 'call_ended' });
+    expect(service.current()?.id).toBe(second);
+  });
+});

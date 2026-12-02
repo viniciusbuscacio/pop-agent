@@ -659,6 +659,17 @@ Normative rules:
   ends. They are synthesised in the browser from the tap that starts the call;
   there are no audio files. A device that cannot play them stays silent and
   the call proceeds.
+- **A dropped connection is made again.** A connection that drops gets 8
+  seconds to come back by itself. After that the bar says "Reconnecting…" and
+  the device negotiates a new connection for the same call
+  (`POST /v1/voice/calls` with `resume`), keeping the microphone it already
+  holds, every few seconds for up to 60 seconds; then the call ends. The
+  server carries the same call on (same limits, same pending answers) when it
+  is still up, starts it again when only the provider gave up on it, and
+  answers `409 voice_call_ended` when it was ended on purpose (hang-up, idle,
+  time limit) or another call took its place, which ends the call on the
+  device at once. What was being said when the connection dropped is not said
+  again; it is in the conversation.
 - **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
   nobody speaking and no spoken message still running. Call starts are rate
   limited.

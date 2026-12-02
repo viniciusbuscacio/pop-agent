@@ -25,6 +25,8 @@ const startSchema = z
   .object({
     chatId: z.string().regex(/^chat-[A-Za-z0-9]{11}$/),
     sdp: z.string().min(10).max(20_000).startsWith('v=0'),
+    /** The call this device was on when its connection dropped. */
+    resume: z.string().regex(/^call-[0-9a-f]{16}$/).optional(),
   })
   .strict();
 
@@ -67,6 +69,7 @@ export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
     const result = await deps.voiceCalls.start({
       chatId: parsed.data.chatId,
       sdp: parsed.data.sdp,
+      ...(parsed.data.resume === undefined ? {} : { resume: parsed.data.resume }),
       origin: {
         ...(client === undefined ? {} : { client }),
         ...(selected.ok && selected.connectionId !== undefined ? { localConnectionId: selected.connectionId } : {}),
@@ -82,6 +85,8 @@ export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
         return apiError(c, 409, 'chat_archived', 'This chat is archived. Restore it to call.');
       case 'call_active':
         return apiError(c, 409, 'voice_call_active', 'A voice call is already in progress.');
+      case 'call_ended':
+        return apiError(c, 409, 'voice_call_ended', 'That call has ended.');
       case 'not_allowed':
         return apiError(c, 403, 'voice_calls_not_allowed', result.message);
       case 'no_key':

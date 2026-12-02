@@ -30,7 +30,9 @@ export function VoiceCallBar({ chatId }: { chatId: string }) {
   const elsewhere = callChatId !== undefined && callChatId !== chatId;
   const label = status === 'connecting'
     ? t('call.connecting')
-    : muted
+    : status === 'reconnecting'
+      ? t('call.reconnecting')
+      : muted
       ? t('call.muted')
       : t('call.listening');
 

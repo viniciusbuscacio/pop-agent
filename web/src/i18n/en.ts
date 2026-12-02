@@ -229,6 +229,7 @@ export const en = {
   'chat.callStart': 'Start a voice call',
   'chat.callEnd': 'End the voice call',
   'call.connecting': 'Starting the call…',
+  'call.reconnecting': 'Reconnecting…',
   'call.listening': 'On a call',
   'call.muted': 'On a call · muted',
   'call.mute': 'Mute',

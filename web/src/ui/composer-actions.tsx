@@ -16,7 +16,7 @@ export function ComposerActions({
   locked: boolean; onOpen: () => void; onAttach: () => void; voice: 'idle' | 'recording' | 'transcribing';
   onVoice: () => void; busy: boolean; onStop: () => void;
   /** Absent when voice calls are not available on this installation. */
-  call?: 'idle' | 'connecting' | 'active'; onCall?: () => void;
+  call?: 'idle' | 'connecting' | 'active' | 'reconnecting'; onCall?: () => void;
 }) {
   const [page, setPage] = useState<'actions' | 'models' | undefined>();
   const [position, setPosition] = useState<CSSProperties>({});

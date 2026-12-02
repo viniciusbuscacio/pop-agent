@@ -36,6 +36,15 @@ describe('VoiceCallBar', () => {
     expect(hangUp).toHaveBeenCalledTimes(1);
   });
 
+  it('says it is reconnecting, and can still be ended', async () => {
+    useVoiceCallStore.setState({ status: 'reconnecting', chatId: CHAT, callId: 'call-1', startedAt: Date.now() });
+    show();
+    expect(screen.getByTestId('voice-call-status').textContent).toBe('Reconnecting…');
+    expect(screen.queryByTestId('voice-call-mute')).toBeNull();
+    await userEvent.click(screen.getByTestId('voice-call-end'));
+    expect(hangUp).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the elapsed time and the mute state of an active call', async () => {
     useVoiceCallStore.setState({ status: 'active', chatId: CHAT, callId: 'call-1', startedAt: Date.now() - 75_000 });
     show();

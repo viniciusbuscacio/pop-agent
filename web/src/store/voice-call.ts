@@ -14,7 +14,8 @@ import { useNotificationsStore } from './notifications';
 interface VoiceCallState {
   /** Whether the server would accept a call right now; hides the control when false. */
   available: boolean;
-  status: 'idle' | 'connecting' | 'active';
+  /** `reconnecting`: the connection dropped and is being made again. */
+  status: 'idle' | 'connecting' | 'active' | 'reconnecting';
   chatId: string | undefined;
   callId: string | undefined;
   muted: boolean;
@@ -75,6 +76,15 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
         notify(t('call.ended'));
       }, (speaking) => {
         if (mine === attempt) set({ speaking });
+      }, {
+        onReconnecting: () => {
+          if (mine === attempt) set({ status: 'reconnecting', speaking: false });
+        },
+        onReconnected: (call) => {
+          if (mine !== attempt) return;
+          callSounds.connected();
+          set({ status: 'active', callId: call.id });
+        },
       });
       if (mine !== attempt) {
         // Cancelled while it was connecting: a call nobody asked for anymore

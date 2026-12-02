@@ -15,7 +15,7 @@ vi.mock('../services/voice-call', async (original) => ({
   ...(await original<typeof import('../services/voice-call')>()),
   voiceCallService: {
     state: () => state() as Promise<unknown>,
-    connect: (chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void) => connect(chatId, onEnded, onSpeaking) as Promise<unknown>,
+    connect: (chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void, reconnect: unknown) => connect(chatId, onEnded, onSpeaking, reconnect) as Promise<unknown>,
     silence: (chatId: string) => silence(chatId) as Promise<unknown>,
     end: (callId: string) => end(callId) as Promise<unknown>,
   },
@@ -26,6 +26,7 @@ let setMuted: ReturnType<typeof vi.fn>;
 let close: ReturnType<typeof vi.fn>;
 let ended: () => void;
 let speakingChanged: (speaking: boolean) => void;
+let reconnect: { onReconnecting(): void; onReconnected(call: { id: string }): void };
 
 function toast(): string | undefined {
   return useNotificationsStore.getState().toast?.message;
@@ -41,7 +42,8 @@ beforeEach(async () => {
   state.mockReset().mockResolvedValue({ available: true, call: null });
   end.mockReset().mockResolvedValue(undefined);
   silence.mockReset().mockResolvedValue(undefined);
-  connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void) => {
+  connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void, handlers: typeof reconnect) => {
+    reconnect = handlers;
     ended = onEnded;
     speakingChanged = onSpeaking;
     return Promise.resolve({ call: { id: 'call-1', chatId: CHAT, startedAt: '', endsAt: '' }, setMuted, close });
@@ -143,6 +145,28 @@ describe('voice call store', () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(end).toHaveBeenCalledWith('call-1');
     expect(useVoiceCallStore.getState()).toMatchObject({ status: 'idle', chatId: undefined, callId: undefined });
+  });
+
+  it('shows a dropped connection as reconnecting and comes back to the call', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    const startedAt = useVoiceCallStore.getState().startedAt;
+    speakingChanged(true);
+    reconnect.onReconnecting();
+    expect(useVoiceCallStore.getState()).toMatchObject({ status: 'reconnecting', chatId: CHAT, speaking: false, startedAt });
+    expect(sounds.ended).not.toHaveBeenCalled();
+
+    sounds.connected.mockClear();
+    reconnect.onReconnected({ id: 'call-2' });
+    expect(useVoiceCallStore.getState()).toMatchObject({ status: 'active', callId: 'call-2', startedAt });
+    expect(sounds.connected).toHaveBeenCalledTimes(1);
+
+    // Hanging up while reconnecting ends it like any other call.
+    reconnect.onReconnecting();
+    await useVoiceCallStore.getState().hangUp();
+    expect(useVoiceCallStore.getState().status).toBe('idle');
+    expect(end).toHaveBeenCalledWith('call-2');
+    reconnect.onReconnected({ id: 'call-3' });
+    expect(useVoiceCallStore.getState().status).toBe('idle');
   });
 
   it('returns to idle and says so when the connection is lost', async () => {

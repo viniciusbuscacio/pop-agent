@@ -119,7 +119,7 @@ export interface VoiceCallOrigin {
 
 export type VoiceCallStartResult =
   | { ok: true; call: VoiceCallInfo; sdp: string }
-  | { ok: false; reason: 'chat_not_found' | 'chat_archived' | 'call_active' }
+  | { ok: false; reason: 'chat_not_found' | 'chat_archived' | 'call_active' | 'call_ended' }
   | { ok: false; reason: VoiceCallFailure; message: string };
 
 interface QueueWrite {
@@ -194,6 +194,8 @@ interface ActiveCall {
   cueSaid: boolean;
   /** Whether anything was said since that request was accepted. */
   saidWhileWaiting: boolean;
+  /** Names the provider session in use; events of a replaced one are ignored. */
+  sessionToken: symbol;
   stopTimer: () => void;
   report: Omit<VoiceCallReport, 'reason' | 'durationMs'>;
 }
@@ -258,6 +260,8 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
 export class VoiceCallService {
   private active: ActiveCall | undefined;
   private starting = false;
+  /** The last call that ended, so a reconnect can tell a drop from a decision. */
+  private lastEnded: { id: string; reason: VoiceCallEndReason } | undefined;
 
   constructor(private readonly deps: VoiceCallDeps) {}
 
@@ -270,11 +274,28 @@ export class VoiceCallService {
     return this.active?.info;
   }
 
-  async start(input: { chatId: string; sdp: string; origin?: VoiceCallOrigin }): Promise<VoiceCallStartResult> {
+  /**
+   * `resume` names the call a device was on when its connection dropped. The
+   * call carries on with a new audio connection when it is still up, starts
+   * again when only the provider gave up on it, and is refused when it was
+   * ended on purpose or another call took its place.
+   */
+  async start(input: { chatId: string; sdp: string; origin?: VoiceCallOrigin; resume?: string }): Promise<VoiceCallStartResult> {
     const chat = this.deps.chats.get(input.chatId);
     if (chat === undefined) return { ok: false, reason: 'chat_not_found' };
     if (chat.archived) return { ok: false, reason: 'chat_archived' };
     if (this.starting) return { ok: false, reason: 'call_active' };
+    if (input.resume !== undefined) {
+      const current = this.active;
+      if (current !== undefined) {
+        if (current.info.id !== input.resume || current.info.chatId !== input.chatId) return { ok: false, reason: 'call_ended' };
+        return this.reconnect(current, input.sdp);
+      }
+      // Idle, the time limit, a hang-up: a lost connection must not undo them.
+      if (this.lastEnded?.id !== input.resume || this.lastEnded.reason !== 'provider_closed') {
+        return { ok: false, reason: 'call_ended' };
+      }
+    }
     this.starting = true;
     // One call per installation: one owner, one voice, one bill. A new call
     // replaces the one in progress rather than being refused, because the
@@ -323,14 +344,63 @@ export class VoiceCallService {
       waitingSince: undefined,
       cueSaid: false,
       saidWhileWaiting: false,
+      sessionToken: Symbol('voice-session'),
       stopTimer: () => undefined,
       report: { chatId: input.chatId, utterances: 0, spoken: 0, interruptions: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
     };
     call.stopTimer = this.deps.timer.every(TICK_MS, () => this.tick(id));
     this.active = call;
     this.starting = false;
-    deliver = (event) => this.onProviderEvent(id, event);
+    const token = call.sessionToken;
+    deliver = (event) => this.onProviderEvent(id, token, event);
     for (const event of early) deliver(event);
+    return { ok: true, call: call.info, sdp: session.sdpAnswer };
+  }
+
+  /**
+   * The same call over a new audio connection: its limits, its pending
+   * answers and its report carry on. What was being said when the connection
+   * dropped is not said again; it is in the conversation.
+   */
+  private async reconnect(call: ActiveCall, sdp: string): Promise<VoiceCallStartResult> {
+    this.starting = true;
+    const previous = call.session;
+    const previousToken = call.sessionToken;
+    const token = Symbol('voice-session');
+    // From here the old session is no longer heard, so its closing cannot end the call.
+    call.sessionToken = token;
+    let session: VoiceCallSession;
+    try {
+      const language = this.deps.language();
+      session = await this.deps.gateway.open({
+        sdp,
+        ...(language === undefined ? {} : { language }),
+        onEvent: (event) => this.onProviderEvent(call.info.id, token, event),
+      });
+    } catch (error) {
+      call.sessionToken = previousToken;
+      this.starting = false;
+      if (error instanceof VoiceCallError) return { ok: false, reason: error.failure, message: error.message };
+      return { ok: false, reason: 'unreachable', message: 'The voice provider could not be reached.' };
+    }
+    this.starting = false;
+    if (this.active !== call) {
+      // The call ended while the new connection was opening.
+      try {
+        await session.close();
+      } catch {
+        // Already gone is the state we want.
+      }
+      return { ok: false, reason: 'call_ended' };
+    }
+    call.session = session;
+    call.listeningSince = undefined;
+    call.lastActivityMs = this.deps.clock.now();
+    try {
+      await previous.close();
+    } catch {
+      // Already gone is the state we want.
+    }
     return { ok: true, call: call.info, sdp: session.sdpAnswer };
   }
 
@@ -441,9 +511,9 @@ export class VoiceCallService {
     }
   }
 
-  private onProviderEvent(callId: string, event: VoiceCallEvent): void {
+  private onProviderEvent(callId: string, token: symbol, event: VoiceCallEvent): void {
     const call = this.active;
-    if (call === undefined || call.info.id !== callId) return;
+    if (call === undefined || call.info.id !== callId || call.sessionToken !== token) return;
     const now = this.deps.clock.now();
 
     if (event.kind === 'closed') {
@@ -633,6 +703,7 @@ export class VoiceCallService {
     const call = this.active;
     if (call === undefined) return;
     this.active = undefined;
+    this.lastEnded = { id: call.info.id, reason };
     call.stopTimer();
     try {
       await call.session.close();

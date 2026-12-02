@@ -1,5 +1,5 @@
 import type { VoiceCallDTO, VoiceCallStartResponse, VoiceCallStateResponse } from '@pop-agent/shared';
-import { apiRequest } from './api';
+import { ApiError, apiRequest } from './api';
 
 /**
  * The browser half of a voice call (docs/specs/Spec-Pop-Frontend.md, "Voice
@@ -21,6 +21,7 @@ export class VoiceCallDeviceError extends Error {
 }
 
 export interface VoiceCallConnection {
+  /** Replaced when a reconnection had to start the call again. */
   call: VoiceCallDTO;
   setMuted(muted: boolean): void;
   /** Releases the microphone and the connection. Does not tell the server. */
@@ -32,8 +33,20 @@ const SPEAKING_POLL_MS = 250;
 /** Energy gained in one sample above which the voice is audibly speaking. */
 const SPEAKING_ENERGY = 0.0005;
 
-/** A dropped connection gets this long to come back before the call is over. */
+/** A dropped connection gets this long to come back by itself. */
 const DISCONNECT_GRACE_MS = 8_000;
+/** After that the call is connected again, for this long before giving up. */
+export const RECONNECT_WINDOW_MS = 60_000;
+/** One attempt: the server must answer, and audio must flow, within this. */
+const RECONNECT_ATTEMPT_MS = 10_000;
+const RECONNECT_RETRY_MS = 3_000;
+
+export interface VoiceCallReconnect {
+  /** The connection dropped and is being made again. */
+  onReconnecting(): void;
+  /** The call is back. Its identifier changes when the server had to start it again. */
+  onReconnected(call: VoiceCallDTO): void;
+}
 
 interface WakeLockLike {
   release(): Promise<void>;
@@ -59,10 +72,17 @@ export const voiceCallService = {
 
   /**
    * Asks for the microphone, negotiates the call and resolves once the server
-   * accepted it. `onEnded` fires when the connection is lost for good, from
-   * either side. Must be called from a user gesture.
+   * accepted it. A connection that drops (a lift, a change of network) is
+   * made again for the same call, keeping the microphone; `onEnded` fires
+   * only when that fails for a minute or the call was ended on the server.
+   * Must be called from a user gesture.
    */
-  async connect(chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void = () => undefined): Promise<VoiceCallConnection> {
+  async connect(
+    chatId: string,
+    onEnded: () => void,
+    onSpeaking: (speaking: boolean) => void = () => undefined,
+    reconnect: VoiceCallReconnect = { onReconnecting: () => undefined, onReconnected: () => undefined },
+  ): Promise<VoiceCallConnection> {
     if (typeof RTCPeerConnection === 'undefined' || navigator.mediaDevices?.getUserMedia === undefined) {
       throw new VoiceCallDeviceError('mic_unavailable');
     }
@@ -76,74 +96,176 @@ export const voiceCallService = {
       throw new VoiceCallDeviceError('mic_denied');
     }
 
-    const peer = new RTCPeerConnection();
     const audio = document.createElement('audio');
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
+    let peer: RTCPeerConnection | undefined;
+    let call: VoiceCallDTO | undefined;
     let wakeLock: WakeLockLike | undefined;
     let graceTimer: number | undefined;
+    let attemptTimer: number | undefined;
+    let retryTimer: number | undefined;
     let speakingTimer: number | undefined;
+    /** When the connection was lost; undefined while the call is up. */
+    let lostAt: number | undefined;
+    let energy: number | undefined;
+    let speaking = false;
+    let quiet = 0;
     let closed = false;
 
-    const close = (): void => {
-      if (closed) return;
-      closed = true;
+    const dropPeer = (): void => {
       window.clearTimeout(graceTimer);
-      window.clearInterval(speakingTimer);
-      for (const track of stream.getTracks()) track.stop();
-      audio.srcObject = null;
+      graceTimer = undefined;
+      window.clearTimeout(attemptTimer);
+      attemptTimer = undefined;
+      if (peer === undefined) return;
       peer.onconnectionstatechange = null;
       peer.ontrack = null;
       peer.close();
+      peer = undefined;
+      energy = undefined;
+    };
+    const close = (): void => {
+      if (closed) return;
+      closed = true;
+      window.clearTimeout(retryTimer);
+      window.clearInterval(speakingTimer);
+      dropPeer();
+      for (const track of stream.getTracks()) track.stop();
+      audio.srcObject = null;
       void wakeLock?.release().catch(() => undefined);
     };
-    const lost = (): void => {
+    const ended = (): void => {
       if (closed) return;
       close();
       onEnded();
     };
 
-    try {
-      for (const track of stream.getTracks()) peer.addTrack(track, stream);
-      peer.ontrack = (event) => {
+    /** One audio connection for the call: the first, or one that replaces a lost one. */
+    const negotiate = async (resume: string | undefined, signal?: AbortSignal): Promise<VoiceCallDTO> => {
+      const next = new RTCPeerConnection();
+      peer = next;
+      for (const track of stream.getTracks()) next.addTrack(track, stream);
+      next.ontrack = (event) => {
         audio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         void audio.play().catch(() => undefined);
       };
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
-      const sdp = peer.localDescription?.sdp ?? offer.sdp;
-      if (sdp === undefined) throw new VoiceCallDeviceError('connection_failed');
+      const offer = await next.createOffer();
+      await next.setLocalDescription(offer);
+      const sdp = next.localDescription?.sdp ?? offer.sdp;
+      // Hung up, or overtaken by a newer attempt, while the offer was made.
+      if (sdp === undefined || closed || peer !== next) throw new VoiceCallDeviceError('connection_failed');
 
-      const started = await apiRequest<VoiceCallStartResponse>('/voice/calls', { method: 'POST', body: { chatId, sdp } });
-      try {
-        await peer.setRemoteDescription({ type: 'answer', sdp: started.sdp });
-      } catch {
-        // The server opened a call this device cannot join: do not leave it billing.
+      const started = await apiRequest<VoiceCallStartResponse>('/voice/calls', {
+        method: 'POST',
+        body: { chatId, sdp, ...(resume === undefined ? {} : { resume }) },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (closed) {
+        // Hung up while this was on its way: the server must not keep it.
         void voiceCallService.end(started.call.id).catch(() => undefined);
         throw new VoiceCallDeviceError('connection_failed');
       }
+      if (peer !== next) throw new VoiceCallDeviceError('connection_failed');
+      try {
+        await next.setRemoteDescription({ type: 'answer', sdp: started.sdp });
+      } catch {
+        // The server opened a call this device cannot join: do not leave it billing.
+        if (resume === undefined) void voiceCallService.end(started.call.id).catch(() => undefined);
+        throw new VoiceCallDeviceError('connection_failed');
+      }
 
-      peer.onconnectionstatechange = () => {
-        const state = peer.connectionState;
+      next.onconnectionstatechange = () => {
+        if (peer !== next) return;
+        const state = next.connectionState;
         if (state === 'connected') {
           window.clearTimeout(graceTimer);
           graceTimer = undefined;
+          window.clearTimeout(attemptTimer);
+          attemptTimer = undefined;
+          if (lostAt !== undefined) {
+            lostAt = undefined;
+            reconnect.onReconnected(started.call);
+          }
         } else if (state === 'failed' || state === 'closed') {
           lost();
         } else if (state === 'disconnected' && graceTimer === undefined) {
           graceTimer = window.setTimeout(lost, DISCONNECT_GRACE_MS);
         }
       };
+      return started.call;
+    };
+
+    const again = (): void => {
+      if (closed || lostAt === undefined || call === undefined) return;
+      if (Date.now() - lostAt >= RECONNECT_WINDOW_MS) {
+        ended();
+        return;
+      }
+      dropPeer();
+      const control = new AbortController();
+      // Covers both halves: the server answering, then audio actually flowing.
+      const timer = window.setTimeout(() => {
+        control.abort();
+        if (attemptTimer === timer) lost();
+      }, RECONNECT_ATTEMPT_MS);
+      attemptTimer = timer;
+      negotiate(call.id, control.signal).then(
+        (resumed) => {
+          call = resumed;
+          connection.call = resumed;
+        },
+        (error: unknown) => {
+          if (closed || attemptTimer !== timer) return;
+          window.clearTimeout(timer);
+          attemptTimer = undefined;
+          // The server said no: the call was ended there, on purpose.
+          if (error instanceof ApiError && error.code !== 'server_unreachable') {
+            ended();
+            return;
+          }
+          dropPeer();
+          retryTimer = window.setTimeout(again, RECONNECT_RETRY_MS);
+        },
+      );
+    };
+    const lost = (): void => {
+      if (closed) return;
+      dropPeer();
+      if (speaking) {
+        speaking = false;
+        onSpeaking(false);
+      }
+      if (lostAt === undefined) {
+        lostAt = Date.now();
+        reconnect.onReconnecting();
+        again();
+      } else {
+        window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(again, RECONNECT_RETRY_MS);
+      }
+    };
+
+    const connection: VoiceCallConnection = {
+      call: undefined as unknown as VoiceCallDTO,
+      setMuted: (muted) => {
+        for (const track of stream.getAudioTracks()) track.enabled = !muted;
+      },
+      close,
+    };
+
+    try {
+      call = await negotiate(undefined);
+      connection.call = call;
 
       // Whether the voice is audible right now, read from the connection's
       // own statistics: it needs no audio graph and no signal from the server.
       // It only decides when Stop is offered; nothing depends on it for safety.
-      let energy: number | undefined;
-      let speaking = false;
-      let quiet = 0;
       speakingTimer = window.setInterval(() => {
-        void peer.getStats().then((report) => {
-          if (closed) return;
+        const current = peer;
+        if (current === undefined) return;
+        void current.getStats().then((report) => {
+          if (closed || peer !== current) return;
           let total: number | undefined;
           report.forEach((entry: { type?: string; kind?: string; totalAudioEnergy?: number }) => {
             if (entry.type === 'inbound-rtp' && entry.kind === 'audio' && typeof entry.totalAudioEnergy === 'number') {
@@ -173,13 +295,7 @@ export const voiceCallService = {
         () => undefined,
       );
 
-      return {
-        call: started.call,
-        setMuted: (muted) => {
-          for (const track of stream.getAudioTracks()) track.enabled = !muted;
-        },
-        close,
-      };
+      return connection;
     } catch (error) {
       close();
       throw error;

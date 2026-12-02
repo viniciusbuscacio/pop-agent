@@ -166,6 +166,19 @@ describe('/v1/voice/calls', () => {
     expect((await first).status).toBe(201);
   });
 
+  it('resumes the call a device lost, and refuses one that was ended', async () => {
+    const started = (await (await post({ chatId: CHAT, sdp: OFFER })).json()) as { call: { id: string } };
+    const resumed = await post({ chatId: CHAT, sdp: OFFER, resume: started.call.id });
+    expect(resumed.status).toBe(201);
+    expect(((await resumed.json()) as { call: { id: string } }).call.id).toBe(started.call.id);
+    expect((await post({ chatId: CHAT, sdp: OFFER, resume: 'nonsense' })).status).toBe(400);
+
+    await app.request(`/v1/voice/calls/${started.call.id}`, { method: 'DELETE' });
+    const refused = await post({ chatId: CHAT, sdp: OFFER, resume: started.call.id });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('voice_call_ended');
+  });
+
   it('ends the call it is asked to end, and only that one', async () => {
     const started = (await (await post({ chatId: CHAT, sdp: OFFER })).json()) as { call: { id: string } };
     expect(await (await app.request('/v1/voice/calls/call-0000000000000000', { method: 'DELETE' })).json()).toEqual({ ended: false });
