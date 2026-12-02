@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.27 — 2026-12-02
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Files can show a folder as a grid: images get real thumbnails, a folder
   wears one of its own pictures, and the viewer walks to the previous and next
