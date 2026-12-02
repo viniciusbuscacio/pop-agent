@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.23 — 2026-12-01
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls are half-duplex: while Pop Agent speaks the microphone is
   closed, so breathing, noise and the answer's own echo can no longer cut it
