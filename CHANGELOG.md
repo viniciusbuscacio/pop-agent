@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Voice calls speak the answer while it is written, sentence by sentence. What
+  the model says before using a tool ("let me check your files") is heard
+  before the tool runs, and a long answer starts with its first sentence
+  instead of after its last. Code blocks and tables are still never read.
+
 ## 0.4.23 — 2026-12-01
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

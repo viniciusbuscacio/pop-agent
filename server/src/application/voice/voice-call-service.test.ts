@@ -382,6 +382,122 @@ describe('what Pop Agent answers', () => {
   });
 });
 
+describe('an answer spoken while it is written', () => {
+  function delta(text: string, runId = 'run-1'): void {
+    runEvent({ kind: 'delta', chatId: CHAT, runId, seq: 0, text });
+  }
+  function finish(content: string, runId = 'run-1'): void {
+    messages = [assistant('message-a', content)];
+    runEvent({ kind: 'done', chatId: CHAT, runId, messageId: 'message-a' });
+  }
+
+  it('says what the model announces before a tool runs, without waiting for the answer', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Procure nos meus arquivos');
+    delta('Vou verificar ');
+    delta('seus arquivos');
+    expect(gateway.session.spoken).toEqual([]);
+    runEvent({ kind: 'tool', chatId: CHAT, runId: 'run-1', seq: 1, name: 'files_search', status: 'start', detail: '' });
+    expect(gateway.session.spoken).toEqual(['Vou verificar seus arquivos.']);
+
+    delta('Encontrei **três** arquivos. O mais recente é de ontem.');
+    finish('Vou verificar seus arquivosEncontrei **três** arquivos. O mais recente é de ontem.');
+    // The first sentence waited for company; the end of the answer sends both.
+    expect(gateway.session.spoken).toEqual(['Vou verificar seus arquivos.', 'Encontrei três arquivos. O mais recente é de ontem.']);
+  });
+
+  it('sends a long answer in pieces as the sentences complete', async () => {
+    await startCall();
+    say('item-1', 'Explain');
+    const sentence = 'This sentence is here to take up a fair amount of room in the answer. ';
+    delta(sentence);
+    expect(gateway.session.spoken).toEqual([]);
+    delta(sentence);
+    delta(sentence);
+    // Three sentences passed the size worth sending: they go without waiting for the end.
+    expect(gateway.session.spoken).toEqual([(sentence + sentence + sentence).trim()]);
+  });
+
+  it('does not keep a finished sentence waiting more than a second for the next', async () => {
+    await startCall();
+    say('item-1', 'Hi');
+    delta('Short one. And then');
+    now += 900;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual([]);
+    now += 100;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Short one.']);
+  });
+
+  it('skips code and tables and points to the screen once, at the end', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Mostre');
+    delta('Como mostrei nesta tabela:\n| a | b |\n|---|---|\n| 1 | 2 |\n\nO total é três.');
+    finish('irrelevant');
+    expect(gateway.session.spoken).toEqual(['Como mostrei nesta tabela: O total é três. O restante está na tela.']);
+  });
+
+  it('stops at the limit, whole sentences only, and points to the screen', async () => {
+    await startCall();
+    say('item-1', 'Everything');
+    const sentence = 'This sentence is here to take up a fair amount of room in the answer. ';
+    for (let count = 0; count < 40; count += 1) delta(sentence);
+    finish('irrelevant');
+    const said = gateway.session.spoken.join(' ');
+    expect(said.length).toBeLessThanOrEqual(1_500 + 'The rest is on the screen.'.length + 10);
+    expect(said.endsWith('in the answer. The rest is on the screen.')).toBe(true);
+    expect(gateway.session.spoken.filter((text) => text.includes('The rest is on the screen.'))).toHaveLength(1);
+  });
+
+  it('falls back to the finished message when nothing was streamed', async () => {
+    await startCall();
+    say('item-1', 'Hi');
+    finish('Hello there.');
+    expect(gateway.session.spoken).toEqual(['Hello there.']);
+  });
+
+  it('ignores the text of a run this call does not own', async () => {
+    await startCall();
+    delta('Typed elsewhere. ', 'run-typed');
+    now += 2_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual([]);
+  });
+
+  it('says nothing more of an answer after Stop, even though its text keeps arriving', async () => {
+    await startCall();
+    say('item-1', 'Tell me a lot');
+    delta('First part of a long answer. ');
+    now += 1_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['First part of a long answer.']);
+    service.silence(CHAT);
+    delta('More that nobody wants to hear. And more. ');
+    now += 2_000;
+    ticks[0]?.();
+    runEvent({ kind: 'error', chatId: CHAT, runId: 'run-1', code: 'aborted' });
+    expect(gateway.session.spoken).toEqual(['First part of a long answer.']);
+  });
+
+  it('says "one moment" only after a silence, counted from the last thing said', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Procure');
+    now += 3_000;
+    delta('Vou procurar agora. ');
+    now += 1_000;
+    ticks[0]?.();
+    // Four seconds since the request, but something was just said.
+    expect(gateway.session.spoken).toEqual(['Vou procurar agora.']);
+    now += 4_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Vou procurar agora.', 'Um momento.']);
+  });
+});
+
 describe('Stop', () => {
   it('silences what the call is saying in that conversation, and counts it', async () => {
     const id = await startCall();

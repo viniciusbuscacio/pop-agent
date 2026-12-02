@@ -228,6 +228,18 @@ describe('a call session', () => {
     expect(socket.sent.slice(2)).toEqual([create('Two.')]);
   });
 
+  it('says in one breath everything that became ready while the last piece played', async () => {
+    const session = await open();
+    session.speak('First sentence.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(100));
+    session.speak('Second.');
+    session.speak('Third.');
+    expect(socket.sent).toHaveLength(2);
+    socket.receive({ type: 'output_audio_buffer.stopped' });
+    expect(socket.sent.slice(2)).toEqual([create('Second. Third.')]);
+  });
+
   it('reopens the microphone shortly after the last text finishes, discarding what it heard meanwhile', async () => {
     const session = await open();
     vi.useFakeTimers();
@@ -269,6 +281,28 @@ describe('a call session', () => {
     expect(socket.sent).toHaveLength(2);
     vi.advanceTimersByTime(1);
     expect(socket.sent.at(-1)).toEqual(create('Two.'));
+  });
+
+  it('waits its turn while the owner is in the middle of a sentence', async () => {
+    const session = await open();
+    socket.receive({ type: 'input_audio_buffer.speech_started' });
+    session.speak('An answer that arrived meanwhile.');
+    // Closing the microphone now would lose what is being said.
+    expect(socket.sent).toHaveLength(0);
+    socket.receive({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_1', transcript: 'E também os testes.' });
+    await Promise.resolve();
+    expect(socket.sent).toEqual([MIC_CLOSED, create('An answer that arrived meanwhile.')]);
+  });
+
+  it('stops waiting for a sound that never becomes a sentence', async () => {
+    const session = await open();
+    vi.useFakeTimers();
+    socket.receive({ type: 'input_audio_buffer.speech_started' });
+    session.speak('Still owed.');
+    vi.advanceTimersByTime(19_999);
+    expect(socket.sent).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(socket.sent.at(-1)).toEqual(create('Still owed.'));
   });
 
   it('on Stop, cancels what is being generated, clears what is playing and drops the queue', async () => {

@@ -13,6 +13,7 @@ import {
 } from '../ports/voice-call-gateway.js';
 import { isEchoTail, isFillerOnly } from './barge-in.js';
 import { isEchoOf, speakableText } from './speakable-text.js';
+import { SpeechStream } from './speech-stream.js';
 
 /**
  * Voice calls (docs/specs/Spec-Pop-Frontend.md, "Voice calls").
@@ -35,6 +36,12 @@ export const IDLE_CALL_MS = 5 * 60_000;
 const TICK_MS = 1_000;
 /** Silence after a spoken request lasts this long before the call says it is working. */
 export const WORKING_CUE_MS = 4_000;
+/** Sentences are sent to the voice together once there is this much to say. */
+const SPEECH_CHUNK_CHARS = 160;
+/** A finished sentence is not kept waiting for company longer than this. */
+const SPEECH_CHUNK_WAIT_MS = 1_000;
+/** One answer is spoken up to this many characters; the rest is on the screen. */
+export const MAX_STREAMED_CHARS = 1_500;
 /** After the microphone reopens, the last words spoken may still be in the room this long. */
 const ECHO_TAIL_MS = 3_000;
 /** How long a spoken sentence stays a candidate for its own echo. */
@@ -149,6 +156,19 @@ export interface VoiceCallDeps {
   limits?: { maxMs?: number; idleMs?: number };
 }
 
+/** What has been made of one answer's text so far. */
+interface AnswerSpeech {
+  filter: SpeechStream;
+  /** Finished sentences not yet handed to the voice. */
+  ready: string;
+  readySince: number | undefined;
+  spokenChars: number;
+  /** Nothing more of this answer is spoken: it hit the limit, or Stop was pressed. */
+  closed: boolean;
+  /** Whether the limit cut it, so the call points to the screen. */
+  capped: boolean;
+}
+
 interface ActiveCall {
   info: VoiceCallInfo;
   session: VoiceCallSession;
@@ -157,6 +177,8 @@ interface ActiveCall {
   lastActivityMs: number;
   /** Runs whose answer this call owes the owner out loud. */
   runIds: Set<string>;
+  /** The speech of each answer still being written, by run. */
+  streams: Map<string, AnswerSpeech>;
   /** Follow-ups this call queued, until the run that serves them starts. */
   queuedIds: Set<string>;
   seenUtterances: Set<string>;
@@ -287,6 +309,7 @@ export class VoiceCallService {
       startedAtMs: now,
       lastActivityMs: now,
       runIds: new Set(),
+      streams: new Map(),
       queuedIds: new Set(),
       seenUtterances: new Set(),
       recentlySpoken: [],
@@ -312,6 +335,12 @@ export class VoiceCallService {
   silence(chatId: string): boolean {
     const call = this.active;
     if (call === undefined || call.info.chatId !== chatId) return false;
+    // The answers being written right now are not spoken any further either.
+    for (const speech of call.streams.values()) {
+      speech.closed = true;
+      speech.ready = '';
+      speech.readySince = undefined;
+    }
     const stopped = call.session.stopSpeaking();
     if (stopped) call.report.interruptions += 1;
     return stopped;
@@ -346,7 +375,27 @@ export class VoiceCallService {
     }
     if (!('runId' in event) || event.runId === undefined || !call.runIds.has(event.runId)) return;
 
-    if (event.kind === 'confirm') {
+    if (event.kind === 'delta') {
+      // The answer is spoken while it is written, a sentence at a time.
+      const speech = this.speechOf(call, event.runId);
+      this.addSpeech(call, speech, speech.filter.push(event.text));
+    } else if (event.kind === 'tool') {
+      // "Let me check your files" is said before the files are checked, even
+      // when the model did not bother to end the sentence.
+      const speech = call.streams.get(event.runId);
+      if (event.status === 'start' && speech !== undefined) {
+        this.addSpeech(call, speech, speech.filter.flush());
+        this.flushSpeech(call, speech);
+      }
+    } else if (event.kind === 'steering-delivered') {
+      const speech = call.streams.get(event.runId);
+      if (speech !== undefined) {
+        this.addSpeech(call, speech, speech.filter.flush());
+        this.flushSpeech(call, speech);
+      }
+    } else if (event.kind === 'confirm') {
+      const speech = call.streams.get(event.runId);
+      if (speech !== undefined) this.flushSpeech(call, speech);
       // Approval is never given by voice: a misheard "yes" must not delete anything.
       this.say(call, this.phrase('confirm'));
       this.settle(call, true);
@@ -354,6 +403,18 @@ export class VoiceCallService {
       call.runIds.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
       this.settle(call);
+      const speech = call.streams.get(event.runId);
+      if (speech !== undefined) {
+        // Spoken as it was written: only the last sentence is left to say.
+        call.streams.delete(event.runId);
+        this.addSpeech(call, speech, speech.filter.flush());
+        if (!speech.closed || speech.capped) {
+          if (speech.filter.omitted || speech.capped) speech.ready = `${speech.ready}${this.phrase('more')}`;
+          speech.closed = false;
+          this.flushSpeech(call, speech);
+        }
+        return;
+      }
       const answer = this.deps.chats
         .getMessages(call.info.chatId, { limit: 20 })
         ?.find((message) => message.id === event.messageId);
@@ -365,6 +426,7 @@ export class VoiceCallService {
       this.say(call, text);
     } else if (event.kind === 'error') {
       call.runIds.delete(event.runId);
+      call.streams.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
       this.settle(call);
       // The owner stopped it; saying so would only talk over them.
@@ -471,6 +533,44 @@ export class VoiceCallService {
     if (live !== undefined) call.runIds.add(live.runId);
   }
 
+  private speechOf(call: ActiveCall, runId: string): AnswerSpeech {
+    let speech = call.streams.get(runId);
+    if (speech === undefined) {
+      speech = { filter: new SpeechStream(), ready: '', readySince: undefined, spokenChars: 0, closed: false, capped: false };
+      call.streams.set(runId, speech);
+    }
+    return speech;
+  }
+
+  /** Queues finished sentences, and hands them to the voice once there is enough to say. */
+  private addSpeech(call: ActiveCall, speech: AnswerSpeech, text: string): void {
+    if (speech.closed || text.length === 0) return;
+    const room = MAX_STREAMED_CHARS - speech.spokenChars - speech.ready.length;
+    if (text.length > room) {
+      // A long answer belongs on the screen: say what fits, whole sentences only.
+      const head = text.slice(0, Math.max(0, room));
+      const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
+      speech.ready += end === -1 ? '' : head.slice(0, end + 2);
+      speech.closed = true;
+      speech.capped = true;
+    } else {
+      speech.ready += text;
+    }
+    if (speech.ready.length > 0) speech.readySince ??= this.deps.clock.now();
+    if (speech.ready.length >= SPEECH_CHUNK_CHARS) this.flushSpeech(call, speech);
+  }
+
+  private flushSpeech(call: ActiveCall, speech: AnswerSpeech): void {
+    const text = speech.ready.trim();
+    speech.ready = '';
+    speech.readySince = undefined;
+    if (text.length === 0) return;
+    speech.spokenChars += text.length;
+    // Something was just said: the wait that earns "one moment" starts over.
+    if (call.waitingSince !== undefined) call.waitingSince = this.deps.clock.now();
+    this.say(call, text);
+  }
+
   /** An answer arrived (or the screen now asks): the wait, and its cue, start over. */
   private settle(call: ActiveCall, keepWaiting = false): void {
     const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
@@ -500,6 +600,9 @@ export class VoiceCallService {
     if (now - call.startedAtMs >= this.maxMs()) {
       void this.end('max_duration');
       return;
+    }
+    for (const speech of call.streams.values()) {
+      if (speech.readySince !== undefined && now - speech.readySince >= SPEECH_CHUNK_WAIT_MS) this.flushSpeech(call, speech);
     }
     // Silence while a task is working is patience, not abandonment.
     const pending = call.runIds.size > 0 || call.queuedIds.size > 0;

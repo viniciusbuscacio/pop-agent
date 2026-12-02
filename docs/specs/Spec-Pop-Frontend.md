@@ -605,8 +605,9 @@ Flow:
    a run, or joins the durable queue as steering when a run is in flight, with
    the chat's execution mode and the client/computer origin captured when the
    call started. A repeated transcript is admitted once.
-5. When a run that carries a spoken message finishes, its answer is spoken.
-   Answers to messages typed during the call are not read aloud.
+5. The answer of a run that carries a spoken message is spoken while it is
+   written, sentence by sentence. Answers to messages typed during the call
+   are not read aloud.
 
 Normative rules:
 
@@ -635,7 +636,9 @@ Normative rules:
   speech included; the microphone reopens. `POST /v1/chats/:id/stop` does both
   on the server, so Stop on any device has the same effect.
 - **One text at a time.** The next text is sent to the provider only when the
-  previous one has finished playing.
+  previous one has finished playing, and it carries everything that became
+  ready meanwhile, so an answer is heard in a few long breaths rather than
+  sentence by sentence with a pause after each.
 - **A listening sound is not a message.** A finished utterance made only of
   sounds such as hum, hmm, mm, ah, ahn, uh, eh or hã is dropped. "Uhum" is
   kept: it means yes.
@@ -651,10 +654,20 @@ Normative rules:
 - **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
   nobody speaking and no spoken message still running. Call starts are rate
   limited.
-- **What is said aloud** is the answer without Markdown, code blocks, tables or
-  bare links, shortened to about 900 characters at a sentence boundary, followed
-  by a pointer to the screen when anything was left out. The few sentences the
-  call itself says use the owner language.
+- **Spoken as it is written.** Each sentence is handed to the voice when it is
+  complete, in pieces of about 160 characters or after one second, whichever
+  comes first. What the model writes before using a tool is said before the
+  tool runs, even without a full stop, so "let me check your files" is heard
+  first and the result afterwards. Tool activity itself is never announced.
+- **What is said aloud** is prose without Markdown marks or bare links. Code
+  blocks and tables are never read. One answer is spoken up to about 1,500
+  characters, whole sentences only. When anything was left out, the answer
+  ends with one pointer to the screen. The few sentences the call itself says
+  use the owner language. Stop ends the speech of the answer being written as
+  well as what is already playing.
+- **Turn-taking.** The call does not start speaking while the owner is in the
+  middle of a sentence: what is ready waits for that sentence to end, for at
+  most 20 seconds.
 - **Echo guard.** The closed microphone is the main defence; the browser also
   requests echo cancellation. Independently, an utterance that repeats what
   the call spoke in the last 30 seconds is dropped, and so is an utterance of
@@ -662,8 +675,9 @@ Normative rules:
   seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
-- **Working cue.** When a spoken request has no answer after 4 seconds, the
-  call says "one moment" once, in the owner language. It is not repeated for
+- **Working cue.** After 4 seconds with nothing said — since the request, or
+  since the last sentence of an answer still being written — the call says
+  "one moment" once, in the owner language. It is not repeated for
   the same wait, and a confirmation notice replaces it.
 - **Privacy.** Pop Agent records no call audio. Microphone audio and the text of
   spoken answers go to OpenAI regardless of which provider serves the chat;

@@ -179,6 +179,8 @@ const PLAYBACK_GRACE_MS = 3_000;
  * the device is still playing the last syllable, and the room still holds it.
  */
 const REOPEN_DELAY_MS = 500;
+/** Speech that began but never produced a transcript stops holding the floor after this long. */
+const OWNER_FLOOR_MS = 20_000;
 
 /**
  * How a turn ends while the microphone is open: when the sentence sounds
@@ -209,6 +211,9 @@ class RealtimeCallSession implements VoiceCallSession {
   private queue: string[] = [];
   private current: Speaking | undefined;
   private micClosed = false;
+  /** The owner started saying something and has not finished: the call waits its turn. */
+  private ownerSpeaking = false;
+  private floorTimer: ReturnType<typeof setTimeout> | undefined;
   private reopenTimer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private opened = false;
@@ -302,12 +307,15 @@ class RealtimeCallSession implements VoiceCallSession {
   }
 
   private pump(): void {
-    if (this.closed || this.current !== undefined) return;
-    const text = this.queue.shift();
-    if (text === undefined) {
+    // Closing the microphone now would throw away the sentence being said.
+    if (this.closed || this.current !== undefined || this.ownerSpeaking) return;
+    if (this.queue.length === 0) {
       this.reopenMicSoon();
       return;
     }
+    // Everything that became ready while the last piece played is said in one
+    // breath: a pause between every two sentences would not sound like speech.
+    const text = this.queue.splice(0).join(' ');
     this.closeMic();
     this.current = { text, generating: true };
     this.send({
@@ -362,6 +370,10 @@ class RealtimeCallSession implements VoiceCallSession {
     }
     const type = event['type'];
     if (type === 'input_audio_buffer.speech_started') {
+      this.ownerSpeaking = true;
+      if (this.floorTimer !== undefined) clearTimeout(this.floorTimer);
+      this.floorTimer = setTimeout(() => this.yieldFloor(), OWNER_FLOOR_MS);
+      this.floorTimer.unref?.();
       this.onEvent({ kind: 'speech-started' });
     } else if (type === 'conversation.item.input_audio_transcription.delta') {
       const id = event['item_id'];
@@ -379,12 +391,16 @@ class RealtimeCallSession implements VoiceCallSession {
       const text = final.trim().length > 0 ? final : (this.partials.get(id) ?? '');
       this.partials.delete(id);
       const seconds = (event['usage'] as { seconds?: unknown } | undefined)?.seconds;
+      // The message is admitted first; whatever was waiting is said after it.
+      queueMicrotask(() => this.yieldFloor());
       this.onEvent({
         kind: 'utterance',
         id,
         text,
         ...(typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? { audioSeconds: seconds } : {}),
       });
+    } else if (type === 'conversation.item.input_audio_transcription.failed') {
+      this.yieldFloor();
     } else if (type === 'response.created') {
       const id = (event['response'] as { id?: unknown } | undefined)?.id;
       if (typeof id === 'string' && this.current !== undefined && this.current.generating && this.current.responseId === undefined) {
@@ -467,12 +483,25 @@ class RealtimeCallSession implements VoiceCallSession {
     this.pump();
   }
 
+  /** The owner finished (or never really started): the call may speak again. */
+  private yieldFloor(): void {
+    if (this.floorTimer !== undefined) clearTimeout(this.floorTimer);
+    this.floorTimer = undefined;
+    if (!this.ownerSpeaking) return;
+    this.ownerSpeaking = false;
+    this.pump();
+  }
+
   private forget(): void {
     if (this.current?.watchdog !== undefined) clearTimeout(this.current.watchdog);
     this.current = undefined;
     if (this.closed && this.reopenTimer !== undefined) {
       clearTimeout(this.reopenTimer);
       this.reopenTimer = undefined;
+    }
+    if (this.closed && this.floorTimer !== undefined) {
+      clearTimeout(this.floorTimer);
+      this.floorTimer = undefined;
     }
   }
 
