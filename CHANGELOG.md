@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.24 — 2026-12-02
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls speak the answer while it is written, sentence by sentence. What
   the model says before using a tool ("let me check your files") is heard
