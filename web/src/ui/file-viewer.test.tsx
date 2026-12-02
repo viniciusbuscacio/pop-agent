@@ -45,6 +45,31 @@ describe('FileViewer', () => {
     expect(frame.getAttribute('src')).toBe('data:application/pdf,pdf');
   });
 
+  it('walks to the previous and next image with buttons and arrow keys, where there is one', async () => {
+    viewUrl.mockResolvedValue('blob:preview');
+    const previous = vi.fn(); const next = vi.fn();
+    const { rerender } = render(<FileViewer path="b.png" name="b.png" onClose={() => undefined} onPrevious={previous} onNext={next} />);
+    await screen.findByTestId('file-image-preview');
+    await userEvent.click(screen.getByTestId('file-next'));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(previous).toHaveBeenCalledTimes(1);
+
+    // The last image of the folder: Next is there but leads nowhere.
+    rerender(<FileViewer path="b.png" name="b.png" onClose={() => undefined} onPrevious={previous} />);
+    expect(screen.getByTestId('file-next')).toHaveProperty('disabled', true);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no navigation for a file that is alone', async () => {
+    viewUrl.mockResolvedValue('blob:preview');
+    render(<FileViewer path="only.png" name="only.png" onClose={() => undefined} />);
+    await screen.findByTestId('file-image-preview');
+    expect(screen.queryByTestId('file-next')).toBeNull();
+  });
+
   it('closes from the visible dialog action', async () => {
     readText.mockResolvedValue({ content: 'note', revision: 'original' });
     const onClose = vi.fn();

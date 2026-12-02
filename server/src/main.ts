@@ -118,6 +118,7 @@ import { WhisperTranscriber } from './infrastructure/voice/whisper-transcriber.j
 import { OpenAITranscriber } from './infrastructure/voice/openai-transcriber.js';
 import { SelectingTranscriber } from './application/voice/selecting-transcriber.js';
 import { ClientAppearanceRegistry } from './application/appearance/client-appearance.js';
+import { SharpFileThumbnails } from './infrastructure/files/sharp-file-thumbnails.js';
 import { estimateVoiceCallUsd, VoiceCallService } from './application/voice/voice-call-service.js';
 import {
   DEFAULT_VOICE_CALL_MODEL,
@@ -951,6 +952,7 @@ const app = createApp({
   voiceModels,
   voiceCalls,
   appearance: clientAppearance,
+  thumbnails: new SharpFileThumbnails(),
   userMemory: context.userMemory,
   skills: skillsVault,
   skillUsage: context.skillUsage,

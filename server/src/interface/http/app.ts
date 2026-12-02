@@ -119,6 +119,8 @@ export interface AppDeps {
   transcriber: Transcriber;
   voiceCleanup: VoiceCleanup;
   voiceModels: VoiceModelStore;
+  /** Makes the small pictures of the Files grid; absent where no decoder is wired. */
+  thumbnails?: import('../../application/ports/file-thumbnails.js').FileThumbnailer;
   /** The last appearance each conversation's device reported, for the agent's set_appearance. */
   appearance?: { note(chatId: string, appearance: import('../../domain/chat/chat.js').ClientAppearance | undefined): void };
   /** Voice calls; absent in a build or test that does not wire a provider for them. */

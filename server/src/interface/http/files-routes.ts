@@ -13,6 +13,12 @@ import type {
 import type { TextFileResult, FileNode, FilesService } from '../../application/files/files-service.js';
 import { buildFileLink } from '../../application/files/files-download.js';
 import type { Clock } from '../../application/ports/clock.js';
+import {
+  MAX_THUMBNAIL_SOURCE_BYTES,
+  THUMBNAIL_EXTENSIONS,
+  THUMBNAIL_SIZES,
+  type FileThumbnailer,
+} from '../../application/ports/file-thumbnails.js';
 import { apiError } from './errors.js';
 import { badBody, readJson, schemaError } from './body.js';
 
@@ -30,6 +36,8 @@ export interface FilesRoutesDeps {
   files: FilesService;
   secretKey: Buffer;
   clock: Clock;
+  /** Absent where no image decoder is wired; the grid then shows icons. */
+  thumbnails?: FileThumbnailer;
 }
 
 const pathSchema = z.object({ path: z.string().min(1) });
@@ -70,6 +78,33 @@ export function createFilesRoutes(deps: FilesRoutesDeps): Hono {
   });
 
   // Name search stays server-side so the phone does not need the whole tree.
+  // A small picture of an image file, for the grid. Session-guarded like the
+  // rest of this group and jailed by the same service; the original is never
+  // sent, and nothing is cached on the device's disk.
+  routes.get('/files/thumbnail', (c) =>
+    refusing(c, async () => {
+      const path = c.req.query('path') ?? '';
+      const size = Number(c.req.query('size') ?? THUMBNAIL_SIZES.at(-1));
+      if (deps.thumbnails === undefined) return apiError(c, 404, 'not_found', 'Thumbnails are not available.');
+      if (!THUMBNAIL_SIZES.includes(size)) return apiError(c, 400, 'invalid_field', 'Unsupported thumbnail size.');
+      const extension = path.split('.').at(-1)?.toLowerCase() ?? '';
+      if (!THUMBNAIL_EXTENSIONS.includes(extension)) {
+        return apiError(c, 415, 'unsupported_image', 'This file type has no thumbnail.');
+      }
+      const stat = deps.files.stat(path);
+      if (stat === undefined || stat.kind !== 'file') return apiError(c, 404, 'not_found', 'No such file.');
+      if (stat.size > MAX_THUMBNAIL_SOURCE_BYTES) return apiError(c, 413, 'too_large', 'This image is too large for a thumbnail.');
+      const bytes = deps.files.read(path);
+      if (bytes === undefined) return apiError(c, 404, 'not_found', 'No such file.');
+      const thumbnail = await deps.thumbnails.render(bytes, size);
+      if (thumbnail === undefined) return apiError(c, 415, 'unsupported_image', 'This file could not be read as an image.');
+      c.header('Cache-Control', 'private, no-store');
+      c.header('Content-Type', 'image/webp');
+      c.header('X-Content-Type-Options', 'nosniff');
+      return c.body(new Uint8Array(thumbnail));
+    }),
+  );
+
   routes.get('/files/search', (c) => {
     const query = c.req.query('q') ?? '';
     return c.json({
@@ -202,11 +237,13 @@ function refusing(
   c: Parameters<typeof apiError>[0],
   act: () => Response | Promise<Response>,
 ): Response | Promise<Response> {
+  const refuse = (error: unknown): Response =>
+    apiError(c, 400, 'bad_request', error instanceof Error ? error.message : 'Bad path.');
   try {
-    return act();
+    const result = act();
+    return result instanceof Promise ? result.catch(refuse) : result;
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Bad path.';
-    return apiError(c, 400, 'bad_request', message);
+    return refuse(error);
   }
 }
 

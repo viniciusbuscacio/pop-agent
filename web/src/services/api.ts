@@ -281,6 +281,21 @@ export async function fileDownloadResponse(url: string, signal?: AbortSignal): P
   return authenticatedDownloadResponse(`${target.pathname}${target.search}`, signal);
 }
 
+/**
+ * A small picture of an image in Files, for the grid. Nothing when the file
+ * has none (not an image, unreadable, too large, or gone): the caller shows an
+ * icon. Only this one same-origin path is reachable through here.
+ */
+export async function fileThumbnailBlob(path: string, size: number, signal?: AbortSignal): Promise<Blob | undefined> {
+  try {
+    const response = await authenticatedDownloadResponse(`${BASE}/files/thumbnail?path=${encodeURIComponent(path)}&size=${String(size)}`, signal);
+    return await response.blob();
+  } catch (error) {
+    if (error instanceof ApiError && [404, 413, 415].includes(error.status)) return undefined;
+    throw error;
+  }
+}
+
 async function authenticatedDownloadResponse(url: string, signal?: AbortSignal): Promise<Response> {
   const token = session.token();
   const generation = session.generation();

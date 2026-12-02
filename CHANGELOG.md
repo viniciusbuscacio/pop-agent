@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Files can show a folder as a grid: images get real thumbnails, a folder
+  wears one of its own pictures, and the viewer walks to the previous and next
+  image with buttons or the arrow keys. The list stays the default; the grid
+  is remembered per device. Thumbnails are made on the server, so the grid
+  never downloads the originals.
+
+- Voice calls say "one moment" far less: only when nothing at all has been
+  said for a spoken request after eight seconds, and never after the model
+  has already announced what it is doing.
+
 ## 0.4.26 — 2026-12-02
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

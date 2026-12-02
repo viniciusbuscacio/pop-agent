@@ -34,8 +34,12 @@ export const MAX_CALL_MS = 30 * 60_000;
 /** A call with nobody talking and nothing pending ends after this long. */
 export const IDLE_CALL_MS = 5 * 60_000;
 const TICK_MS = 1_000;
-/** Silence after a spoken request lasts this long before the call says it is working. */
-export const WORKING_CUE_MS = 4_000;
+/**
+ * A spoken request that has heard nothing at all for this long gets "one
+ * moment". Once anything was said for it -- usually the model announcing what
+ * it is about to do -- the cue would only repeat that, so it stays quiet.
+ */
+export const WORKING_CUE_MS = 8_000;
 /** Sentences are sent to the voice together once there is this much to say. */
 const SPEECH_CHUNK_CHARS = 160;
 /** A finished sentence is not kept waiting for company longer than this. */
@@ -188,6 +192,8 @@ interface ActiveCall {
   /** When the oldest unanswered spoken request was accepted. */
   waitingSince: number | undefined;
   cueSaid: boolean;
+  /** Whether anything was said since that request was accepted. */
+  saidWhileWaiting: boolean;
   stopTimer: () => void;
   report: Omit<VoiceCallReport, 'reason' | 'durationMs'>;
 }
@@ -316,6 +322,7 @@ export class VoiceCallService {
       listeningSince: undefined,
       waitingSince: undefined,
       cueSaid: false,
+      saidWhileWaiting: false,
       stopTimer: () => undefined,
       report: { chatId: input.chatId, utterances: 0, spoken: 0, interruptions: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
     };
@@ -566,8 +573,6 @@ export class VoiceCallService {
     speech.readySince = undefined;
     if (text.length === 0) return;
     speech.spokenChars += text.length;
-    // Something was just said: the wait that earns "one moment" starts over.
-    if (call.waitingSince !== undefined) call.waitingSince = this.deps.clock.now();
     this.say(call, text);
   }
 
@@ -581,10 +586,13 @@ export class VoiceCallService {
     }
     call.waitingSince = pending ? this.deps.clock.now() : undefined;
     call.cueSaid = false;
+    call.saidWhileWaiting = false;
   }
 
   private say(call: ActiveCall, text: string): void {
     if (text.length === 0) return;
+    // The owner has now heard something for what they asked.
+    if (call.waitingSince !== undefined) call.saidWhileWaiting = true;
     call.recentlySpoken.push({ text, at: this.deps.clock.now() });
     call.session.speak(text);
   }
@@ -606,8 +614,9 @@ export class VoiceCallService {
     }
     // Silence while a task is working is patience, not abandonment.
     const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
-    // But the owner cannot see a spinner: after a few seconds, say so, once.
-    if (pending && !call.cueSaid && call.waitingSince !== undefined && now - call.waitingSince >= WORKING_CUE_MS) {
+    // But the owner cannot see a spinner: when nothing at all has been said
+    // for the request after a while, say so, once.
+    if (pending && !call.cueSaid && !call.saidWhileWaiting && call.waitingSince !== undefined && now - call.waitingSince >= WORKING_CUE_MS) {
       call.cueSaid = true;
       this.say(call, this.phrase('working'));
     }

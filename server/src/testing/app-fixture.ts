@@ -44,6 +44,7 @@ import { LocalAccessPolicyService } from '../application/local-access/local-acce
 import { SqliteStorageRepo } from '../infrastructure/db/sqlite-storage-repo.js';
 import { NodeDiskUsage } from '../infrastructure/storage/node-disk-usage.js';
 import { FilesService } from '../application/files/files-service.js';
+import { SharpFileThumbnails } from '../infrastructure/files/sharp-file-thumbnails.js';
 import { migrate } from '../infrastructure/db/migrate.js';
 import { SqliteChatRepo } from '../infrastructure/db/sqlite-chat-repo.js';
 import { SqliteQueuedMessageRepo } from '../infrastructure/db/sqlite-queued-message-repo.js';
@@ -496,6 +497,7 @@ export function createTestApp(
     }),
     transcriber: options.transcriber ?? new FakeTranscriber(),
     voiceCleanup: { clean: (text: string) => Promise.resolve(text) } as never,
+    thumbnails: new SharpFileThumbnails(),
     voiceModels: {
       status: () => Promise.resolve([{ name: 'medium', approxMb: 1530, installed: true }]),
       ensure: () => Promise.resolve('/models/ggml-medium.bin'),

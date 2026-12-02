@@ -174,6 +174,13 @@ expiry together, but never replace session authorization. The PWA fetches bytes
 with its bearer header and uses revocable local object URLs for previews. Tokens
 never enter download URLs or redirects.
 
+`GET /v1/files/thumbnail` is an owner-session route under the same path jail.
+It serves a re-encoded WebP of at most 320 pixels for a fixed list of image
+extensions, never the original bytes or their metadata, with `no-store`.
+Sources over 40 MB and images over about 64 megapixels are refused, and at
+most two are decoded at once, so a crafted or enormous image cannot exhaust
+the server.
+
 Destructive user-interface taps retain explicit confirmation when there is no
 undo and must state the real subtree blast radius. Agent deletion in `Files/`
 uses recoverable trash. YOLO removes intermediate agent confirmations; it does

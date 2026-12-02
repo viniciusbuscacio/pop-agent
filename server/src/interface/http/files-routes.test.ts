@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { createTestApp, setupTestSession, type TestApp } from '../../testing/app-fixture.js';
 
@@ -16,6 +17,58 @@ function auth(token: string): Record<string, string> {
 function json(token: string): Record<string, string> {
   return { ...auth(token), 'content-type': 'application/json' };
 }
+
+describe('files thumbnails', () => {
+  async function withPicture(): Promise<TestApp & { token: string }> {
+    const fixture = await signedIn();
+    const png = await sharp({ create: { width: 900, height: 300, channels: 3, background: { r: 10, g: 120, b: 200 } } }).png().toBuffer();
+    fixture.files.write('Attachments/trip/photo.png', png);
+    fixture.files.write('notes.md', Buffer.from('# notes'));
+    fixture.files.write('broken.png', Buffer.from('not really a png'));
+    return fixture;
+  }
+  const get = (fixture: TestApp & { token: string }, query: string, headers = auth(fixture.token)) =>
+    Promise.resolve(fixture.app.request(`/v1/files/thumbnail?${query}`, { headers }));
+
+  it('needs a session', async () => {
+    const fixture = await withPicture();
+    expect((await get(fixture, 'path=Attachments/trip/photo.png', {})).status).toBe(401);
+  });
+
+  it('serves a small WebP of an image, never the original, and nothing to keep on disk', async () => {
+    const fixture = await withPicture();
+    const res = await get(fixture, `path=${encodeURIComponent('Attachments/trip/photo.png')}&size=160`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/webp');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(['webp', 160, 53]);
+  });
+
+  it('defaults to the larger size and refuses sizes it does not offer', async () => {
+    const fixture = await withPicture();
+    const res = await get(fixture, 'path=Attachments/trip/photo.png');
+    expect((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width).toBe(320);
+    expect((await get(fixture, 'path=Attachments/trip/photo.png&size=4000')).status).toBe(400);
+  });
+
+  it('answers with a code the grid turns into an icon for everything that has no thumbnail', async () => {
+    const fixture = await withPicture();
+    expect((await get(fixture, 'path=notes.md')).status).toBe(415);
+    expect((await get(fixture, 'path=broken.png')).status).toBe(415);
+    expect((await get(fixture, 'path=missing.png')).status).toBe(404);
+    expect((await get(fixture, 'path=Attachments/trip')).status).toBe(415);
+  });
+
+  it('stays inside the Files jail', async () => {
+    const fixture = await withPicture();
+    for (const path of ['../secret.png', '/etc/passwd.png', '.hidden/x.png', 'Garbage/x.png']) {
+      const res = await get(fixture, `path=${encodeURIComponent(path)}`);
+      expect([400, 404], path).toContain(res.status);
+    }
+  });
+});
 
 describe('files routes', () => {
   it('authenticates conditional metadata reads and changes ETags only with the projection', async () => {

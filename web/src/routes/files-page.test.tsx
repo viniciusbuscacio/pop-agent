@@ -13,7 +13,8 @@ vi.mock('../services/artifacts', () => ({ filesService: { upload: vi.fn(async()=
 vi.mock('../lib/trash-undo', () => ({ useTrashUndo: () => mocks.undo }));
 vi.mock('./shell-header', () => ({ ShellFooter: () => null }));
 vi.mock('../ui/pull-to-refresh', () => ({ PullToRefresh: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
-vi.mock('../ui/file-viewer', () => ({ FileViewer: () => <div data-testid="viewer" /> }));
+vi.mock('../ui/file-viewer', () => ({ FileViewer: (props: { name: string; onNext?: () => void; onPrevious?: () => void }) => <div data-testid="viewer" data-name={props.name} data-next={String(props.onNext !== undefined)} data-previous={String(props.onPrevious !== undefined)} onClick={() => props.onNext?.()} /> }));
+vi.mock('../ui/file-thumbnail', () => ({ FileThumbnail: ({ path }: { path: string }) => <span data-testid="thumb" data-path={path} /> }));
 vi.mock('../store/notifications', () => ({ useNotificationsStore: (select: (value: { notify: typeof mocks.notify }) => unknown) => select({ notify: mocks.notify }) }));
 function mount() { return render(<MemoryRouter initialEntries={['/files']}><Routes><Route path="/files/*" element={<FilesPage />} /></Routes></MemoryRouter>); }
 beforeEach(() => {
@@ -208,3 +209,66 @@ it('reconciles metadata without replacing the selected row or resetting its scro
   expect(screen.getByRole('checkbox', { name: 'a.md' })).toHaveProperty('checked', true);
   expect(list.scrollTop).toBe(75);
 });
+
+const PHOTOS = [
+  { name: 'a.png', path: 'a.png', kind: 'file' as const, size: 10, mtime: 't1' },
+  { name: 'b.jpg', path: 'b.jpg', kind: 'file' as const, size: 20, mtime: 't2' },
+  { name: 'notes.md', path: 'notes.md', kind: 'file' as const, size: 5, mtime: 't3' },
+  { name: 'Trip', path: 'Trip', kind: 'dir' as const, size: 0, mtime: '', children: [
+    { name: 'readme.txt', path: 'Trip/readme.txt', kind: 'file' as const, size: 1, mtime: 't4' },
+    { name: 'beach.webp', path: 'Trip/beach.webp', kind: 'file' as const, size: 30, mtime: 't5' },
+  ] },
+  { name: 'Empty', path: 'Empty', kind: 'dir' as const, size: 0, mtime: '', children: [] },
+];
+
+it('starts as a list and remembers the grid on this device', () => {
+  localStorage.removeItem('pop-agent.files-view');
+  useFilesStore.setState({ tree: PHOTOS });
+  const first = mount();
+  expect(screen.queryByTestId('file-tile')).toBeNull();
+  fireEvent.click(screen.getByTestId('files-view-toggle'));
+  expect(screen.getAllByTestId('file-tile')).toHaveLength(3);
+  expect(localStorage.getItem('pop-agent.files-view')).toBe('grid');
+  first.unmount();
+  mount();
+  expect(screen.getAllByTestId('file-tile')).toHaveLength(3);
+  fireEvent.click(screen.getByTestId('files-view-toggle'));
+  expect(screen.queryByTestId('file-tile')).toBeNull();
+  expect(localStorage.getItem('pop-agent.files-view')).toBe('list');
+});
+
+it('shows thumbnails for images only, and a folder wears its first picture', () => {
+  localStorage.setItem('pop-agent.files-view', 'grid');
+  useFilesStore.setState({ tree: PHOTOS });
+  mount();
+  const thumbs = screen.getAllByTestId('thumb').map((thumb) => thumb.getAttribute('data-path'));
+  // Two image files and the cover of Trip; the Markdown file and the empty folder keep their icons.
+  expect(thumbs.sort()).toEqual(['Trip/beach.webp', 'a.png', 'b.jpg']);
+  expect(screen.getAllByTestId('folder-cover')).toHaveLength(2);
+  localStorage.removeItem('pop-agent.files-view');
+});
+
+it('keeps selection working in the grid, from the name and from the picture', () => {
+  localStorage.setItem('pop-agent.files-view', 'grid');
+  useFilesStore.setState({ tree: PHOTOS });
+  mount(); fireEvent.click(screen.getByTestId('files-select'));
+  fireEvent.click(screen.getAllByTestId('file-row')[0]!);
+  fireEvent.click(screen.getAllByTestId('file-tile')[1]!);
+  expect(screen.getByRole('checkbox', { name: 'a.png' })).toHaveProperty('checked', true);
+  expect(screen.getByRole('checkbox', { name: 'b.jpg' })).toHaveProperty('checked', true);
+  expect(screen.queryByTestId('viewer')).toBeNull();
+  localStorage.removeItem('pop-agent.files-view');
+});
+
+it('opens an image with the way to the next one in its folder, and none before the first', () => {
+  useFilesStore.setState({ tree: PHOTOS });
+  mount();
+  fireEvent.doubleClick(screen.getAllByTestId('file-row')[0]!);
+  const viewer = screen.getByTestId('viewer');
+  expect([viewer.getAttribute('data-name'), viewer.getAttribute('data-previous'), viewer.getAttribute('data-next')]).toEqual(['a.png', 'false', 'true']);
+  fireEvent.click(viewer);
+  const second = screen.getByTestId('viewer');
+  // b.jpg is the last image: the Markdown file after it is not part of the walk.
+  expect([second.getAttribute('data-name'), second.getAttribute('data-previous'), second.getAttribute('data-next')]).toEqual(['b.jpg', 'true', 'false']);
+});
+

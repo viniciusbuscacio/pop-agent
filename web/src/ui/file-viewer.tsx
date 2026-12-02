@@ -10,6 +10,9 @@ export interface FileViewerProps {
   name: string;
   onClose: () => void;
   onSaved?: () => void;
+  /** Present when there is another image before or after this one in its folder. */
+  onPrevious?: () => void;
+  onNext?: () => void;
 }
 
 type Preview = { kind: 'text'; content: string; revision: string } | { kind: 'frame'; url: string } | { kind: 'image'; url: string } | { kind: 'html'; content: string };
@@ -31,7 +34,7 @@ function isTextFile(name: string): boolean {
  * family and device font-size setting. Other browser-viewable formats retain
  * the isolated frame they need (PDF, media and images).
  */
-export function FileViewer({ path, name, onClose, onSaved }: FileViewerProps) {
+export function FileViewer({ path, name, onClose, onSaved, onPrevious, onNext }: FileViewerProps) {
   const [preview, setPreview] = useState<Preview>();
   const [source, setSource] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -104,6 +107,10 @@ export function FileViewer({ path, name, onClose, onSaved }: FileViewerProps) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); if (editing) cancelEdit(); else close(); }
+      // The arrows walk through the folder's images; text being edited keeps them.
+      if (editing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === 'ArrowLeft' && onPrevious !== undefined) { event.preventDefault(); onPrevious(); }
+      if (event.key === 'ArrowRight' && onNext !== undefined) { event.preventDefault(); onNext(); }
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
@@ -124,6 +131,10 @@ export function FileViewer({ path, name, onClose, onSaved }: FileViewerProps) {
     >
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[var(--border)] bg-[var(--panel-bg)] px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <strong className="min-w-0 flex-1 truncate text-sm">{name}</strong>
+        {onPrevious !== undefined || onNext !== undefined ? <>
+          <Button type="button" variant="ghost" size="sm" data-testid="file-previous" disabled={onPrevious === undefined} onClick={onPrevious}>{t('files.previousImage')}</Button>
+          <Button type="button" variant="ghost" size="sm" data-testid="file-next" disabled={onNext === undefined} onClick={onNext}>{t('files.nextImage')}</Button>
+        </> : null}
         {preview?.kind === 'html' ? <Button type="button" variant="ghost" size="sm" onClick={() => setSource(value => !value)}>{t(source ? 'files.preview' : 'files.source')}</Button> : null}
         {!editing ? <Button type="button" variant="ghost" size="sm" onClick={() => { void filesService.link(path).then(saveFromLink).catch(() => { setFailed(true); }); }}>{t('files.download')}</Button> : null}
         {name.toLowerCase().endsWith('.pdf') ? <Button type="button" variant="ghost" size="sm" onClick={() => viewFromLink(filesService.viewUrl(path))}>{t('files.openInBrowser')}</Button> : null}

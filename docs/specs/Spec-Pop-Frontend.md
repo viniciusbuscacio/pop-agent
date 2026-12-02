@@ -676,9 +676,10 @@ Normative rules:
   seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
-- **Working cue.** After 4 seconds with nothing said — since the request, or
-  since the last sentence of an answer still being written — the call says
-  "one moment" once, in the owner language. It is not repeated for
+- **Working cue.** When a spoken request has heard nothing at all for 8
+  seconds, the call says "one moment" once, in the owner language. Once
+  anything was said for the request — usually the model announcing what it is
+  about to do — the cue stays quiet, however long the work takes. It is not repeated for
   the same wait, and a confirmation notice replaces it.
 - **Privacy.** Pop Agent records no call audio. Microphone audio and the text of
   spoken answers go to OpenAI regardless of which provider serves the chat;
@@ -760,6 +761,18 @@ The Files UI:
   session, never by unauthenticated navigation or a token in the URL;
 - renders image/PDF previews through local object URLs and revokes them on
   close, path change or discarded late loads;
+- shows a folder as a list (the default) or as a grid of tiles; the choice is
+  remembered per device, and search results are always a list;
+- in the grid, shows a thumbnail for PNG, JPEG, WebP, GIF and AVIF files and an
+  icon for everything else, and a folder wears the first such image directly
+  inside it; thumbnails come from `GET /files/thumbnail`, load only near the
+  viewport, at most four at a time, and are kept in memory only (at most 240,
+  dropped on session change) -- the grid never downloads an original;
+- keeps the same gestures in both views: the tile is inert presentation, so a
+  tap, a long press and a context menu reach the row exactly as in the list;
+- offers Previous and Next in the viewer, and the left/right arrow keys, to
+  walk the images of the folder the open image is in (its real folder, also
+  when it was opened from a search);
 - treats hidden metadata and path-jail decisions as server policy.
 
 The detailed Files layout, retention, provenance and backup rules live in the

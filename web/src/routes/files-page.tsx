@@ -27,6 +27,8 @@ import { Button, Checkbox, FileInput, MenuItem, SearchField, Select, Pressable, 
 import { Breadcrumb } from '../ui/breadcrumb';
 import { PullToRefresh } from '../ui/pull-to-refresh';
 import { FileViewer } from '../ui/file-viewer';
+import { FileThumbnail } from '../ui/file-thumbnail';
+import { isThumbnailImage } from '../lib/image-files';
 import { SidebarNav } from './sidebar-nav';
 import { ShellFooter } from './shell-header';
 
@@ -41,6 +43,22 @@ import { ShellFooter } from './shell-header';
  * with its full path. On a phone the search box sits on its own full-width
  * line so the buttons do not crush it.
  */
+const VIEW_KEY = 'pop-agent.files-view';
+
+/** List or grid, remembered on this device like the theme. */
+function storedGrid(): boolean {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'grid';
+  } catch {
+    return false;
+  }
+}
+
+function parentOf(path: string): string {
+  const cut = path.lastIndexOf('/');
+  return cut === -1 ? '' : path.slice(0, cut);
+}
+
 export function FilesPage() {
   const currentPath = (useParams()['*'] ?? '').replace(/\/+$/, '');
   const navigate = useNavigate();
@@ -76,6 +94,16 @@ export function FilesPage() {
   const [uploadFailures, setUploadFailures] = useState<UploadFailure[]>([]);
   const [dragging, setDragging] = useState(false);
   const [viewing, setViewing] = useState<{ path: string; name: string }>();
+  const [grid, setGrid] = useState(storedGrid);
+  function toggleGrid(): void {
+    const next = !grid;
+    setGrid(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next ? 'grid' : 'list');
+    } catch {
+      // Without storage the choice lasts for this visit.
+    }
+  }
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
   const uploadController = useRef<AbortController | undefined>(undefined);
@@ -154,6 +182,22 @@ export function FilesPage() {
         event.preventDefault(); openItem(path, folder);
       },
     };
+  }
+
+  /**
+   * Previous and next walk the images of the folder the open image is in --
+   * its real folder, which is not the one on screen when it was opened from a
+   * search.
+   */
+  function viewerNavigation(): { onPrevious?: () => void; onNext?: () => void } {
+    if (viewing === undefined || !isThumbnailImage(viewing.name)) return {};
+    const images = childrenOf(tree ?? [], parentOf(viewing.path)).filter((node) => node.kind === 'file' && isThumbnailImage(node.name));
+    const at = images.findIndex((node) => node.path === viewing.path);
+    if (at === -1 || images.length < 2) return {};
+    const go = (node: FileNodeDTO | undefined) => node === undefined ? undefined : () => setViewing({ path: node.path, name: node.name });
+    const previous = go(images[at - 1]);
+    const next = go(images[at + 1]);
+    return { ...(previous === undefined ? {} : { onPrevious: previous }), ...(next === undefined ? {} : { onNext: next }) };
   }
 
   function openItem(path: string, folder: boolean): void {
@@ -497,13 +541,21 @@ export function FilesPage() {
   // long before they do on a desktop.
   const CRUMB_LIMIT = useMediaQuery(MD_BREAKPOINT) ? 7 : 4;
 
+  // The grid is a view of a folder; search results stay a list, where the
+  // path under each name is what tells two matches apart.
+  const tiles = grid && !searching;
+  const tileList = 'grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1 px-2 pb-2';
+  function coverOf(folder: FileNodeDTO): FileNodeDTO | undefined {
+    return folder.children?.find((child) => child.kind === 'file' && isThumbnailImage(child.name));
+  }
+
   // A folder row of the open folder's list. No indent and no expander: this
   // pane shows one level, the same way it shows its files, and the sidebar is
   // where a folder opens in place (Vinicius, 03/08).
   function renderFolder(folder: FileNodeDTO) {
     return (
       <li key={folder.path} className="relative select-none" {...selectionGesture(folder.path, true)}>
-        <div className="flex items-center gap-2 px-4 py-2.5 hover:bg-[var(--hover-overlay)]">
+        <div className={tiles ? 'relative flex flex-col gap-1 rounded-[var(--radius-control)] p-2 hover:bg-[var(--hover-overlay)]' : 'flex items-center gap-2 px-4 py-2.5 hover:bg-[var(--hover-overlay)]'}>
           {selecting ? (
             // Same as a file row: the folder's name is the only label the
             // checkbox can carry.
@@ -513,18 +565,27 @@ export function FilesPage() {
               disabled={deleting}
               checked={selectedFolders.has(folder.path)}
               onChange={() => toggleFolderSelected(folder.path)}
+              className={tiles ? 'absolute top-3 left-3 z-[1]' : ''}
             />
-          ) : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
+          ) : tiles ? null : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
           <Pressable
             type="button"
             data-testid="folder-row"
             onClick={(event) => activateRow(event, folder.path, true)}
             onKeyDown={(event) => rowKey(event, folder.path, true)}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            className={tiles ? 'flex min-w-0 flex-col gap-1.5 text-left' : 'flex min-w-0 flex-1 items-center gap-2 text-left'}
           >
-            <FolderIcon />
+            {tiles ? (
+              // The folder wears one of its own pictures, so a folder of
+              // attachments is recognisable without being opened.
+              <span data-testid="folder-cover" className="block aspect-square w-full overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--panel-bg)]">
+                {coverOf(folder) === undefined
+                  ? <span className="flex h-full w-full items-center justify-center text-[var(--muted)]"><FolderIcon /></span>
+                  : <FileThumbnail path={coverOf(folder)!.path} version={`${coverOf(folder)!.mtime}:${String(coverOf(folder)!.size)}`} fallback={<FolderIcon />} />}
+              </span>
+            ) : <FolderIcon />}
             <span className="truncate text-sm font-medium">{folder.name}</span>
-            <span className="ml-auto shrink-0 text-xs text-[var(--muted)]">
+            <span className={tiles ? 'text-xs text-[var(--muted)]' : 'ml-auto shrink-0 text-xs text-[var(--muted)]'}>
               {t('files.count', { count: fileCount(folder) })}
             </span>
           </Pressable>
@@ -534,7 +595,7 @@ export function FilesPage() {
             aria-label={t('files.folderMenu')}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {setAnchor(menuAnchor(event));setMenuFor((v) => (v === folder.path ? undefined : folder.path));}}
-            className="shrink-0 rounded px-2 text-[var(--muted)] hover:bg-[var(--hover-overlay)]"
+            className={tiles ? 'absolute top-3 right-3 z-[1] rounded bg-[var(--panel-bg)] px-2 text-[var(--muted)] hover:bg-[var(--panel-hover)]' : 'shrink-0 rounded px-2 text-[var(--muted)] hover:bg-[var(--hover-overlay)]'}
           >
             ⋯
           </Pressable>
@@ -755,6 +816,11 @@ export function FilesPage() {
             <TrashIcon />
             {t(selectedCount > 0 ? 'shell.delete' : 'trash.title')}
           </Button>
+          {!searching ? (
+            <Button type="button" variant="ghost" size="sm" className="shrink-0" data-testid="files-view-toggle" aria-pressed={grid} onClick={toggleGrid}>
+              {t(grid ? 'files.viewList' : 'files.viewGrid')}
+            </Button>
+          ) : null}
           {!searching ? <div className="w-40 shrink-0">
             <Button type="button" variant="ghost" size="sm" className="w-full" data-testid="files-select" disabled={deleting || listing.length === 0 || (selecting && allSelected)} onClick={() => {
               if (!selecting) startSelection();
@@ -964,7 +1030,7 @@ export function FilesPage() {
         ) : (
           <>
             {rootFolders.length > 0 ? (
-              <ul data-testid="folder-list">
+              <ul data-testid="folder-list" className={tiles ? tileList : undefined}>
                 {rootFolders.map((folder) => renderFolder(folder))}
               </ul>
             ) : null}
@@ -977,13 +1043,27 @@ export function FilesPage() {
                 <p className="text-xs text-[var(--muted)]">{t('files.emptyCta')}</p>
               </div>
             ) : (
-              <ul data-testid="all-artifacts">
+              <ul data-testid="all-artifacts" className={tiles ? tileList : undefined}>
                 {visibleFiles.map((file) => (
                   <li key={file.path} className="relative select-none" {...selectionGesture(file.path)}>
                     <div
                       data-testid="artifact-row"
-                      className="flex w-full items-center gap-2 px-4 py-2.5 hover:bg-[var(--hover-overlay)]"
+                      className={tiles ? 'relative flex w-full flex-col gap-1.5 rounded-[var(--radius-control)] p-2 hover:bg-[var(--hover-overlay)]' : 'flex w-full items-center gap-2 px-4 py-2.5 hover:bg-[var(--hover-overlay)]'}
                     >
+                      {tiles ? (
+                        // Presentation only: the name below is the control. A
+                        // tap here reaches the row, which treats it like a tap
+                        // on the name.
+                        <span
+                          role="presentation"
+                          data-testid="file-tile"
+                          className="block aspect-square w-full overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--panel-bg)]"
+                        >
+                          {isThumbnailImage(file.name)
+                            ? <FileThumbnail path={file.path} version={`${file.mtime}:${String(file.size)}`} fallback={<FileIcon />} />
+                            : <span className="flex h-full w-full items-center justify-center text-[var(--muted)]"><FileIcon /></span>}
+                        </span>
+                      ) : null}
                       {selecting ? (
                         // A row selector has no visible label of its own, so the
                         // file's name is the only name it can carry.
@@ -993,8 +1073,9 @@ export function FilesPage() {
                           disabled={deleting}
                           checked={selected.has(file.path)}
                           onChange={() => toggleSelected(file.path)}
+                          className={tiles ? 'absolute top-3 left-3 z-[1]' : ''}
                         />
-                      ) : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                      ) : tiles ? null : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
                           <Pressable type="button" data-testid="file-row" className="min-w-0 flex-1 truncate text-left text-sm font-medium" onClick={(event) => activateRow(event, file.path, false)} onKeyDown={(event) => rowKey(event, file.path, false)}>{file.name}</Pressable>
@@ -1044,6 +1125,7 @@ export function FilesPage() {
           path={viewing.path}
           name={viewing.name}
           onClose={() => setViewing(undefined)}
+          {...viewerNavigation()}
         />
       )}
     </div>
@@ -1051,6 +1133,16 @@ export function FilesPage() {
 }
 
 /** The bin, drawn -- never an emoji (permanent house veto). */
+/** The generic sheet shown for a file that has no picture of its own. */
+function FileIcon() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+    </svg>
+  );
+}
+
 export function TrashIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">

@@ -353,7 +353,7 @@ describe('what Pop Agent answers', () => {
     language = 'pt';
     await startCall();
     say('item-1', 'Procure nos meus arquivos');
-    now += 4_000;
+    now += 8_000;
     ticks[0]?.();
     expect(gateway.session.spoken).toEqual(['Um momento.']);
     gateway.emit({ kind: 'listening' });
@@ -482,7 +482,7 @@ describe('an answer spoken while it is written', () => {
     expect(gateway.session.spoken).toEqual(['First part of a long answer.']);
   });
 
-  it('says "one moment" only after a silence, counted from the last thing said', async () => {
+  it('never follows a spoken sentence with "one moment"', async () => {
     language = 'pt';
     await startCall();
     say('item-1', 'Procure');
@@ -490,11 +490,10 @@ describe('an answer spoken while it is written', () => {
     delta('Vou procurar agora. ');
     now += 1_000;
     ticks[0]?.();
-    // Four seconds since the request, but something was just said.
     expect(gateway.session.spoken).toEqual(['Vou procurar agora.']);
-    now += 4_000;
+    now += 30_000;
     ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Vou procurar agora.', 'Um momento.']);
+    expect(gateway.session.spoken).toEqual(['Vou procurar agora.']);
   });
 });
 
@@ -519,16 +518,39 @@ describe('Stop', () => {
 });
 
 describe('the working cue', () => {
-  it('says one moment, once, when an answer takes more than a few seconds', async () => {
+  it('says one moment, once, when nothing at all has been said for eight seconds', async () => {
     language = 'pt';
     await startCall();
     say('item-1', 'Procure nos meus arquivos');
-    now += 3_000;
+    now += 7_000;
     ticks[0]?.();
     expect(gateway.session.spoken).toEqual([]);
     now += 1_000;
     ticks[0]?.();
+    now += 20_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Um momento.']);
+  });
+
+  it('stays quiet once the model has announced what it is doing, however long the tool takes', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Procure nos meus arquivos');
+    runEvent({ kind: 'delta', chatId: CHAT, runId: 'run-1', seq: 0, text: 'Vou verificar seus arquivos' });
+    runEvent({ kind: 'tool', chatId: CHAT, runId: 'run-1', seq: 1, name: 'files_search', status: 'start', detail: '' });
+    now += 60_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Vou verificar seus arquivos.']);
+  });
+
+  it('counts the silence from the request, not from a later sound of the owner', async () => {
+    language = 'pt';
+    await startCall();
+    say('item-1', 'Procure nos meus arquivos');
     now += 5_000;
+    gateway.emit({ kind: 'speech-started' });
+    say('item-2', 'Hum.');
+    now += 3_000;
     ticks[0]?.();
     expect(gateway.session.spoken).toEqual(['Um momento.']);
   });
@@ -546,7 +568,10 @@ describe('the working cue', () => {
 
     nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
     say('item-2', 'Now the slow one');
-    now += 4_000;
+    now += 7_000;
+    ticks[0]?.();
+    expect(gateway.session.spoken).toEqual(['Hello.']);
+    now += 1_000;
     ticks[0]?.();
     expect(gateway.session.spoken).toEqual(['Hello.', 'One moment.']);
   });
