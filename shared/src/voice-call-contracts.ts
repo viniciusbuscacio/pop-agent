@@ -32,6 +32,18 @@ export interface VoiceCallStartRequest {
   playoutDelayMs?: number;
 }
 
+/**
+ * The call's microphone closed or opened on the server: it is closed from the
+ * first word of an answer to its last. Like `AppearanceChangeEvent`, it is
+ * deliberately not part of `StreamEvent`, which is compiled into the terminal
+ * client; only clients that can be on a call receive it.
+ */
+export interface VoiceCallMicrophoneEvent {
+  kind: 'voice-call-microphone';
+  callId: string;
+  open: boolean;
+}
+
 export interface VoiceCallStartResponse {
   call: VoiceCallDTO;
   /** The provider's SDP answer, applied as the remote description. */

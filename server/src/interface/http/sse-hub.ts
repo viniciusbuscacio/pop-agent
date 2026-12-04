@@ -1,4 +1,4 @@
-import { APPEARANCE_EVENT_VERSION, EVENT_STREAM_VERSION, type AppearanceChangeEvent, type StreamEvent } from '@pop-agent/shared';
+import { APPEARANCE_EVENT_VERSION, EVENT_STREAM_VERSION, type AppearanceChangeEvent, type StreamEvent, type VoiceCallMicrophoneEvent } from '@pop-agent/shared';
 import type { EventSink, RunEvent } from '../../application/ports/event-sink.js';
 import { randomUUID } from 'node:crypto';
 
@@ -58,9 +58,10 @@ export class SseHub implements EventSink {
 }
 
 /** New additive event kinds are withheld from legacy cached web bundles. */
-function minimumEventVersion(event: StreamEvent | AppearanceChangeEvent): number {
-  // Only a client that reports an appearance asks for this version.
-  if (event.kind === 'appearance-change') return APPEARANCE_EVENT_VERSION;
+function minimumEventVersion(event: StreamEvent | AppearanceChangeEvent | VoiceCallMicrophoneEvent): number {
+  // Only a client that reports an appearance asks for this version, and only
+  // such a client can be on a voice call.
+  if (event.kind === 'appearance-change' || event.kind === 'voice-call-microphone') return APPEARANCE_EVENT_VERSION;
   if (event.kind === 'resources-changed') return 3;
   return event.kind === 'chat-archived-changed' || event.kind === 'chat-model-changed' ? 2 : 1;
 }
@@ -70,7 +71,7 @@ function minimumEventVersion(event: StreamEvent | AppearanceChangeEvent): number
  * means the day one of them changes, the compiler says so here instead of the
  * frontend discovering it at runtime.
  */
-export function toStreamEvent(event: RunEvent): StreamEvent | AppearanceChangeEvent {
+export function toStreamEvent(event: RunEvent): StreamEvent | AppearanceChangeEvent | VoiceCallMicrophoneEvent {
   switch (event.kind) {
     case 'resources-changed': return { kind: 'resources-changed', keys: [...event.keys] };
     case 'chat-created':
@@ -118,6 +119,8 @@ export function toStreamEvent(event: RunEvent): StreamEvent | AppearanceChangeEv
         ...(event.theme === undefined ? {} : { theme: event.theme }),
         ...(event.mode === undefined ? {} : { mode: event.mode }),
       };
+    case 'voice-call-microphone':
+      return { kind: 'voice-call-microphone', callId: event.callId, open: event.open };
     case 'delta':
       return {
         kind: 'delta',

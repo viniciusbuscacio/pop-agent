@@ -17,7 +17,7 @@ function show(chatId = CHAT) {
 beforeEach(() => {
   hangUp.mockClear();
   toggleMuted.mockClear();
-  useVoiceCallStore.setState({ status: 'idle', chatId: undefined, callId: undefined, muted: false, speaking: false, startedAt: undefined, hangUp, toggleMuted });
+  useVoiceCallStore.setState({ status: 'idle', chatId: undefined, callId: undefined, muted: false, listening: true, speaking: false, startedAt: undefined, hangUp, toggleMuted });
 });
 afterEach(cleanup);
 
@@ -59,6 +59,17 @@ describe('VoiceCallBar', () => {
     await userEvent.click(mute);
     expect(toggleMuted).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('voice-call-chat')).toBeNull();
+  });
+
+  it('offers to unmute while the call is answering, without saying more', async () => {
+    useVoiceCallStore.setState({ status: 'active', chatId: CHAT, callId: 'call-1', startedAt: Date.now(), listening: false });
+    show();
+    expect(screen.getByTestId('voice-call-status').textContent).toBe('On a call');
+    const mute = screen.getByTestId('voice-call-mute');
+    expect(mute.textContent).toBe('Unmute');
+    expect(mute.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(mute);
+    expect(toggleMuted).toHaveBeenCalledTimes(1);
   });
 
   it('says muted and offers to unmute', () => {

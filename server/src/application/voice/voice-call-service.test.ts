@@ -21,6 +21,11 @@ class FakeSession implements VoiceCallSession {
   speak(text: string): void {
     this.spoken.push(text);
   }
+  /** Every answer to "is more coming?", in order. */
+  holds: boolean[] = [];
+  hold(more: boolean): void {
+    this.holds.push(more);
+  }
   /** Whether an answer is playing, as the real session would know. */
   playing = false;
   stopSpeaking(): boolean {
@@ -89,6 +94,7 @@ let reports: VoiceCallReport[];
 let language: string | undefined;
 let service: VoiceCallService;
 let limits: { maxMs: number; idleMs: number; endOfTurnMs: number };
+let microphone: [string, boolean][];
 
 beforeEach(() => {
   gateway = new FakeGateway();
@@ -103,6 +109,7 @@ beforeEach(() => {
   enqueueOk = true;
   live = undefined;
   reports = [];
+  microphone = [];
   language = 'en';
   limits = { maxMs: 60_000, idleMs: 20_000, endOfTurnMs: 0 };
   service = new VoiceCallService({
@@ -132,6 +139,7 @@ beforeEach(() => {
     },
     language: () => language,
     report: (report) => reports.push(report),
+    microphone: (callId, open) => microphone.push([callId, open]),
     limits,
   });
 });
@@ -768,5 +776,95 @@ describe('the time limit across a reconnection', () => {
     ticks.at(-1)!();
     await Promise.resolve();
     expect(reports.at(-1)?.reason).toBe('max_duration');
+  });
+});
+
+describe('the microphone during an answer', () => {
+  const write = (text: string): void => {
+    runEvent({ kind: 'delta', chatId: CHAT, runId: 'run-1', seq: 1, text });
+    now += 1_000;
+    ticks[0]?.();
+  };
+  const done = (): void => runEvent({ kind: 'done', chatId: CHAT, runId: 'run-1', messageId: 'message-a1' });
+
+  it('is held from the moment an answer is owed until that answer is done', async () => {
+    await startCall();
+    expect(gateway.session.holds).toEqual([]);
+    say('item-1', 'Check my files');
+    expect(gateway.session.holds.at(-1)).toBe(true);
+    write('Let me check. ');
+    // A tool works in silence: still the call's turn.
+    now += 40_000;
+    ticks[0]?.();
+    expect(gateway.session.holds.at(-1)).toBe(true);
+    done();
+    expect(gateway.session.holds.at(-1)).toBe(false);
+  });
+
+  it('is let go when the run fails', async () => {
+    await startCall();
+    say('item-1', 'Check my files');
+    runEvent({ kind: 'error', chatId: CHAT, runId: 'run-1', code: 'failed' });
+    expect(gateway.session.holds.at(-1)).toBe(false);
+  });
+
+  it('is reported to the device once per change', async () => {
+    const id = await startCall();
+    gateway.emit({ kind: 'listening' });
+    gateway.emit({ kind: 'not-listening' });
+    gateway.emit({ kind: 'not-listening' });
+    gateway.emit({ kind: 'listening' });
+    expect(microphone).toEqual([[id, false], [id, true]]);
+  });
+
+  it('opens on Unmute: the answer goes quiet but is not cancelled', async () => {
+    const id = await startCall();
+    say('item-1', 'Tell me a lot');
+    write('First part of a long answer. ');
+    expect(service.listen('call-0000000000000000')).toBe(false);
+    expect(gateway.session.stops).toBe(0);
+    expect(service.listen(id)).toBe(true);
+    expect(gateway.session.stops).toBe(1);
+    expect(gateway.session.holds.at(-1)).toBe(false);
+    write('More that is only for the screen. And more. ');
+    done();
+    expect(gateway.session.spoken).toEqual(['First part of a long answer.']);
+    expect(started).toHaveLength(1);
+  });
+
+  it('opens on Unmute even before the answer said its first word', async () => {
+    const id = await startCall();
+    say('item-1', 'Tell me a lot');
+    service.listen(id);
+    expect(gateway.session.holds.at(-1)).toBe(false);
+    write('Nobody hears this. ');
+    done();
+    expect(gateway.session.spoken).toEqual([]);
+  });
+
+  it('speaks again once the owner says something to the answer they silenced', async () => {
+    const id = await startCall();
+    say('item-1', 'Tell me a lot');
+    write('First part. ');
+    service.listen(id);
+    nextStart = { ok: false, reason: 'run_in_progress' };
+    live = { runId: 'run-1' };
+    say('item-2', 'Only the summary, please');
+    expect(enqueued).toHaveLength(1);
+    write('Still the old answer. ');
+    runEvent({ kind: 'steering-delivered', chatId: CHAT, runId: 'run-1', seq: 2, user: { ...assistant('message-u2', 'Only the summary, please'), role: 'user' } });
+    expect(gateway.session.holds.at(-1)).toBe(true);
+    write('Here is the summary. ');
+    done();
+    expect(gateway.session.spoken).toEqual(['First part.', 'Here is the summary.']);
+    expect(gateway.session.holds.at(-1)).toBe(false);
+  });
+
+  it('starts open on a connection made again', async () => {
+    const id = await startCall();
+    gateway.emit({ kind: 'not-listening' });
+    const again = await service.start({ chatId: CHAT, sdp: 'v=0 offer', resume: id });
+    expect(again.ok).toBe(true);
+    expect(microphone).toEqual([[id, false], [id, true]]);
   });
 });

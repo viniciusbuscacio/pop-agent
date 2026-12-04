@@ -51,6 +51,24 @@ describe('SSE broadcast', () => {
   });
 });
 
+describe('voice call events on the SSE wire', () => {
+  it('sends the call microphone only to clients that can be on a call', () => {
+    const hub = new SseHub();
+    const terminal: string[] = [];
+    const web: string[] = [];
+    hub.subscribe((payload) => terminal.push(payload), 3);
+    hub.subscribe((payload) => web.push(payload), 4);
+    const before = hub.manifest().revisions;
+
+    hub.emit({ kind: 'voice-call-microphone', callId: 'call-1', open: false });
+
+    expect(terminal).toEqual([]);
+    expect(web.map((payload) => JSON.parse(payload))).toEqual([{ kind: 'voice-call-microphone', callId: 'call-1', open: false }]);
+    // Not a change to anything a client keeps: nothing is refetched.
+    expect(hub.manifest().revisions).toEqual(before);
+  });
+});
+
 describe('chat lifecycle events on the SSE wire', () => {
   it('sends a complete list-ready chat when one is created', () => {
     expect(toStreamEvent({ kind: 'chat-created', chatId: chat.id, chat })).toEqual({

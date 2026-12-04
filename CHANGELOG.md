@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- During a voice call the microphone stays closed for the whole answer,
+  including the silences while a task works, so a remark made to someone else
+  no longer becomes a message.
+- The call's Mute control shows Unmute while the microphone is closed for an
+  answer. Unmute makes the voice go quiet and listens, without cancelling the
+  task; Stop still cancels it.
+
 ## 0.4.31 — 2026-12-03
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

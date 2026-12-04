@@ -159,6 +159,8 @@ export interface VoiceCallDeps {
   language: () => string | undefined;
   /** Called once per finished call. Must not throw. */
   report?: (report: VoiceCallReport) => void;
+  /** Called when the call's microphone closes or opens, so the device can show it. Must not throw. */
+  microphone?: (callId: string, open: boolean) => void;
   limits?: { maxMs?: number; idleMs?: number; endOfTurnMs?: number };
 }
 
@@ -173,6 +175,8 @@ interface AnswerSpeech {
   closed: boolean;
   /** Whether the limit cut it, so the call points to the screen. */
   capped: boolean;
+  /** The owner asked for quiet: the rest of this answer is only on the screen. */
+  muted: boolean;
 }
 
 interface ActiveCall {
@@ -191,6 +195,8 @@ interface ActiveCall {
   recentlySpoken: { text: string; at: number }[];
   /** When the microphone last reopened after the call spoke. */
   listeningSince: number | undefined;
+  /** Whether the microphone is open, as last told to the device. */
+  listening: boolean;
   /** What the owner said that is still waiting for the end of their turn. */
   heard: string[];
   /** When the owner last stopped making sound, while something is waiting. */
@@ -342,6 +348,7 @@ export class VoiceCallService {
       seenUtterances: new Set(),
       recentlySpoken: [],
       listeningSince: undefined,
+      listening: true,
       heard: [],
       quietSince: undefined,
       ownerSpeakingSince: undefined,
@@ -398,6 +405,9 @@ export class VoiceCallService {
     call.session = session;
     call.listeningSince = undefined;
     call.ownerSpeakingSince = undefined;
+    // A new session starts with its microphone open.
+    this.setListening(call, true);
+    this.syncHold(call);
     call.lastActivityMs = this.deps.clock.now();
     try {
       await previous.close();
@@ -415,15 +425,32 @@ export class VoiceCallService {
   silence(chatId: string): boolean {
     const call = this.active;
     if (call === undefined || call.info.chatId !== chatId) return false;
-    // The answers being written right now are not spoken any further either.
+    // The answers being written right now are not spoken any further either,
+    // including one that has not produced its first word yet.
+    for (const runId of call.runIds) this.speechOf(call, runId);
     for (const speech of call.streams.values()) {
       speech.closed = true;
+      speech.capped = false;
+      speech.muted = true;
       speech.ready = '';
       speech.readySince = undefined;
     }
     const stopped = call.session.stopSpeaking();
     if (stopped) call.report.interruptions += 1;
+    this.syncHold(call);
     return stopped;
+  }
+
+  /**
+   * Unmute, pressed while the call is answering: the voice goes quiet and the
+   * microphone opens so the owner can speak. Unlike Stop, nothing is
+   * cancelled: the answer keeps being written in the conversation.
+   */
+  listen(callId: string): boolean {
+    const call = this.active;
+    if (call === undefined || call.info.id !== callId) return false;
+    this.silence(call.info.chatId);
+    return true;
   }
 
   /** Ends the audio. Accepted work keeps running in the conversation. */
@@ -450,6 +477,7 @@ export class VoiceCallService {
     if (event.kind === 'run-started') {
       if (event.queuedMessageId !== undefined && call.queuedIds.delete(event.queuedMessageId)) {
         call.runIds.add(event.runId);
+        this.syncHold(call);
       }
       return;
     }
@@ -469,7 +497,12 @@ export class VoiceCallService {
       }
     } else if (event.kind === 'steering-delivered') {
       const speech = call.streams.get(event.runId);
-      if (speech !== undefined) {
+      if (speech?.muted === true) {
+        // The owner asked for quiet and then said something: what the run
+        // answers from here on is a new answer, and is spoken.
+        call.streams.delete(event.runId);
+        this.syncHold(call);
+      } else if (speech !== undefined) {
         this.addSpeech(call, speech, speech.filter.flush());
         this.flushSpeech(call, speech);
       }
@@ -481,6 +514,9 @@ export class VoiceCallService {
     } else if (event.kind === 'done') {
       call.runIds.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
+      // Nothing more is coming after what is said below: the microphone
+      // reopens once it has played.
+      this.syncHold(call);
       const speech = call.streams.get(event.runId);
       if (speech !== undefined) {
         // Spoken as it was written: only the last sentence is left to say.
@@ -506,6 +542,7 @@ export class VoiceCallService {
       call.runIds.delete(event.runId);
       call.streams.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
+      this.syncHold(call);
       // The owner stopped it; saying so would only talk over them.
       if (event.code !== 'aborted') this.say(call, this.phrase('failed'));
     }
@@ -524,10 +561,13 @@ export class VoiceCallService {
     } else if (event.kind === 'speech-stopped') {
       call.ownerSpeakingSince = undefined;
       call.quietSince = now;
+    } else if (event.kind === 'not-listening') {
+      this.setListening(call, false);
     } else if (event.kind === 'listening') {
       call.listeningSince = now;
       // The microphone was closed meanwhile: whatever began then never ended.
       call.ownerSpeakingSince = undefined;
+      this.setListening(call, true);
     } else if (event.kind === 'spoken') {
       call.lastActivityMs = now;
       if (event.completed) call.report.spoken += 1;
@@ -607,6 +647,7 @@ export class VoiceCallService {
     const result = this.deps.runs.startRun(call.info.chatId, text, [], { ...call.origin, executionMode });
     if (result.ok) {
       call.runIds.add(result.runId);
+      this.syncHold(call);
       return;
     }
     if (result.reason === 'llm_stopped') {
@@ -633,12 +674,36 @@ export class VoiceCallService {
     // Steering joins the run already in flight, so that run's answer is ours too.
     const live = this.deps.runs.liveRun(call.info.chatId);
     if (live !== undefined) call.runIds.add(live.runId);
+    this.syncHold(call);
+  }
+
+  /**
+   * From the first word of an answer to its last, the microphone stays
+   * closed: the silence while a tool works is still the call's turn. An
+   * answer the owner silenced no longer holds it.
+   */
+  private syncHold(call: ActiveCall): void {
+    let more = false;
+    for (const runId of call.runIds) {
+      if (call.streams.get(runId)?.muted !== true) more = true;
+    }
+    call.session.hold(more);
+  }
+
+  private setListening(call: ActiveCall, open: boolean): void {
+    if (call.listening === open) return;
+    call.listening = open;
+    try {
+      this.deps.microphone?.(call.info.id, open);
+    } catch {
+      // Showing the microphone must never break a call.
+    }
   }
 
   private speechOf(call: ActiveCall, runId: string): AnswerSpeech {
     let speech = call.streams.get(runId);
     if (speech === undefined) {
-      speech = { filter: new SpeechStream(), ready: '', readySince: undefined, spokenChars: 0, closed: false, capped: false };
+      speech = { filter: new SpeechStream(), ready: '', readySince: undefined, spokenChars: 0, closed: false, capped: false, muted: false };
       call.streams.set(runId, speech);
     }
     return speech;

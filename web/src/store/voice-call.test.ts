@@ -8,6 +8,7 @@ const state = vi.fn();
 const connect = vi.fn();
 const end = vi.fn();
 const silence = vi.fn();
+const listen = vi.fn();
 const sounds = { ring: vi.fn(), stopRing: vi.fn(), connected: vi.fn(), ended: vi.fn() };
 vi.mock('../services/call-sounds', () => ({ callSounds: { ring: () => { sounds.ring(); return sounds.stopRing; }, connected: () => sounds.connected(), ended: () => sounds.ended() } }));
 
@@ -17,6 +18,7 @@ vi.mock('../services/voice-call', async (original) => ({
     state: () => state() as Promise<unknown>,
     connect: (chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void, reconnect: unknown) => connect(chatId, onEnded, onSpeaking, reconnect) as Promise<unknown>,
     silence: (chatId: string) => silence(chatId) as Promise<unknown>,
+    listen: (callId: string) => listen(callId) as Promise<unknown>,
     end: (callId: string) => end(callId) as Promise<unknown>,
   },
 }));
@@ -42,6 +44,7 @@ beforeEach(async () => {
   state.mockReset().mockResolvedValue({ available: true, call: null });
   end.mockReset().mockResolvedValue(undefined);
   silence.mockReset().mockResolvedValue(undefined);
+  listen.mockReset().mockResolvedValue(undefined);
   connect.mockReset().mockImplementation((_chatId: string, onEnded: () => void, onSpeaking: (speaking: boolean) => void, handlers: typeof reconnect) => {
     reconnect = handlers;
     ended = onEnded;
@@ -116,6 +119,47 @@ describe('voice call store', () => {
     expect(useVoiceCallStore.getState().muted).toBe(true);
     useVoiceCallStore.getState().toggleMuted();
     expect(setMuted).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shows the microphone the server closed, and Unmute asks the call to listen', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    expect(useVoiceCallStore.getState().listening).toBe(true);
+    useVoiceCallStore.getState().microphoneChanged('call-other', false);
+    expect(useVoiceCallStore.getState().listening).toBe(true);
+    useVoiceCallStore.getState().microphoneChanged('call-1', false);
+    expect(useVoiceCallStore.getState().listening).toBe(false);
+
+    useVoiceCallStore.getState().toggleMuted();
+    expect(listen).toHaveBeenCalledWith('call-1');
+    expect(setMuted).toHaveBeenLastCalledWith(false);
+    // Shown as open at once, and nothing was cancelled.
+    expect(useVoiceCallStore.getState()).toMatchObject({ muted: false, listening: true });
+    expect(silence).not.toHaveBeenCalled();
+  });
+
+  it('opens by itself when the answer ends, but never undoes a mute the owner chose', async () => {
+    await useVoiceCallStore.getState().start(CHAT);
+    useVoiceCallStore.getState().microphoneChanged('call-1', false);
+    useVoiceCallStore.getState().microphoneChanged('call-1', true);
+    expect(useVoiceCallStore.getState()).toMatchObject({ muted: false, listening: true });
+
+    useVoiceCallStore.getState().toggleMuted();
+    useVoiceCallStore.getState().microphoneChanged('call-1', false);
+    useVoiceCallStore.getState().microphoneChanged('call-1', true);
+    expect(useVoiceCallStore.getState().muted).toBe(true);
+    // With the server already listening, unmuting is local.
+    useVoiceCallStore.getState().toggleMuted();
+    expect(useVoiceCallStore.getState().muted).toBe(false);
+    expect(listen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the call when the request to listen cannot reach the server', async () => {
+    listen.mockRejectedValue(new Error('offline'));
+    await useVoiceCallStore.getState().start(CHAT);
+    useVoiceCallStore.getState().microphoneChanged('call-1', false);
+    useVoiceCallStore.getState().toggleMuted();
+    await Promise.resolve();
+    expect(useVoiceCallStore.getState().status).toBe('active');
   });
 
   it('follows whether the voice is audible, and Stop silences it through the chat', async () => {

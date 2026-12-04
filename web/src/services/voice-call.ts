@@ -78,6 +78,14 @@ export const voiceCallService = {
     await apiRequest<{ stopped: boolean }>(`/chats/${chatId}/stop`, { method: 'POST' });
   },
 
+  /**
+   * Unmute while the call is answering: the voice goes quiet and the server
+   * opens the microphone. Nothing is cancelled.
+   */
+  async listen(callId: string): Promise<void> {
+    await apiRequest<{ listening: boolean }>(`/voice/calls/${callId}/listen`, { method: 'POST' });
+  },
+
   /** Ends the call on the server. Accepted work keeps running in the chat. */
   async end(callId: string): Promise<void> {
     await apiRequest<{ ended: boolean }>(`/voice/calls/${callId}`, { method: 'DELETE' });

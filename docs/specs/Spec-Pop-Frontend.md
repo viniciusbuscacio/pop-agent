@@ -625,16 +625,30 @@ Normative rules:
   transcript on screen is the authority.
 - **Confirmation is never given by voice.** A run that needs approval says so
   and waits for the on-screen confirmation.
-- **Half-duplex.** While the call is speaking, the microphone is closed: the
-  server switches the provider's voice detection off before each text and back
-  on half a second after the last one finishes playing, discarding whatever
-  was captured meanwhile. Nothing said, breathed or echoed during an answer
-  can cut it short or become a message. There is no way to interrupt by
-  talking over it.
+- **Half-duplex.** While the call is answering, the microphone is closed: the
+  server switches the provider's voice detection off before the first text of
+  an answer and back on half a second after the last one finishes playing,
+  discarding whatever was captured meanwhile. It stays closed in the silences
+  between two pieces of the same answer, including while a tool works: a pause
+  in an answer is not the owner's turn, and a remark made to someone else in
+  that pause must not become a message. Nothing said, breathed or echoed
+  during an answer can cut it short or become a message. There is no way to
+  interrupt by talking over it. Until an answer says its first word the
+  microphone stays open, so the owner can still add to what they asked.
+- **Mute follows the microphone.** The server tells the device on the call
+  when the microphone closes and opens (`voice-call-microphone`, sent only to
+  clients that can be on a call). While it is closed the bar's Mute control
+  reads Unmute, exactly as when the owner muted it by hand, with no other
+  wording. Unmute during an answer (`POST /v1/voice/calls/:id/listen`) makes
+  the voice go quiet and opens the microphone; nothing is cancelled, and the
+  rest of that answer is only written in the chat. What the owner says next
+  is spoken to again. A mute the owner chose is never undone by the end of an
+  answer.
 - **Stop interrupts.** During a call the composer's Stop, and Stop in Add, are
   offered while the voice is audible as well as while a run is working. Stop
   cancels the run if one is working and silences what is being said, queued
-  speech included; the microphone reopens. `POST /v1/chats/:id/stop` does both
+  speech included; the microphone reopens. Unmute is the other half: it
+  silences the voice and leaves the run working. `POST /v1/chats/:id/stop` does both
   on the server, so Stop on any device has the same effect.
 - **One text at a time.** The next text is sent to the provider only when the
   previous one has finished playing, and it carries everything that became

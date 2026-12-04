@@ -28,6 +28,7 @@ class FakeGateway implements VoiceCallGateway {
     return Promise.resolve({
       sdpAnswer: 'v=0 answer',
       speak: () => undefined,
+      hold: () => undefined,
       stopSpeaking: () => false,
       close: () => {
         this.closes += 1;
@@ -186,6 +187,14 @@ describe('/v1/voice/calls', () => {
     expect(await (await app.request(`/v1/voice/calls/${started.call.id}`, { method: 'DELETE' })).json()).toEqual({ ended: true });
     expect(gateway.closes).toBe(1);
     expect(await (await app.request('/v1/voice/calls')).json()).toEqual({ available: true, call: null });
+  });
+
+  it('opens the microphone of the call it is asked to, and only that one', async () => {
+    const started = (await (await post({ chatId: CHAT, sdp: OFFER })).json()) as { call: { id: string } };
+    expect(await (await app.request('/v1/voice/calls/call-0000000000000000/listen', { method: 'POST' })).json()).toEqual({ listening: false });
+    expect(await (await app.request(`/v1/voice/calls/${started.call.id}/listen`, { method: 'POST' })).json()).toEqual({ listening: true });
+    // Nothing was ended or cancelled.
+    expect(gateway.closes).toBe(0);
   });
 
   it('rate limits call starts, and the window reopens', async () => {

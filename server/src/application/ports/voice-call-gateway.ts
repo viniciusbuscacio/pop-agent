@@ -43,6 +43,8 @@ export type VoiceCallEvent =
   | { kind: 'speech-started' }
   /** That sound ended; its transcript, if any, follows. */
   | { kind: 'speech-stopped' }
+  /** The microphone closed: the call is speaking, or about to. */
+  | { kind: 'not-listening' }
   /** The microphone is open again after the call finished speaking. */
   | { kind: 'listening' }
   /** One piece of text finished playing, or was cut short. */
@@ -59,6 +61,12 @@ export interface VoiceCallSession {
    * then is transcribed, and nothing heard then can cut the speech short.
    */
   speak(text: string): void;
+  /**
+   * Whether more of the answer is still to come. While it is, the microphone
+   * does not reopen in the silence between two pieces of speech: a pause in
+   * an answer is not the owner's turn. It never closes an open microphone.
+   */
+  hold(more: boolean): void;
   /** Drops queued speech and cuts off whatever is playing. True when there was something to cut. */
   stopSpeaking(): boolean;
   /** Ends the provider session. Safe to call more than once. */

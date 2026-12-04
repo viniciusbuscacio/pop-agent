@@ -18,7 +18,13 @@ interface VoiceCallState {
   status: 'idle' | 'connecting' | 'active' | 'reconnecting';
   chatId: string | undefined;
   callId: string | undefined;
+  /** The owner switched the microphone off; only the owner switches it back on. */
   muted: boolean;
+  /**
+   * Whether the server is listening. It stops from the first word of an
+   * answer to its last, and the mute control shows that as muted.
+   */
+  listening: boolean;
   /** Whether the call's voice is audible right now; Stop is offered while it is. */
   speaking: boolean;
   /** Epoch milliseconds, for the elapsed clock. */
@@ -28,7 +34,10 @@ interface VoiceCallState {
   hangUp: () => Promise<void>;
   /** Stop: silence what is being said, and cancel the run if one is working. */
   silence: () => Promise<void>;
+  /** Mute when the microphone is live; unmute when it is off, whoever switched it off. */
   toggleMuted: () => void;
+  /** The server closed or opened the microphone of a call. */
+  microphoneChanged: (callId: string, open: boolean) => void;
 }
 
 let connection: VoiceCallConnection | undefined;
@@ -42,7 +51,7 @@ function silenceRing(): void {
   stopRinging = () => undefined;
 }
 
-const IDLE = { status: 'idle', chatId: undefined, callId: undefined, muted: false, speaking: false, startedAt: undefined } as const;
+const IDLE = { status: 'idle', chatId: undefined, callId: undefined, muted: false, listening: true, speaking: false, startedAt: undefined } as const;
 
 function notify(message: string): void {
   useNotificationsStore.getState().notify(message);
@@ -83,7 +92,8 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
         onReconnected: (call) => {
           if (mine !== attempt) return;
           callSounds.connected();
-          set({ status: 'active', callId: call.id });
+          // A connection made again starts with the microphone open.
+          set({ status: 'active', callId: call.id, listening: true });
         },
       });
       if (mine !== attempt) {
@@ -147,9 +157,25 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => ({
   },
 
   toggleMuted: () => {
-    if (get().status !== 'active') return;
-    const muted = !get().muted;
-    connection?.setMuted(muted);
-    set({ muted });
+    const { status, muted, listening, callId } = get();
+    if (status !== 'active') return;
+    if (!muted && listening) {
+      connection?.setMuted(true);
+      set({ muted: true });
+      return;
+    }
+    // Unmute means "I want to speak now", whoever closed the microphone.
+    connection?.setMuted(false);
+    // Shown at once; the server confirms within a moment.
+    set({ muted: false, listening: true });
+    if (listening || callId === undefined) return;
+    // The call is answering: it goes quiet and listens. Nothing is cancelled.
+    void voiceCallService.listen(callId).catch(() => {
+      // Offline: the answer plays out and the microphone opens after it.
+    });
+  },
+
+  microphoneChanged: (callId, open) => {
+    if (get().callId === callId && get().status !== 'idle') set({ listening: open });
   },
 }));

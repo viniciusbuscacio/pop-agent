@@ -873,6 +873,7 @@ const voiceCalls = new VoiceCallService({
   clock: systemClock,
   timer: intervalTimer,
   language: () => ownerLanguage.current(),
+  microphone: (callId, open) => hub.emit({ kind: 'voice-call-microphone', callId, open }),
   // One line per call, with measurements only: never the audio or the words.
   // The call is booked in the usage ledger with an estimated price: published
   // rates times what was measured, or nothing when a rate is not known.

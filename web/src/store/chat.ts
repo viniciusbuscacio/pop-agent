@@ -798,6 +798,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (event.kind === 'local-machines-changed' || event.kind === 'resources-changed') return;
     // Not a chat event and not in the shared union: the theme handles it in main.tsx.
     if ((event as { kind: string }).kind === 'appearance-change') return;
+    // Nor is this one: the voice call store handles it in main.tsx.
+    if ((event as { kind: string }).kind === 'voice-call-microphone') return;
 
     const { chatId, runId } = event;
     const current = get().live[chatId];

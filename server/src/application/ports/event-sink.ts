@@ -24,6 +24,8 @@ export type RunEvent =
   | { kind: 'local-machines-changed' }
   /** One tab, named by `target`, is asked to change its theme or mode. */
   | { kind: 'appearance-change'; target: string; theme?: string; mode?: 'system' | 'light' | 'dark' }
+  /** The voice call's microphone closed or opened; the device on the call shows it. */
+  | { kind: 'voice-call-microphone'; callId: string; open: boolean }
   | { kind: 'delta'; chatId: string; runId: string; seq: number; text: string }
   | { kind: 'thinking'; chatId: string; runId: string; seq: number; text: string }
   | {

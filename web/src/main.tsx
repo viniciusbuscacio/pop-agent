@@ -6,7 +6,8 @@ import { applyFontSize, useFontStore } from './store/font';
 import { applyTheme, PALETTES, useThemeStore } from './store/theme';
 import { tabId } from './services/appearance';
 import { eventStream } from './services/events';
-import type { AppearanceChangeEvent } from '@pop-agent/shared';
+import type { AppearanceChangeEvent, VoiceCallMicrophoneEvent } from '@pop-agent/shared';
+import { useVoiceCallStore } from './store/voice-call';
 import './services/pwa-install';
 import './styles/index.css';
 
@@ -25,6 +26,12 @@ eventStream.subscribe((received) => {
   const theme = PALETTES.find((entry) => entry.id === event.theme)?.id;
   if (theme !== undefined) useThemeStore.getState().setPalette(theme);
   if (event.mode === 'system' || event.mode === 'light' || event.mode === 'dark') useThemeStore.getState().setChoice(event.mode);
+});
+
+// The server closes the call's microphone while it answers; the call bar shows it.
+eventStream.subscribe((received) => {
+  const event = received as unknown as VoiceCallMicrophoneEvent;
+  if (event.kind === 'voice-call-microphone') useVoiceCallStore.getState().microphoneChanged(event.callId, event.open === true);
 });
 
 const container = document.getElementById('root');

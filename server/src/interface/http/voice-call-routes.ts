@@ -99,6 +99,12 @@ export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
     }
   });
 
+  // Unmute while the call is answering: the voice goes quiet and the
+  // microphone opens. Nothing is cancelled; that is the chat's Stop.
+  routes.post('/voice/calls/:id/listen', (c) => {
+    return c.json({ listening: deps.voiceCalls.listen(c.req.param('id')) });
+  });
+
   routes.delete('/voice/calls/:id', async (c) => {
     return c.json({ ended: await deps.voiceCalls.hangUp(c.req.param('id')) });
   });

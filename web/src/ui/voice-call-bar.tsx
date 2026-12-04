@@ -14,6 +14,9 @@ export function VoiceCallBar({ chatId }: { chatId: string }) {
   const status = useVoiceCallStore((state) => state.status);
   const callChatId = useVoiceCallStore((state) => state.chatId);
   const muted = useVoiceCallStore((state) => state.muted);
+  // Off by the owner's hand, or because the call is answering: either way it
+  // is off, and the control offers to switch it on.
+  const micOff = useVoiceCallStore((state) => state.muted || !state.listening);
   const startedAt = useVoiceCallStore((state) => state.startedAt);
   const hangUp = useVoiceCallStore((state) => state.hangUp);
   const toggleMuted = useVoiceCallStore((state) => state.toggleMuted);
@@ -63,8 +66,8 @@ export function VoiceCallBar({ chatId }: { chatId: string }) {
         ) : null}
       </span>
       {status === 'active' ? (
-        <Button type="button" size="sm" variant="ghost" data-testid="voice-call-mute" aria-pressed={muted} onClick={toggleMuted}>
-          {muted ? t('call.unmute') : t('call.mute')}
+        <Button type="button" size="sm" variant="ghost" data-testid="voice-call-mute" aria-pressed={micOff} onClick={toggleMuted}>
+          {micOff ? t('call.unmute') : t('call.mute')}
         </Button>
       ) : null}
       <Button type="button" size="sm" variant="danger" data-testid="voice-call-end" onClick={() => void hangUp()}>

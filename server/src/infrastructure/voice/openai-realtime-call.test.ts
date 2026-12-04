@@ -220,7 +220,7 @@ describe('a call session', () => {
     socket.receive({ type: 'response.created', response: { id: 'resp_1' } });
     socket.receive({ type: 'output_audio_buffer.started' });
     socket.receive(generated(200, 'resp_1'));
-    expect(events).toEqual([{ kind: 'spoken', completed: true, usage: { tokensIn: 90, tokensOut: 260, audioTokensIn: 0, audioTokensOut: 200 } }]);
+    expect(events).toEqual([{ kind: 'not-listening' }, { kind: 'spoken', completed: true, usage: { tokensIn: 90, tokensOut: 260, audioTokensIn: 0, audioTokensOut: 200 } }]);
     // Generated in a moment, but ten seconds of audio are still playing.
     expect(socket.sent).toHaveLength(2);
     socket.receive({ type: 'output_audio_buffer.stopped' });
@@ -238,6 +238,62 @@ describe('a call session', () => {
     expect(socket.sent).toHaveLength(2);
     socket.receive({ type: 'output_audio_buffer.stopped' });
     expect(socket.sent.slice(2)).toEqual([create('Second. Third.')]);
+  });
+
+  it('keeps the microphone closed between two pieces of an answer that is still being written', async () => {
+    const session = await open();
+    vi.useFakeTimers();
+    session.hold(true);
+    // Holding does not close a microphone that is open.
+    expect(socket.sent).toHaveLength(0);
+    session.speak('Let me check.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(40));
+    socket.receive({ type: 'output_audio_buffer.stopped' });
+    vi.advanceTimersByTime(60_000);
+    expect(socket.sent).toEqual([MIC_CLOSED, create('Let me check.')]);
+    session.speak('Here it is.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(40));
+    socket.receive({ type: 'output_audio_buffer.stopped' });
+    expect(socket.sent.slice(2)).toEqual([create('Here it is.')]);
+    // One closing for the whole answer.
+    expect(events.filter((event) => event.kind === 'not-listening')).toHaveLength(1);
+
+    events = [];
+    session.hold(false);
+    vi.advanceTimersByTime(500);
+    expect(socket.sent.slice(3)).toEqual([{ type: 'input_audio_buffer.clear' }, MIC_OPEN]);
+    expect(events).toEqual([{ kind: 'listening' }]);
+  });
+
+  it('stays closed when more of the answer is announced while it was about to reopen', async () => {
+    const session = await open();
+    vi.useFakeTimers();
+    session.speak('One.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    socket.receive(generated(40));
+    socket.receive({ type: 'output_audio_buffer.stopped' });
+    vi.advanceTimersByTime(300);
+    session.hold(true);
+    vi.advanceTimersByTime(5_000);
+    expect(socket.sent).toHaveLength(2);
+    session.hold(false);
+    vi.advanceTimersByTime(500);
+    expect(socket.sent.slice(2)).toEqual([{ type: 'input_audio_buffer.clear' }, MIC_OPEN]);
+  });
+
+  it('opens a held microphone once the speech it was asked to stop is cut', async () => {
+    const session = await open();
+    vi.useFakeTimers();
+    session.hold(true);
+    session.speak('A long answer.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    session.stopSpeaking();
+    session.hold(false);
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    vi.advanceTimersByTime(500);
+    expect(socket.sent.at(-1)).toEqual(MIC_OPEN);
   });
 
   it('reopens the microphone shortly after the last text finishes, discarding what it heard meanwhile', async () => {
@@ -388,7 +444,7 @@ describe('a call session', () => {
     socket.receive({ type: 'error', error: { code: 'response_cancel_not_active' } });
     expect(socket.sent).toHaveLength(2);
     socket.receive({ type: 'error', error: { code: 'invalid_request_error' } });
-    expect(events).toEqual([{ kind: 'spoken', completed: false }]);
+    expect(events).toEqual([{ kind: 'not-listening' }, { kind: 'spoken', completed: false }]);
     expect(socket.sent.at(-1)).toEqual(create('Two.'));
   });
 

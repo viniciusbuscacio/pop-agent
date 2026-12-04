@@ -211,6 +211,8 @@ class RealtimeCallSession implements VoiceCallSession {
   private queue: string[] = [];
   private current: Speaking | undefined;
   private micClosed = false;
+  /** More of the answer is coming: a silence now is a pause, not the end. */
+  private held = false;
   /** The owner started saying something and has not finished: the call waits its turn. */
   private ownerSpeaking = false;
   private floorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -274,6 +276,11 @@ class RealtimeCallSession implements VoiceCallSession {
     this.pump();
   }
 
+  hold(more: boolean): void {
+    this.held = more;
+    if (!more && !this.closed && this.current === undefined && this.queue.length === 0) this.reopenMicSoon();
+  }
+
   stopSpeaking(): boolean {
     const had = this.queue.length > 0 || this.current !== undefined;
     this.queue = [];
@@ -312,7 +319,7 @@ class RealtimeCallSession implements VoiceCallSession {
     // Closing the microphone now would throw away the sentence being said.
     if (this.closed || this.current !== undefined || this.ownerSpeaking) return;
     if (this.queue.length === 0) {
-      this.reopenMicSoon();
+      if (!this.held) this.reopenMicSoon();
       return;
     }
     // Everything that became ready while the last piece played is said in one
@@ -347,13 +354,15 @@ class RealtimeCallSession implements VoiceCallSession {
     if (this.micClosed) return;
     this.micClosed = true;
     this.send({ type: 'session.update', session: { type: 'realtime', audio: { input: { turn_detection: null } } } });
+    this.onEvent({ kind: 'not-listening' });
   }
 
   private reopenMicSoon(): void {
     if (!this.micClosed || this.reopenTimer !== undefined) return;
     this.reopenTimer = setTimeout(() => {
       this.reopenTimer = undefined;
-      if (this.closed || this.current !== undefined) return;
+      // An answer that resumed, or announced more, during the wait keeps the microphone closed.
+      if (this.closed || this.current !== undefined || this.held) return;
       this.micClosed = false;
       // What the microphone picked up meanwhile was the answer itself.
       this.send({ type: 'input_audio_buffer.clear' });
