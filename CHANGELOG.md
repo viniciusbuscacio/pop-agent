@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.31 — 2026-12-03
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Voice calls wait for 3 seconds of silence before treating what was said as
   finished, and join what is said after a pause to think into one message.
