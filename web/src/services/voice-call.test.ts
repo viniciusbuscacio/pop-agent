@@ -38,8 +38,11 @@ function posts(): { resume?: string }[] {
   return request.mock.calls.filter(([path, init]) => path === '/voice/calls' && (init as { method?: string }).method === 'POST').map(([, init]) => (init as { body: { resume?: string } }).body);
 }
 
+let opened: { close(): void }[] = [];
+
 async function open() {
   const connection = await voiceCallService.connect(CHAT, ended, () => undefined, { onReconnecting: reconnecting, onReconnected: reconnected });
+  opened.push(connection);
   peers[0]!.become('connected');
   return connection;
 }
@@ -59,6 +62,9 @@ beforeEach(() => {
       : Promise.resolve({ call: { id: init.body?.resume ?? 'call-1', chatId: CHAT, startedAt: '', endsAt: '' }, sdp: 'v=0 answer' }));
 });
 afterEach(() => {
+  // A call left open would keep listening to the page for the next test.
+  for (const connection of opened) connection.close();
+  opened = [];
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -137,6 +143,54 @@ describe('voiceCallService.connect', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(ended).toHaveBeenCalledTimes(1);
     expect(posts()).toHaveLength(2);
+  });
+
+  it('asks for the screen to stay on again whenever the system took that back', async () => {
+    let requests = 0;
+    const locks: { release: ReturnType<typeof vi.fn>; released?: () => void }[] = [];
+    (navigator as unknown as { wakeLock: unknown }).wakeLock = {
+      request: () => {
+        requests += 1;
+        const lock: (typeof locks)[number] & { addEventListener(type: string, listener: () => void): void } = {
+          release: vi.fn(() => Promise.resolve()),
+          addEventListener: (_type, listener) => { lock.released = listener; },
+        };
+        locks.push(lock);
+        return Promise.resolve(lock);
+      },
+    };
+    const connection = await open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toBe(1);
+
+    // Coming back to the app with the lock still held asks for nothing.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toBe(1);
+
+    // The system released it: it is asked for again.
+    locks[0]!.released?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toBe(2);
+
+    connection.close();
+    expect(locks[1]!.release).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toBe(2);
+  });
+
+  it('asks the browser to hold a second of audio and tells the server, where it can', async () => {
+    await open();
+    expect(posts()[0]).not.toHaveProperty('playoutDelayMs');
+
+    vi.stubGlobal('RTCRtpReceiver', class { jitterBufferTarget = null; static { Object.defineProperty(this.prototype, 'jitterBufferTarget', { value: null, writable: true }); } });
+    request.mockClear();
+    opened.push(await voiceCallService.connect(CHAT, ended));
+    expect(posts()[0]).toMatchObject({ playoutDelayMs: 1_000 });
+    const receiver = { jitterBufferTarget: null as number | null };
+    (peers.at(-1)!.ontrack as (event: unknown) => void)({ receiver, streams: [new MediaStream()], track: {} });
+    expect(receiver.jitterBufferTarget).toBe(1_000);
   });
 
   it('stops reconnecting when the owner hangs up', async () => {

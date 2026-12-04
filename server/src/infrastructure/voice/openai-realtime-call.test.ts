@@ -326,6 +326,26 @@ describe('a call session', () => {
     expect(socket.sent.slice(4)).toEqual([{ type: 'input_audio_buffer.clear' }, MIC_OPEN]);
   });
 
+  it('keeps the microphone closed longer for a device that holds audio before playing it', async () => {
+    const session = await gateway.open({ sdp: 'v=0 offer', playoutDelayMs: 1_000, onEvent: (event) => events.push(event) });
+    vi.useFakeTimers();
+    session.speak('One.');
+    socket.receive({ type: 'output_audio_buffer.started' });
+    expect(session.stopSpeaking()).toBe(true);
+    socket.receive({ type: 'output_audio_buffer.cleared' });
+    vi.advanceTimersByTime(1_499);
+    expect(socket.sent.at(-1)).not.toEqual(MIC_OPEN);
+    vi.advanceTimersByTime(1);
+    expect(socket.sent.at(-1)).toEqual(MIC_OPEN);
+  });
+
+  it('reports when the owner stops making sound', async () => {
+    await open();
+    socket.receive({ type: 'input_audio_buffer.speech_started' });
+    socket.receive({ type: 'input_audio_buffer.speech_stopped' });
+    expect(events).toEqual([{ kind: 'speech-started' }, { kind: 'speech-stopped' }]);
+  });
+
   it('on Stop after generation ended, only clears the playback', async () => {
     const session = await open();
     session.speak('Playing.');

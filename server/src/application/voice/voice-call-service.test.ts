@@ -88,6 +88,7 @@ let live: { runId: string } | undefined;
 let reports: VoiceCallReport[];
 let language: string | undefined;
 let service: VoiceCallService;
+let limits: { maxMs: number; idleMs: number; endOfTurnMs: number };
 
 beforeEach(() => {
   gateway = new FakeGateway();
@@ -103,6 +104,7 @@ beforeEach(() => {
   live = undefined;
   reports = [];
   language = 'en';
+  limits = { maxMs: 60_000, idleMs: 20_000, endOfTurnMs: 0 };
   service = new VoiceCallService({
     gateway,
     chats: { get: (id) => chats.get(id), getMessages: () => messages },
@@ -130,7 +132,7 @@ beforeEach(() => {
     },
     language: () => language,
     report: (report) => reports.push(report),
-    limits: { maxMs: 60_000, idleMs: 20_000 },
+    limits,
   });
 });
 
@@ -352,20 +354,19 @@ describe('what Pop Agent answers', () => {
   it('drops the last words of its own answer still in the room when the microphone reopens', async () => {
     language = 'pt';
     await startCall();
-    say('item-1', 'Procure nos meus arquivos');
-    now += 8_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Um momento.']);
+    say('item-1', 'Apague os arquivos antigos');
+    runEvent({ kind: 'confirm', chatId: CHAT, runId: 'run-1', action: 'bash', detail: 'rm -rf old' });
+    expect(gateway.session.spoken).toEqual(['Isso precisa da sua confirmação na tela.']);
     gateway.emit({ kind: 'listening' });
     now += 800;
-    say('item-2', 'Momento.');
+    say('item-2', 'Na tela.');
     expect(started).toHaveLength(1);
+    expect(enqueued).toHaveLength(0);
 
-    // The same word later is the owner speaking.
+    // The same words later are the owner speaking.
     now += 3_000;
-    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
-    say('item-3', 'Momento.');
-    expect(started.map((entry) => entry.text)).toEqual(['Procure nos meus arquivos', 'Momento.']);
+    say('item-3', 'Na tela.');
+    expect(started.length + enqueued.length).toBe(2);
   });
 
   it('keeps a short real answer given right after the microphone reopens', async () => {
@@ -514,75 +515,6 @@ describe('Stop', () => {
 
   it('does nothing without a call', () => {
     expect(service.silence(CHAT)).toBe(false);
-  });
-});
-
-describe('the working cue', () => {
-  it('says one moment, once, when nothing at all has been said for eight seconds', async () => {
-    language = 'pt';
-    await startCall();
-    say('item-1', 'Procure nos meus arquivos');
-    now += 7_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual([]);
-    now += 1_000;
-    ticks[0]?.();
-    now += 20_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Um momento.']);
-  });
-
-  it('stays quiet once the model has announced what it is doing, however long the tool takes', async () => {
-    language = 'pt';
-    await startCall();
-    say('item-1', 'Procure nos meus arquivos');
-    runEvent({ kind: 'delta', chatId: CHAT, runId: 'run-1', seq: 0, text: 'Vou verificar seus arquivos' });
-    runEvent({ kind: 'tool', chatId: CHAT, runId: 'run-1', seq: 1, name: 'files_search', status: 'start', detail: '' });
-    now += 60_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Vou verificar seus arquivos.']);
-  });
-
-  it('counts the silence from the request, not from a later sound of the owner', async () => {
-    language = 'pt';
-    await startCall();
-    say('item-1', 'Procure nos meus arquivos');
-    now += 5_000;
-    gateway.emit({ kind: 'speech-started' });
-    say('item-2', 'Hum.');
-    now += 3_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Um momento.']);
-  });
-
-  it('stays quiet when the answer is quick, and starts over for the next request', async () => {
-    await startCall();
-    say('item-1', 'Hi');
-    now += 2_000;
-    ticks[0]?.();
-    messages = [assistant('message-a', 'Hello.')];
-    runEvent({ kind: 'done', chatId: CHAT, runId: 'run-1', messageId: 'message-a' });
-    now += 10_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Hello.']);
-
-    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
-    say('item-2', 'Now the slow one');
-    now += 7_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Hello.']);
-    now += 1_000;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['Hello.', 'One moment.']);
-  });
-
-  it('does not add a cue after sending a confirmation to the screen', async () => {
-    await startCall();
-    say('item-1', 'Delete the old files');
-    runEvent({ kind: 'confirm', chatId: CHAT, runId: 'run-1', action: 'bash', detail: 'rm' });
-    now += 60_000 - 1;
-    ticks[0]?.();
-    expect(gateway.session.spoken).toEqual(['This needs your confirmation on the screen.']);
   });
 });
 
@@ -740,5 +672,101 @@ describe('VoiceCallService.start with resume', () => {
     const second = await startCall();
     expect(await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: first })).toEqual({ ok: false, reason: 'call_ended' });
     expect(service.current()?.id).toBe(second);
+  });
+});
+
+describe('waiting for a task', () => {
+  it('says nothing of its own while the task works, however long it takes', async () => {
+    await startCall();
+    say('item-1', 'Search my files');
+    now += 15_000;
+    ticks.at(-1)!();
+    expect(gateway.session.spoken).toEqual([]);
+    expect(service.current()).toBeDefined();
+  });
+});
+
+describe('the end of a turn', () => {
+  function tick(): void {
+    ticks.at(-1)!();
+  }
+
+  it('waits for three seconds of silence before sending what was heard', async () => {
+    limits.endOfTurnMs = 3_000;
+    await startCall();
+    gateway.emit({ kind: 'speech-started' });
+    now += 2_000;
+    gateway.emit({ kind: 'speech-stopped' });
+    now += 500;
+    say('u1', 'I was thinking that');
+    now += 2_000;
+    tick();
+    expect(started).toHaveLength(0);
+    now += 500;
+    tick();
+    expect(started.map((entry) => entry.text)).toEqual(['I was thinking that']);
+  });
+
+  it('joins what is said after a pause to think into one message', async () => {
+    limits.endOfTurnMs = 3_000;
+    await startCall();
+    gateway.emit({ kind: 'speech-started' });
+    gateway.emit({ kind: 'speech-stopped' });
+    say('u1', 'I was thinking that');
+    now += 2_500;
+    gateway.emit({ kind: 'speech-started' });
+    now += 4_000;
+    tick();
+    // Still talking: nothing is sent, however long the sentence is.
+    expect(started).toHaveLength(0);
+    gateway.emit({ kind: 'speech-stopped' });
+    now += 400;
+    say('u2', 'we could leave on Friday.');
+    now += 2_500;
+    tick();
+    expect(started).toHaveLength(0);
+    now += 200;
+    tick();
+    expect(started.map((entry) => entry.text)).toEqual(['I was thinking that we could leave on Friday.']);
+    expect(reports).toHaveLength(0);
+  });
+
+  it('is not held back for ever by a sound that never ends', async () => {
+    limits.endOfTurnMs = 3_000;
+    await startCall();
+    say('u1', 'Hello there.');
+    gateway.emit({ kind: 'speech-started' });
+    now += 19_000;
+    tick();
+    expect(started).toHaveLength(0);
+    now += 1_000;
+    tick();
+    expect(started).toHaveLength(1);
+  });
+
+  it('does not count a call with something still to send as idle', async () => {
+    limits.endOfTurnMs = 30_000;
+    await startCall();
+    say('u1', 'Hello there.');
+    now += 25_000;
+    tick();
+    expect(service.current()).toBeDefined();
+  });
+});
+
+describe('the time limit across a reconnection', () => {
+  it('keeps counting from the first call when the provider dropped it', async () => {
+    const id = await startCall();
+    const first = service.current();
+    gateway.emit({ kind: 'closed' });
+    await Promise.resolve();
+    now += 40_000;
+    const again = await service.start({ chatId: CHAT, sdp: 'v=0 again', resume: id, playoutDelayMs: 1_000 });
+    expect(again).toMatchObject({ ok: true, call: { endsAt: first?.endsAt } });
+    expect(gateway.opened.at(-1)).toMatchObject({ playoutDelayMs: 1_000 });
+    now += 20_000;
+    ticks.at(-1)!();
+    await Promise.resolve();
+    expect(reports.at(-1)?.reason).toBe('max_duration');
   });
 });

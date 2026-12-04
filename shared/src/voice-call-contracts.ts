@@ -24,6 +24,12 @@ export interface VoiceCallStartRequest {
    * call was ended on purpose.
    */
   resume?: string;
+  /**
+   * How long this device holds received audio before playing it, in
+   * milliseconds. The server keeps the microphone closed that much longer
+   * after an answer, because the answer is still being heard.
+   */
+  playoutDelayMs?: number;
 }
 
 export interface VoiceCallStartResponse {

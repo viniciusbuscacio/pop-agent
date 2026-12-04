@@ -48,8 +48,21 @@ export interface VoiceCallReconnect {
   onReconnected(call: VoiceCallDTO): void;
 }
 
+/**
+ * How much audio the device holds before playing it, where the browser lets
+ * a page ask: a second of margin turns a network hiccup into nothing heard,
+ * at the price of hearing each answer a second later.
+ */
+const PLAYOUT_DELAY_MS = 1_000;
+
+/** The delay this browser will be asked for; 0 where it cannot be asked. */
+function playoutDelay(): number {
+  return typeof RTCRtpReceiver !== 'undefined' && 'jitterBufferTarget' in RTCRtpReceiver.prototype ? PLAYOUT_DELAY_MS : 0;
+}
+
 interface WakeLockLike {
   release(): Promise<void>;
+  addEventListener?(type: 'release', listener: () => void): void;
 }
 
 export const voiceCallService = {
@@ -102,6 +115,8 @@ export const voiceCallService = {
     let peer: RTCPeerConnection | undefined;
     let call: VoiceCallDTO | undefined;
     let wakeLock: WakeLockLike | undefined;
+    let wakeLockPending = false;
+    const holdsAudio = playoutDelay();
     let graceTimer: number | undefined;
     let attemptTimer: number | undefined;
     let retryTimer: number | undefined;
@@ -133,7 +148,36 @@ export const voiceCallService = {
       dropPeer();
       for (const track of stream.getTracks()) track.stop();
       audio.srcObject = null;
-      void wakeLock?.release().catch(() => undefined);
+      document.removeEventListener('visibilitychange', keepAwake);
+      const lock = wakeLock;
+      wakeLock = undefined;
+      void lock?.release().catch(() => undefined);
+    };
+    // A phone that locks its screen stops the microphone; keep it awake. The
+    // system takes the lock back whenever the app leaves the screen, so it is
+    // asked for again every time the app returns, for as long as the call lasts.
+    const keepAwake = (): void => {
+      if (closed || wakeLock !== undefined || wakeLockPending || document.visibilityState !== 'visible') return;
+      const locker = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockLike> } }).wakeLock;
+      if (locker === undefined) return;
+      wakeLockPending = true;
+      void locker.request('screen').then(
+        (lock) => {
+          wakeLockPending = false;
+          if (closed) {
+            void lock.release().catch(() => undefined);
+            return;
+          }
+          wakeLock = lock;
+          lock.addEventListener?.('release', () => {
+            if (wakeLock === lock) wakeLock = undefined;
+            keepAwake();
+          });
+        },
+        () => {
+          wakeLockPending = false;
+        },
+      );
     };
     const ended = (): void => {
       if (closed) return;
@@ -147,6 +191,13 @@ export const voiceCallService = {
       peer = next;
       for (const track of stream.getTracks()) next.addTrack(track, stream);
       next.ontrack = (event) => {
+        if (holdsAudio > 0) {
+          try {
+            (event.receiver as RTCRtpReceiver & { jitterBufferTarget: number | null }).jitterBufferTarget = holdsAudio;
+          } catch {
+            // The browser's own buffer is the fallback.
+          }
+        }
         audio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         void audio.play().catch(() => undefined);
       };
@@ -158,7 +209,7 @@ export const voiceCallService = {
 
       const started = await apiRequest<VoiceCallStartResponse>('/voice/calls', {
         method: 'POST',
-        body: { chatId, sdp, ...(resume === undefined ? {} : { resume }) },
+        body: { chatId, sdp, ...(resume === undefined ? {} : { resume }), ...(holdsAudio > 0 ? { playoutDelayMs: holdsAudio } : {}) },
         ...(signal === undefined ? {} : { signal }),
       });
       if (closed) {
@@ -285,15 +336,8 @@ export const voiceCallService = {
         }).catch(() => undefined);
       }, SPEAKING_POLL_MS);
 
-      // A phone that locks its screen stops the microphone; keep it awake.
-      const locker = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockLike> } }).wakeLock;
-      void locker?.request('screen').then(
-        (lock) => {
-          if (closed) void lock.release().catch(() => undefined);
-          else wakeLock = lock;
-        },
-        () => undefined,
-      );
+      keepAwake();
+      document.addEventListener('visibilitychange', keepAwake);
 
       return connection;
     } catch (error) {

@@ -27,6 +27,8 @@ const startSchema = z
     sdp: z.string().min(10).max(20_000).startsWith('v=0'),
     /** The call this device was on when its connection dropped. */
     resume: z.string().regex(/^call-[0-9a-f]{16}$/).optional(),
+    /** How long this device holds audio before playing it. */
+    playoutDelayMs: z.number().int().min(0).max(2_000).optional(),
   })
   .strict();
 
@@ -70,6 +72,7 @@ export function createVoiceCallRoutes(deps: VoiceCallRoutesDeps): Hono {
       chatId: parsed.data.chatId,
       sdp: parsed.data.sdp,
       ...(parsed.data.resume === undefined ? {} : { resume: parsed.data.resume }),
+      ...(parsed.data.playoutDelayMs === undefined ? {} : { playoutDelayMs: parsed.data.playoutDelayMs }),
       origin: {
         ...(client === undefined ? {} : { client }),
         ...(selected.ok && selected.connectionId !== undefined ? { localConnectionId: selected.connectionId } : {}),

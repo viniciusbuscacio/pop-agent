@@ -30,16 +30,18 @@ import { SpeechStream } from './speech-stream.js';
  */
 
 /** A call ends on its own after this long, whatever is happening. */
-export const MAX_CALL_MS = 30 * 60_000;
+export const MAX_CALL_MS = 120 * 60_000;
 /** A call with nobody talking and nothing pending ends after this long. */
 export const IDLE_CALL_MS = 5 * 60_000;
-const TICK_MS = 1_000;
+const TICK_MS = 250;
 /**
- * A spoken request that has heard nothing at all for this long gets "one
- * moment". Once anything was said for it -- usually the model announcing what
- * it is about to do -- the cue would only repeat that, so it stays quiet.
+ * What the owner said becomes a message only after this much silence. A pause
+ * to think is not the end of a sentence: speech that resumes sooner joins
+ * what was already heard, and the count starts over.
  */
-export const WORKING_CUE_MS = 8_000;
+export const END_OF_TURN_MS = 3_000;
+/** Speech that began and never ended stops holding a message back after this long. */
+const OWNER_SPEAKING_MAX_MS = 20_000;
 /** Sentences are sent to the voice together once there is this much to say. */
 const SPEECH_CHUNK_CHARS = 160;
 /** A finished sentence is not kept waiting for company longer than this. */
@@ -157,7 +159,7 @@ export interface VoiceCallDeps {
   language: () => string | undefined;
   /** Called once per finished call. Must not throw. */
   report?: (report: VoiceCallReport) => void;
-  limits?: { maxMs?: number; idleMs?: number };
+  limits?: { maxMs?: number; idleMs?: number; endOfTurnMs?: number };
 }
 
 /** What has been made of one answer's text so far. */
@@ -189,11 +191,12 @@ interface ActiveCall {
   recentlySpoken: { text: string; at: number }[];
   /** When the microphone last reopened after the call spoke. */
   listeningSince: number | undefined;
-  /** When the oldest unanswered spoken request was accepted. */
-  waitingSince: number | undefined;
-  cueSaid: boolean;
-  /** Whether anything was said since that request was accepted. */
-  saidWhileWaiting: boolean;
+  /** What the owner said that is still waiting for the end of their turn. */
+  heard: string[];
+  /** When the owner last stopped making sound, while something is waiting. */
+  quietSince: number | undefined;
+  /** When the sound the owner is making now began. */
+  ownerSpeakingSince: number | undefined;
   /** Names the provider session in use; events of a replaced one are ignored. */
   sessionToken: symbol;
   stopTimer: () => void;
@@ -203,7 +206,7 @@ interface ActiveCall {
 /** Owner languages written in the Latin alphabet. */
 const LATIN_LANGUAGES: ReadonlySet<string> = new Set(['en', 'pt', 'es', 'fr', 'de', 'it']);
 
-type Phrase = 'confirm' | 'failed' | 'stopped' | 'notAccepted' | 'more' | 'working';
+type Phrase = 'confirm' | 'failed' | 'stopped' | 'notAccepted' | 'more';
 
 /** The few sentences the call itself says, in the owner's language. */
 const PHRASES: Record<string, Record<Phrase, string>> = {
@@ -213,7 +216,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'The assistant is stopped on the server.',
     notAccepted: 'I could not accept that. Please try again.',
     more: 'The rest is on the screen.',
-    working: 'One moment.',
   },
   pt: {
     confirm: 'Isso precisa da sua confirmação na tela.',
@@ -221,7 +223,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'O assistente está parado no servidor.',
     notAccepted: 'Não consegui aceitar isso. Tente de novo.',
     more: 'O restante está na tela.',
-    working: 'Um momento.',
   },
   es: {
     confirm: 'Esto necesita tu confirmación en la pantalla.',
@@ -229,7 +230,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'El asistente está detenido en el servidor.',
     notAccepted: 'No pude aceptar eso. Inténtalo de nuevo.',
     more: 'El resto está en la pantalla.',
-    working: 'Un momento.',
   },
   fr: {
     confirm: "Cela demande votre confirmation à l'écran.",
@@ -237,7 +237,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: "L'assistant est arrêté sur le serveur.",
     notAccepted: "Je n'ai pas pu accepter cela. Veuillez réessayer.",
     more: "La suite est à l'écran.",
-    working: 'Un instant.',
   },
   de: {
     confirm: 'Das braucht deine Bestätigung auf dem Bildschirm.',
@@ -245,7 +244,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: 'Der Assistent ist auf dem Server angehalten.',
     notAccepted: 'Das konnte ich nicht annehmen. Bitte versuche es noch einmal.',
     more: 'Der Rest steht auf dem Bildschirm.',
-    working: 'Einen Moment.',
   },
   it: {
     confirm: 'Questo richiede la tua conferma sullo schermo.',
@@ -253,7 +251,6 @@ const PHRASES: Record<string, Record<Phrase, string>> = {
     stopped: "L'assistente è fermo sul server.",
     notAccepted: 'Non sono riuscito ad accettarlo. Riprova.',
     more: 'Il resto è sullo schermo.',
-    working: 'Un momento.',
   },
 };
 
@@ -261,7 +258,7 @@ export class VoiceCallService {
   private active: ActiveCall | undefined;
   private starting = false;
   /** The last call that ended, so a reconnect can tell a drop from a decision. */
-  private lastEnded: { id: string; reason: VoiceCallEndReason } | undefined;
+  private lastEnded: { id: string; reason: VoiceCallEndReason; startedAtMs: number } | undefined;
 
   constructor(private readonly deps: VoiceCallDeps) {}
 
@@ -280,7 +277,7 @@ export class VoiceCallService {
    * again when only the provider gave up on it, and is refused when it was
    * ended on purpose or another call took its place.
    */
-  async start(input: { chatId: string; sdp: string; origin?: VoiceCallOrigin; resume?: string }): Promise<VoiceCallStartResult> {
+  async start(input: { chatId: string; sdp: string; origin?: VoiceCallOrigin; resume?: string; playoutDelayMs?: number }): Promise<VoiceCallStartResult> {
     const chat = this.deps.chats.get(input.chatId);
     if (chat === undefined) return { ok: false, reason: 'chat_not_found' };
     if (chat.archived) return { ok: false, reason: 'chat_archived' };
@@ -289,7 +286,7 @@ export class VoiceCallService {
       const current = this.active;
       if (current !== undefined) {
         if (current.info.id !== input.resume || current.info.chatId !== input.chatId) return { ok: false, reason: 'call_ended' };
-        return this.reconnect(current, input.sdp);
+        return this.reconnect(current, input.sdp, input.playoutDelayMs);
       }
       // Idle, the time limit, a hang-up: a lost connection must not undo them.
       if (this.lastEnded?.id !== input.resume || this.lastEnded.reason !== 'provider_closed') {
@@ -314,6 +311,7 @@ export class VoiceCallService {
       session = await this.deps.gateway.open({
         sdp: input.sdp,
         ...(language === undefined ? {} : { language }),
+        ...(input.playoutDelayMs === undefined ? {} : { playoutDelayMs: input.playoutDelayMs }),
         onEvent: (event) => deliver(event),
       });
     } catch (error) {
@@ -323,17 +321,20 @@ export class VoiceCallService {
     }
 
     const now = this.deps.clock.now();
+    // A call the provider dropped and the device brought back is still the
+    // same call for the time limit: reconnecting does not buy more time.
+    const since = input.resume !== undefined && this.lastEnded?.id === input.resume ? this.lastEnded.startedAtMs : now;
     const id = `call-${randomBytes(8).toString('hex')}`;
     const call: ActiveCall = {
       info: {
         id,
         chatId: input.chatId,
         startedAt: new Date(now).toISOString(),
-        endsAt: new Date(now + this.maxMs()).toISOString(),
+        endsAt: new Date(since + this.maxMs()).toISOString(),
       },
       session,
       origin: input.origin ?? {},
-      startedAtMs: now,
+      startedAtMs: since,
       lastActivityMs: now,
       runIds: new Set(),
       streams: new Map(),
@@ -341,9 +342,9 @@ export class VoiceCallService {
       seenUtterances: new Set(),
       recentlySpoken: [],
       listeningSince: undefined,
-      waitingSince: undefined,
-      cueSaid: false,
-      saidWhileWaiting: false,
+      heard: [],
+      quietSince: undefined,
+      ownerSpeakingSince: undefined,
       sessionToken: Symbol('voice-session'),
       stopTimer: () => undefined,
       report: { chatId: input.chatId, utterances: 0, spoken: 0, interruptions: 0, audioSeconds: 0, tokensIn: 0, tokensOut: 0, audioTokensIn: 0, audioTokensOut: 0 },
@@ -362,7 +363,7 @@ export class VoiceCallService {
    * answers and its report carry on. What was being said when the connection
    * dropped is not said again; it is in the conversation.
    */
-  private async reconnect(call: ActiveCall, sdp: string): Promise<VoiceCallStartResult> {
+  private async reconnect(call: ActiveCall, sdp: string, playoutDelayMs: number | undefined): Promise<VoiceCallStartResult> {
     this.starting = true;
     const previous = call.session;
     const previousToken = call.sessionToken;
@@ -375,6 +376,7 @@ export class VoiceCallService {
       session = await this.deps.gateway.open({
         sdp,
         ...(language === undefined ? {} : { language }),
+        ...(playoutDelayMs === undefined ? {} : { playoutDelayMs }),
         onEvent: (event) => this.onProviderEvent(call.info.id, token, event),
       });
     } catch (error) {
@@ -395,6 +397,7 @@ export class VoiceCallService {
     }
     call.session = session;
     call.listeningSince = undefined;
+    call.ownerSpeakingSince = undefined;
     call.lastActivityMs = this.deps.clock.now();
     try {
       await previous.close();
@@ -475,11 +478,9 @@ export class VoiceCallService {
       if (speech !== undefined) this.flushSpeech(call, speech);
       // Approval is never given by voice: a misheard "yes" must not delete anything.
       this.say(call, this.phrase('confirm'));
-      this.settle(call, true);
     } else if (event.kind === 'done') {
       call.runIds.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
-      this.settle(call);
       const speech = call.streams.get(event.runId);
       if (speech !== undefined) {
         // Spoken as it was written: only the last sentence is left to say.
@@ -505,7 +506,6 @@ export class VoiceCallService {
       call.runIds.delete(event.runId);
       call.streams.delete(event.runId);
       call.lastActivityMs = this.deps.clock.now();
-      this.settle(call);
       // The owner stopped it; saying so would only talk over them.
       if (event.code !== 'aborted') this.say(call, this.phrase('failed'));
     }
@@ -520,8 +520,14 @@ export class VoiceCallService {
       void this.end('provider_closed');
     } else if (event.kind === 'speech-started') {
       call.lastActivityMs = now;
+      call.ownerSpeakingSince = now;
+    } else if (event.kind === 'speech-stopped') {
+      call.ownerSpeakingSince = undefined;
+      call.quietSince = now;
     } else if (event.kind === 'listening') {
       call.listeningSince = now;
+      // The microphone was closed meanwhile: whatever began then never ended.
+      call.ownerSpeakingSince = undefined;
     } else if (event.kind === 'spoken') {
       call.lastActivityMs = now;
       if (event.completed) call.report.spoken += 1;
@@ -561,7 +567,28 @@ export class VoiceCallService {
       return;
     }
     call.report.utterances += 1;
+    if (this.endOfTurnMs() <= 0) {
+      this.admit(call, text);
+      return;
+    }
+    call.heard.push(text);
+    call.quietSince ??= now;
+  }
+
+  /** Sends what was heard once the owner has been quiet long enough to have finished. */
+  private endTurn(call: ActiveCall, now: number): void {
+    if (call.heard.length === 0) return;
+    const speaking = call.ownerSpeakingSince !== undefined && now - call.ownerSpeakingSince < OWNER_SPEAKING_MAX_MS;
+    if (speaking || now - (call.quietSince ?? now) < this.endOfTurnMs()) return;
+    const text = call.heard.join(' ').slice(0, MAX_UTTERANCE_CHARS);
+    call.heard = [];
+    call.quietSince = undefined;
+    call.lastActivityMs = now;
     this.admit(call, text);
+  }
+
+  private endOfTurnMs(): number {
+    return this.deps.limits?.endOfTurnMs ?? END_OF_TURN_MS;
   }
 
   /** False for noise transcribed in an alphabet the owner does not write in. */
@@ -580,7 +607,6 @@ export class VoiceCallService {
     const result = this.deps.runs.startRun(call.info.chatId, text, [], { ...call.origin, executionMode });
     if (result.ok) {
       call.runIds.add(result.runId);
-      call.waitingSince ??= this.deps.clock.now();
       return;
     }
     if (result.reason === 'llm_stopped') {
@@ -604,7 +630,6 @@ export class VoiceCallService {
       return;
     }
     call.queuedIds.add(queued.message.id);
-    call.waitingSince ??= this.deps.clock.now();
     // Steering joins the run already in flight, so that run's answer is ours too.
     const live = this.deps.runs.liveRun(call.info.chatId);
     if (live !== undefined) call.runIds.add(live.runId);
@@ -646,23 +671,8 @@ export class VoiceCallService {
     this.say(call, text);
   }
 
-  /** An answer arrived (or the screen now asks): the wait, and its cue, start over. */
-  private settle(call: ActiveCall, keepWaiting = false): void {
-    const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
-    if (keepWaiting && pending) {
-      // The confirmation sentence was the sign of life; do not add another.
-      call.cueSaid = true;
-      return;
-    }
-    call.waitingSince = pending ? this.deps.clock.now() : undefined;
-    call.cueSaid = false;
-    call.saidWhileWaiting = false;
-  }
-
   private say(call: ActiveCall, text: string): void {
     if (text.length === 0) return;
-    // The owner has now heard something for what they asked.
-    if (call.waitingSince !== undefined) call.saidWhileWaiting = true;
     call.recentlySpoken.push({ text, at: this.deps.clock.now() });
     call.session.speak(text);
   }
@@ -682,14 +692,10 @@ export class VoiceCallService {
     for (const speech of call.streams.values()) {
       if (speech.readySince !== undefined && now - speech.readySince >= SPEECH_CHUNK_WAIT_MS) this.flushSpeech(call, speech);
     }
+    this.endTurn(call, now);
+    if (this.active !== call) return;
     // Silence while a task is working is patience, not abandonment.
-    const pending = call.runIds.size > 0 || call.queuedIds.size > 0;
-    // But the owner cannot see a spinner: when nothing at all has been said
-    // for the request after a while, say so, once.
-    if (pending && !call.cueSaid && !call.saidWhileWaiting && call.waitingSince !== undefined && now - call.waitingSince >= WORKING_CUE_MS) {
-      call.cueSaid = true;
-      this.say(call, this.phrase('working'));
-    }
+    const pending = call.runIds.size > 0 || call.queuedIds.size > 0 || call.heard.length > 0;
     if (!pending && now - call.lastActivityMs >= (this.deps.limits?.idleMs ?? IDLE_CALL_MS)) {
       void this.end('idle');
     }
@@ -703,7 +709,7 @@ export class VoiceCallService {
     const call = this.active;
     if (call === undefined) return;
     this.active = undefined;
-    this.lastEnded = { id: call.info.id, reason };
+    this.lastEnded = { id: call.info.id, reason, startedAtMs: call.startedAtMs };
     call.stopTimer();
     try {
       await call.session.close();

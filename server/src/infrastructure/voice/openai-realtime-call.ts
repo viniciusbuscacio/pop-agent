@@ -146,7 +146,7 @@ export class OpenAIRealtimeCallGateway implements VoiceCallGateway {
     const headers = { Authorization: `Bearer ${key}` };
     const socket = (this.options.connect ?? ((target, extra) => new WebSocket(target, { headers: extra })))(url, headers);
 
-    const session = new RealtimeCallSession(socket, sdpAnswer, input.onEvent, () => this.hangUp(key, callId), this.options.now ?? Date.now);
+    const session = new RealtimeCallSession(socket, sdpAnswer, input.onEvent, () => this.hangUp(key, callId), this.options.now ?? Date.now, input.playoutDelayMs ?? 0);
     try {
       await session.ready(timeoutMs);
     } catch {
@@ -231,6 +231,8 @@ class RealtimeCallSession implements VoiceCallSession {
     private readonly onEvent: (event: VoiceCallEvent) => void,
     private readonly hangUp: () => Promise<void>,
     private readonly now: () => number,
+    /** Audio the device is still holding when the provider has finished sending. */
+    private readonly playoutDelayMs = 0,
   ) {
     socket.on('open', () => {
       this.opened = true;
@@ -357,7 +359,7 @@ class RealtimeCallSession implements VoiceCallSession {
       this.send({ type: 'input_audio_buffer.clear' });
       this.send({ type: 'session.update', session: { type: 'realtime', audio: { input: { turn_detection: LISTENING } } } });
       this.onEvent({ kind: 'listening' });
-    }, REOPEN_DELAY_MS);
+    }, REOPEN_DELAY_MS + this.playoutDelayMs);
     this.reopenTimer.unref?.();
   }
 
@@ -375,6 +377,8 @@ class RealtimeCallSession implements VoiceCallSession {
       this.floorTimer = setTimeout(() => this.yieldFloor(), OWNER_FLOOR_MS);
       this.floorTimer.unref?.();
       this.onEvent({ kind: 'speech-started' });
+    } else if (type === 'input_audio_buffer.speech_stopped') {
+      this.onEvent({ kind: 'speech-stopped' });
     } else if (type === 'conversation.item.input_audio_transcription.delta') {
       const id = event['item_id'];
       const delta = event['delta'];

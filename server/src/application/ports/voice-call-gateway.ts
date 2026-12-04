@@ -41,6 +41,8 @@ export type VoiceCallEvent =
   | { kind: 'utterance'; id: string; text: string; audioSeconds?: number }
   /** Sound that may be speech began. */
   | { kind: 'speech-started' }
+  /** That sound ended; its transcript, if any, follows. */
+  | { kind: 'speech-stopped' }
   /** The microphone is open again after the call finished speaking. */
   | { kind: 'listening' }
   /** One piece of text finished playing, or was cut short. */
@@ -68,6 +70,12 @@ export interface VoiceCallOpenInput {
   sdp: string;
   /** ISO-639-1 hint for transcription; omitted when unknown. */
   language?: string;
+  /**
+   * How long the device holds audio before playing it. The call finishes
+   * being heard that much later than the provider finishes sending it, so the
+   * microphone stays closed that much longer.
+   */
+  playoutDelayMs?: number;
   onEvent: (event: VoiceCallEvent) => void;
 }
 

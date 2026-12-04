@@ -670,7 +670,8 @@ Normative rules:
   time limit) or another call took its place, which ends the call on the
   device at once. What was being said when the connection dropped is not said
   again; it is in the conversation.
-- **Bounded cost.** A call ends after 30 minutes, or after 5 minutes with
+- **Bounded cost.** A call ends after 2 hours, counted from its first
+  connection even when it had to be started again, or after 5 minutes with
   nobody speaking and no spoken message still running. Call starts are rate
   limited.
 - **Spoken as it is written.** Each sentence is handed to the voice when it is
@@ -694,11 +695,21 @@ Normative rules:
   seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
-- **Working cue.** When a spoken request has heard nothing at all for 8
-  seconds, the call says "one moment" once, in the owner language. Once
-  anything was said for the request — usually the model announcing what it is
-  about to do — the cue stays quiet, however long the work takes. It is not repeated for
-  the same wait, and a confirmation notice replaces it.
+- **End of a turn.** What the owner says becomes a message only after 3
+  seconds of silence. Speech that resumes sooner joins what was already heard
+  into one message, and the count starts over, so a pause to think does not
+  cut a sentence in two. A sound that begins and never ends stops holding the
+  message back after 20 seconds.
+- **No filler.** While a task works the call says nothing of its own: there
+  is no "one moment". What the model writes is spoken as it is written.
+- **Screen kept on.** The device asks for a screen wake lock while the call
+  lasts, and asks again whenever the system took it back and the app is
+  visible. It cannot keep a call alive in the background.
+- **Held audio.** Where the browser allows it, the device holds one second of
+  received audio before playing it (`jitterBufferTarget`), so that a network
+  hiccup is not heard, and reports that delay when it starts the call
+  (`playoutDelayMs`); the server keeps the microphone closed that much longer
+  after each answer, because the answer is still being heard.
 - **Privacy.** Pop Agent records no call audio. Microphone audio and the text of
   spoken answers go to OpenAI regardless of which provider serves the chat;
   the owner allows this per provider (see Providers and Models). One journal

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Voice calls wait for 3 seconds of silence before treating what was said as
+  finished, and join what is said after a pause to think into one message.
+- The call no longer says "one moment" while a task works.
+- A call may last 2 hours instead of 30 minutes.
+- The screen is kept on more reliably during a call: the request is repeated
+  whenever the system released it.
+- Where the browser allows it, the device holds one second of audio before
+  playing it, to smooth over an unstable network.
+
 ## 0.4.30 — 2026-12-02
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
