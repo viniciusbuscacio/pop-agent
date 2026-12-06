@@ -222,6 +222,7 @@ async function run(base: string): Promise<void> {
     voiceCleanupModel: '',
     voiceEngine: 'local',
     voiceCloudModel: 'gpt-transcribe',
+    voiceCallPauseSeconds: 3,
     autoSkillsEnabled: false,
     ownerLanguage: 'pt',
     piUpdatePolicy: 'recommended',
