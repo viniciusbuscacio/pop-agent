@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.33 — 2026-12-06
+
+Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.
 
 - Upgrade pi to 1.8.0 so subscription catalogs include GPT-6.2 Astra; preserve Codex failover evidence and read-only Copilot policy handling in bundled and validated isolated runtimes. Fix candidate validation with hoisted dependencies.
 - Reduce the default voice-call end-of-turn silence from 3 seconds to 2 seconds.
