@@ -39,7 +39,7 @@ const TICK_MS = 250;
  * to think is not the end of a sentence: speech that resumes sooner joins
  * what was already heard, and the count starts over.
  */
-export const END_OF_TURN_MS = 3_000;
+export const END_OF_TURN_MS = 2_000;
 /** Speech that began and never ended stops holding a message back after this long. */
 const OWNER_SPEAKING_MAX_MS = 20_000;
 /** Sentences are sent to the voice together once there is this much to say. */

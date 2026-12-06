@@ -699,15 +699,15 @@ describe('the end of a turn', () => {
     ticks.at(-1)!();
   }
 
-  it('waits for three seconds of silence before sending what was heard', async () => {
-    limits.endOfTurnMs = 3_000;
+  it('waits for two seconds of silence by default before sending what was heard', async () => {
+    delete limits.endOfTurnMs;
     await startCall();
     gateway.emit({ kind: 'speech-started' });
     now += 2_000;
     gateway.emit({ kind: 'speech-stopped' });
     now += 500;
     say('u1', 'I was thinking that');
-    now += 2_000;
+    now += 1_000;
     tick();
     expect(started).toHaveLength(0);
     now += 500;

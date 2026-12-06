@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reduce the default voice-call end-of-turn silence from 3 seconds to 2 seconds.
+
 ## 0.4.32 — 2026-12-04
 
 Server and web; client components stay at 0.2.107. Prepared for local production installation, not GitHub publication.

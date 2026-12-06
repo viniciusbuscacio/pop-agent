@@ -709,7 +709,7 @@ Normative rules:
   seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
-- **End of a turn.** What the owner says becomes a message only after 3
+- **End of a turn.** What the owner says becomes a message only after 2
   seconds of silence. Speech that resumes sooner joins what was already heard
   into one message, and the count starts over, so a pause to think does not
   cut a sentence in two. A sound that begins and never ends stops holding the
