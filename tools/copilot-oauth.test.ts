@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { githubCopilotOAuth } from '../node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js';
+import { githubCopilotOAuth } from '../node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js';
 
 afterEach(() => vi.unstubAllGlobals());
 

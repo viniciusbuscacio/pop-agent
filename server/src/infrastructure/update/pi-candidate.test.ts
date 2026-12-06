@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { writePiProtectionFixture } from '../../testing/pi-runtime-fixture.js';
+import { PI_PROTECTION_REVISION, protectPiRuntime } from './pi-runtime-protections.js';
 import { NpmPiCandidateInstaller } from './pi-candidate.js';
 
 let root: string | undefined;
@@ -14,7 +16,9 @@ describe('npm pi candidate installer', () => {
       if (command !== 'npm') return;
       const prefix = args[args.indexOf('--prefix') + 1];
       if (prefix === undefined) throw new Error('prefix missing');
-      mkdirSync(join(prefix, 'node_modules', '@earendil-works', 'pi-coding-agent'), { recursive: true });
+      const packageRoot = join(prefix, 'node_modules', '@earendil-works', 'pi-coding-agent');
+      mkdirSync(packageRoot, { recursive: true });
+      writePiProtectionFixture(packageRoot);
       writeFileSync(join(prefix, 'package-lock.json'), JSON.stringify({
         packages: {
           'node_modules/@earendil-works/pi-coding-agent': {
@@ -31,10 +35,13 @@ describe('npm pi candidate installer', () => {
     });
     expect(validating).toHaveBeenCalledOnce();
     expect(run.mock.calls[0]?.[1]).toContain('--ignore-scripts');
+    protectPiRuntime(join(root, 'versions', '0.85.0', 'node_modules', '@earendil-works', 'pi-coding-agent'));
     expect(run.mock.calls[1]?.slice(0, 2)).toEqual([process.execPath, ['/probe.js', expect.any(String), '0.85.0']]);
     expect(JSON.parse(readFileSync(join(root, 'versions', '0.85.0', 'candidate.json'), 'utf8'))).toEqual({
-      version: '0.85.0', integrity: 'sha512-candidate',
+      version: '0.85.0', integrity: 'sha512-candidate', protectionRevision: PI_PROTECTION_REVISION,
     });
+    await installer.prepare('0.85.0', validating);
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('rejects ranges before invoking npm', async () => {

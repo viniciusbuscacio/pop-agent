@@ -1,0 +1,223 @@
+diff --git a/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js b/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js
+index 0f4e1a0..353acf9 100644
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js
+@@ -310,7 +310,8 @@ export const stream = (model, context, options) => {
+                         statusText: response.statusText,
+                     });
+                     const info = await parseErrorResponse(fakeResponse);
+-                    throw new Error(info.friendlyMessage || info.message);
++                    // Preserve the refusal status when replacing the body with friendly prose.
++                    throw new Error(`${response.status}: ${info.friendlyMessage || info.message}`);
+                 }
+                 catch (error) {
+                     if (error instanceof Error) {
+@@ -502,7 +503,7 @@ class CodexApiError extends Error {
+     code;
+     payload;
+     constructor(message, options) {
+-        super(message);
++        super(options?.code ? `Codex error (${options.code}): ${message}` : message);
+         this.name = "CodexApiError";
+         this.code = options?.code;
+         this.payload = options?.payload;
+diff --git a/node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js b/node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js
+index d1880cf..f023f03 100644
+--- a/node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js
++++ b/node_modules/@earendil-works/pi-ai/dist/auth/oauth/github-copilot.js
+@@ -1,8 +1,6 @@
+ /**
+  * GitHub Copilot OAuth flow
+  */
+-import { GITHUB_COPILOT_MODELS } from "../../providers/github-copilot.models.js";
+-import { sleep } from "../../utils/sleep.js";
+ import { pollOAuthDeviceCodeFlow } from "./device-code.js";
+ import { trustedHttpUrl } from "./trusted-url.js";
+ const decode = (s) => atob(s);
+@@ -92,60 +90,40 @@ function parseGitHubCopilotModelCatalog(raw, allowPolicyFallback) {
+     const pickerModelIds = accountModels
+         .filter((model) => model.pickerEnabled && model.policyState !== "disabled")
+         .map((model) => model.id);
+-    const usePolicyFallback = allowPolicyFallback && pickerModelIds.length === 0;
+     const availableModelIds = pickerModelIds.length > 0 || !allowPolicyFallback
+         ? pickerModelIds
+         : accountModels.filter((model) => model.policyState === "enabled").map((model) => model.id);
+-    const policyModelIds = accountModels
+-        .filter((model) => model.policyState === "unconfigured" &&
+-        Object.hasOwn(GITHUB_COPILOT_MODELS, model.id) &&
+-        (model.pickerEnabled || usePolicyFallback))
+-        .map((model) => model.id);
+-    return { availableModelIds, classifierModelIds, policyModelIds };
++    return { availableModelIds, classifierModelIds };
+ }
+-async function fetchWithRateLimitRetry(url, init, signal, retryPolicy) {
+-    const retryBudgetSignal = retryPolicy.maxRetries > 0 && retryPolicy.maxElapsedMs > 0
+-        ? AbortSignal.timeout(retryPolicy.maxElapsedMs)
+-        : undefined;
+-    const requestSignal = retryBudgetSignal ? AbortSignal.any([signal, retryBudgetSignal]) : signal;
+-    const retryDeadline = retryBudgetSignal ? Date.now() + retryPolicy.maxElapsedMs : undefined;
+-    for (let retry = 0;; retry++) {
+-        const response = await fetch(url, {
+-            ...init,
+-            signal: AbortSignal.any([requestSignal, AbortSignal.timeout(5000)]),
+-        });
+-        if (response.status !== 429 || retry === retryPolicy.maxRetries)
+-            return response;
+-        const retryAfter = response.headers.get("retry-after");
+-        let delayMs = 500 * 2 ** retry;
+-        if (retryAfter) {
+-            const seconds = Number.parseFloat(retryAfter);
+-            delayMs = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000;
+-            if (!Number.isFinite(delayMs))
+-                return response;
+-        }
+-        delayMs = Math.max(0, delayMs);
+-        if (retryDeadline !== undefined && delayMs >= retryDeadline - Date.now())
+-            return response;
+-        await response.body?.cancel();
+-        await sleep(delayMs, requestSignal);
++// Catalog availability is optional metadata, not evidence that OAuth failed.
++async function optionalCopilotModels(token, domain, signal, previous) {
++    try {
++        return await fetchGitHubCopilotModels(token, domain, signal);
++    }
++    catch (error) {
++        if (signal.aborted)
++            throw error;
++        if (error?.status === 429 || error?.status >= 500 || error?.name === "TimeoutError")
++            return { availableModelIds: previous?.availableModelIds, classifierModelIds: previous?.availableClassifierModelIds };
++        throw error;
+     }
+ }
+-async function fetchGitHubCopilotModels(copilotToken, enterpriseDomain, signal, retryPolicy) {
++async function fetchGitHubCopilotModels(copilotToken, enterpriseDomain, signal) {
+     const baseUrl = getGitHubCopilotBaseUrl(copilotToken, enterpriseDomain);
+     // Some Individual accounts return false for every picker flag despite explicit enabled policies.
+     // Limit the fallback to that endpoint so other account types keep strict picker semantics.
+     const allowPolicyFallback = baseUrl === "https://api.individual.githubcopilot.com";
+-    const response = await fetchWithRateLimitRetry(`${baseUrl}/models`, {
++    const response = await fetch(`${baseUrl}/models`, {
+         headers: {
+             Accept: "application/json",
+             Authorization: `Bearer ${copilotToken}`,
+             ...COPILOT_HEADERS,
+             "X-GitHub-Api-Version": COPILOT_API_VERSION,
+         },
+-    }, signal, retryPolicy);
++        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
++    });
+     if (!response.ok) {
+-        throw new Error(`${response.status} ${response.statusText}: ${await response.text()}`);
++        throw Object.assign(new Error(`${response.status} ${response.statusText}: ${await response.text()}`), { status: response.status });
+     }
+     return parseGitHubCopilotModelCatalog(await response.json(), allowPolicyFallback);
+ }
+@@ -153,7 +131,7 @@ async function fetchJson(url, init) {
+     const response = await fetch(url, init);
+     if (!response.ok) {
+         const text = await response.text();
+-        throw new Error(`${response.status} ${response.statusText}: ${text}`);
++        throw Object.assign(new Error(`${response.status} ${response.statusText}: ${text}`), { status: response.status });
+     }
+     return response.json();
+ }
+@@ -269,66 +247,15 @@ async function refreshGitHubCopilotAccessToken(refreshToken, enterpriseDomain, s
+ /**
+  * Refresh GitHub Copilot token
+  */
+-async function refreshGitHubCopilotToken(refreshToken, enterpriseDomain, signal) {
++async function refreshGitHubCopilotToken(refreshToken, enterpriseDomain, signal, previous) {
+     const credentials = await refreshGitHubCopilotAccessToken(refreshToken, enterpriseDomain, signal);
+-    const { availableModelIds, classifierModelIds } = await fetchGitHubCopilotModels(credentials.access, enterpriseDomain, signal, { maxRetries: 0, maxElapsedMs: 0 });
++    const { availableModelIds, classifierModelIds } = await optionalCopilotModels(credentials.access, enterpriseDomain, signal, previous);
+     return {
+         ...credentials,
+         availableModelIds,
+         availableClassifierModelIds: classifierModelIds,
+     };
+ }
+-/**
+- * Enable a model for the user's GitHub Copilot account.
+- * This is required for some models (like Claude, Grok) before they can be used.
+- */
+-async function enableGitHubCopilotModel(token, modelId, enterpriseDomain, signal) {
+-    const baseUrl = getGitHubCopilotBaseUrl(token, enterpriseDomain);
+-    const url = `${baseUrl}/models/${modelId}/policy`;
+-    let response;
+-    try {
+-        response = await fetchWithRateLimitRetry(url, {
+-            method: "POST",
+-            headers: {
+-                "Content-Type": "application/json",
+-                Authorization: `Bearer ${token}`,
+-                ...COPILOT_HEADERS,
+-                "openai-intent": "chat-policy",
+-                "x-interaction-type": "chat-policy",
+-            },
+-            body: JSON.stringify({ state: "enabled" }),
+-        }, signal, { maxRetries: 2, maxElapsedMs: 5000 });
+-    }
+-    catch (error) {
+-        if (signal.aborted)
+-            throw error;
+-        return false;
+-    }
+-    if (response.status === 429) {
+-        throw new Error(`${response.status} ${response.statusText}: ${await response.text()}`);
+-    }
+-    return response.ok;
+-}
+-/**
+- * Enable the requested GitHub Copilot models and return the successful IDs.
+- * Policy updates are best effort; exhausted rate limiting stops the batch.
+- */
+-async function enableGitHubCopilotModels(token, modelIds, enterpriseDomain, signal) {
+-    const enabledModelIds = [];
+-    for (const modelId of modelIds) {
+-        try {
+-            if (await enableGitHubCopilotModel(token, modelId, enterpriseDomain, signal)) {
+-                enabledModelIds.push(modelId);
+-            }
+-        }
+-        catch (error) {
+-            if (signal.aborted)
+-                throw error;
+-            break;
+-        }
+-    }
+-    return enabledModelIds;
+-}
+ async function loginGitHubCopilot(interaction) {
+     const input = await interaction.prompt({
+         type: "text",
+@@ -352,18 +279,11 @@ async function loginGitHubCopilot(interaction) {
+     });
+     const githubAccessToken = await pollForGitHubAccessToken(domain, device, interaction.signal);
+     const credentials = await refreshGitHubCopilotAccessToken(githubAccessToken, enterpriseDomain ?? undefined, interaction.signal);
+-    const models = await fetchGitHubCopilotModels(credentials.access, enterpriseDomain ?? undefined, interaction.signal, {
+-        maxRetries: 2,
+-        maxElapsedMs: 5000,
+-    });
+-    let enabledModelIds = [];
+-    if (models.policyModelIds.length > 0) {
+-        interaction.notify({ type: "progress", message: "Enabling models..." });
+-        enabledModelIds = await enableGitHubCopilotModels(credentials.access, models.policyModelIds, enterpriseDomain ?? undefined, interaction.signal);
+-    }
++    interaction.notify({ type: "progress", message: "Loading available models..." });
++    const models = await optionalCopilotModels(credentials.access, enterpriseDomain ?? undefined, interaction.signal);
+     return {
+         ...credentials,
+-        availableModelIds: [...new Set([...models.availableModelIds, ...enabledModelIds])],
++        availableModelIds: models.availableModelIds,
+         availableClassifierModelIds: models.classifierModelIds,
+     };
+ }
+@@ -377,7 +297,7 @@ export const githubCopilotOAuth = {
+     name: "GitHub Copilot",
+     isSubscription: true,
+     login: loginGitHubCopilot,
+-    refresh: (credential, signal) => refreshGitHubCopilotToken(credential.refresh, copilotEnterpriseDomain(credential), signal),
++    refresh: (credential, signal) => refreshGitHubCopilotToken(credential.refresh, copilotEnterpriseDomain(credential), signal, credential),
+     /** Derive the credential-specific proxy endpoint for each request. */
+     async toAuth(credential) {
+         return {

@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 
 const [root, expectedVersion] = process.argv.slice(2);
 if (root === undefined || expectedVersion === undefined) throw new Error('candidate probe arguments missing');
@@ -194,7 +195,8 @@ try {
   await runtime.setRuntimeApiKey(provider, 'candidate-probe-key');
   const model = runtime.getModel(provider, 'probe');
   if (model === undefined) throw new Error('candidate custom provider registration failed');
-  const typebox = await import(pathToFileURL(join(packageRoot, 'node_modules', 'typebox', 'build', 'index.mjs')).href) as typeof import('typebox');
+  const candidateRequire = createRequire(join(realpathSync(packageRoot), 'package.json'));
+  const typebox = await import(pathToFileURL(candidateRequire.resolve('typebox')).href) as typeof import('typebox');
   let toolRuns = 0;
   const candidateTool = sdk.defineTool({
     name: 'candidate_probe',

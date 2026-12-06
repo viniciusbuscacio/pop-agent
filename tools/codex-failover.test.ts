@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stream } from '../node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js';
+import { stream } from '../node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js';
+import { normalizeContext } from '../node_modules/@earendil-works/pi-ai/dist/utils/transcript.js';
 import type { AgentEvent } from '../server/src/application/ports/agent-bridge.js';
 import { shouldFailOver } from '../server/src/application/chat/failover.js';
 import { RunTranslator } from '../server/src/infrastructure/agent/pi-run-translation.js';
@@ -13,7 +14,7 @@ async function codexResponse() {
     api: 'openai-codex-responses', baseUrl: 'https://codex.invalid/backend-api',
     reasoning: true, input: ['text'], contextWindow: 128000, maxTokens: 4096,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  }, { messages: [{ role: 'user', content: 'hello', timestamp: 0 }] }, {
+  }, normalizeContext({ messages: [{ role: 'user', content: 'hello', timestamp: 0 }] }), {
     apiKey: token, transport: 'sse', maxRetries: 0,
   }).result();
 }

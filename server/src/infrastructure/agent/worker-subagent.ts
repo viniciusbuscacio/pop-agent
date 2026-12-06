@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import type {
-  ExtensionContext,
+  ExtensionToolContext,
   LoadExtensionsResult,
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
@@ -417,7 +417,7 @@ export function buildDelegateWorkerTool(
           upstreamParams,
           signal,
           onUpdate,
-          ctx as ExtensionContext,
+          ctx as ExtensionToolContext,
         );
         for (const usage of workerUsages(result.details)) options.onUsage?.(usage);
         try {

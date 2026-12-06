@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DefaultResourceLoader,
-  type ExtensionContext,
+  type ExtensionToolContext,
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import {
@@ -19,7 +19,7 @@ import {
 } from './worker-subagent.js';
 
 const define = (tool: ToolDefinition): ToolDefinition => tool;
-const context = {} as ExtensionContext;
+const context = {} as ExtensionToolContext;
 
 function restoreEnv(name: string, value: string | undefined): void {
   if (value === undefined) delete process.env[name];

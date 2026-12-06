@@ -1,6 +1,6 @@
 # Dependency patches
 
-## pi 0.84.1 — Codex refusal status
+## pi 1.8.0 — Codex refusal status
 
 The Codex HTTP adapter replaced refusal bodies with friendly messages and lost
 the HTTP status. In particular, a 429 became “You have hit your ChatGPT usage
@@ -20,7 +20,7 @@ feeds its actual output through Pop's translator and failover classifier.
 `pi-patch:check` requires this patch after installation. Remove it only when
 upstream preserves equivalent refusal evidence.
 
-## pi 0.84.1 — GitHub Copilot login and catalog isolation
+## pi 1.8.0 — GitHub Copilot login and catalog isolation
 
 The original SDK enables every known model policy during login. The previous
 upstream concurrency patch limited simultaneous requests to four, but still
@@ -41,3 +41,15 @@ postinstall reapplies the patch. pi-patch:check checks its presence and the
 Copilot OAuth regression tests exercise the installed SDK with mocked HTTP.
 Remove this patch only when an upstream release provides equivalent behavior;
 do not remove it solely because it includes the older concurrency fix.
+
+## Isolated runtime candidates
+
+The same protections apply before probing isolated candidates. The runtime
+verifier resolves the actual pi-ai dependency (nested or hoisted), accepts only
+reviewed source hashes and checks the exact transformed bytes. Unknown sources
+fail closed. A protection revision in candidate receipts invalidates old
+validation results; activation and boot cannot trust a pre-protection receipt.
+Before deploying this upgrade on a server with an older isolated runtime,
+prepare and validate the protected 1.8.0 candidate and use the supervised
+activation/rollback path. Do not carry an old active pointer into the new server
+without revalidation. Never edit a live runtime in place.

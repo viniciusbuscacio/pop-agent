@@ -67,6 +67,13 @@ runtime candidate may be activated from `POP_AGENT_DATA_DIR/pi-runtime/`; when
 none is active, the bundled dependency is used. The SDK entry is imported
 dynamically so the fake engine and unrelated tests do not load pi.
 
+Bundled and isolated runtimes must preserve the Copilot read-only policy and
+Codex refusal evidence contracts. Isolated staging applies only reviewed,
+hash-bound provider patches before the behavioral probe; unknown source bytes
+are rejected. Candidate receipts carry a protection revision, and boot verifies
+the protected bytes. Older receipts require revalidation before activation;
+upgrades must not silently reuse an older isolated runtime.
+
 All pi-owned state must be rooted under Pop Agent paths:
 
 - sessions: `POP_AGENT_DATA_DIR/sessions/`;

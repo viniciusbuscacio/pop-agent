@@ -45,8 +45,8 @@ export class SdkPiSession implements PiSession {
     });
   }
 
-  steer(text: string, images?: PiImage[]): Promise<void> {
-    return this.session.steer(
+  async steer(text: string, images?: PiImage[]): Promise<void> {
+    await this.session.steer(
       text,
       images?.map((image) => ({
         type: 'image' as const,

@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { PI_PROTECTION_REVISION, protectPiRuntime } from './pi-runtime-protections.js';
+
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 
 export interface ActivePiRuntime {
@@ -30,11 +32,15 @@ export function resolveActivePiRuntime(root: string, bundledVersion: string): Ac
     throw new Error('active pi runtime pointer is invalid');
   }
   const candidateRoot = join(root, 'versions', pointer.version);
-  const candidate = JSON.parse(readFileSync(join(candidateRoot, 'candidate.json'), 'utf8')) as PiRuntimePointer;
+  const candidate = JSON.parse(readFileSync(join(candidateRoot, 'candidate.json'), 'utf8')) as PiRuntimePointer & { protectionRevision?: string };
   if (candidate.version !== pointer.version || candidate.integrity !== pointer.integrity) {
     throw new Error('active pi runtime no longer matches its validated candidate');
   }
+  if (candidate.protectionRevision !== PI_PROTECTION_REVISION) {
+    throw new Error('active pi runtime requires protection revalidation');
+  }
   const packageRoot = join(candidateRoot, 'node_modules', '@earendil-works', 'pi-coding-agent');
+  protectPiRuntime(packageRoot);
   const packageJson = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')) as {
     version?: string;
     exports?: { '.'?: { import?: string } | string };

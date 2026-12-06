@@ -30,7 +30,7 @@ function options(repository: string): LoopToolOptions {
   return { sdk, agentDir: join(repository, 'agent'), chatModel: () => ({ providerId: 'test', modelId: 'chat' }),
     serviceModel: () => 'service', runtime: async () => ({ getModel: () => ({}) }) as unknown as sdk.ModelRuntime, onUsage: vi.fn() };
 }
-const ctx = {} as sdk.ExtensionContext;
+const ctx = {} as sdk.ExtensionToolContext;
 
 describe('Loop tool boundaries', () => {
   it('keeps corrections in one worktree, returns actual patch/evidence and leaves dirty source unchanged', async () => {

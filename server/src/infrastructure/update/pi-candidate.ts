@@ -14,6 +14,8 @@ import type {
   PiCandidateStatus,
 } from '../../application/ports/pi-candidate.js';
 
+import { PI_PROTECTION_REVISION, protectPiRuntime } from './pi-runtime-protections.js';
+
 const PI_PACKAGE = '@earendil-works/pi-coding-agent';
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const REGISTRY = 'https://registry.npmjs.org';
@@ -57,7 +59,10 @@ export class NpmPiCandidateInstaller implements PiCandidateInstaller {
     const versionsDir = join(this.deps.root, 'versions');
     const finalDir = join(versionsDir, version);
     const existing = metadata(finalDir);
-    if (existing?.version === version && existing.integrity.length > 0) return existing;
+    if (existing?.version === version && existing.integrity.length > 0) {
+      protectPiRuntime(join(finalDir, 'node_modules', PI_PACKAGE));
+      return existing;
+    }
 
     mkdirSync(join(this.deps.root, 'staging'), { recursive: true, mode: 0o700 });
     mkdirSync(versionsDir, { recursive: true, mode: 0o700 });
@@ -88,6 +93,7 @@ export class NpmPiCandidateInstaller implements PiCandidateInstaller {
         throw new Error('npm installed a pi package that did not match the candidate');
       }
 
+      protectPiRuntime(join(staging, 'node_modules', PI_PACKAGE), true);
       onValidating();
       await execute(this.deps.node ?? process.execPath, [
         this.deps.probeScript,
@@ -96,7 +102,7 @@ export class NpmPiCandidateInstaller implements PiCandidateInstaller {
       ], PROBE_TIMEOUT_MS);
 
       const result = { version, integrity: installed.integrity };
-      writeFileSync(join(staging, 'candidate.json'), `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
+      writeFileSync(join(staging, 'candidate.json'), `${JSON.stringify({ ...result, protectionRevision: PI_PROTECTION_REVISION }, null, 2)}\n`, { mode: 0o600 });
       rmSync(finalDir, { recursive: true, force: true });
       renameSync(staging, finalDir);
       return result;
@@ -112,8 +118,10 @@ function metadata(root: string): { version: string; integrity: string } | undefi
     const value = JSON.parse(readFileSync(join(root, 'candidate.json'), 'utf8')) as {
       version?: string;
       integrity?: string;
+      protectionRevision?: string;
     };
-    return typeof value.version === 'string' && typeof value.integrity === 'string'
+    return value.protectionRevision === PI_PROTECTION_REVISION &&
+      typeof value.version === 'string' && typeof value.integrity === 'string'
       ? { version: value.version, integrity: value.integrity }
       : undefined;
   } catch {

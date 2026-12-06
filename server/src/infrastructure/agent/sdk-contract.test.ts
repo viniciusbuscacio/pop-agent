@@ -112,6 +112,9 @@ describe('pi sdk contract', () => {
         allowModelNetwork: false,
       });
 
+      for (const provider of ['openai-codex', 'github-copilot']) {
+        expect(runtime.getModel(provider, 'gpt-6.2-astra')?.id).toBe('gpt-6.2-astra');
+      }
       const model = runtime.getModel(PROVIDER_ID, DEFAULT_MODEL_ID);
       expect(model?.id).toBe(DEFAULT_MODEL_ID);
       expect(model?.cost.input).toBeGreaterThan(0);
