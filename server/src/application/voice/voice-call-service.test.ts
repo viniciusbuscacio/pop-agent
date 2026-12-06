@@ -93,7 +93,7 @@ let live: { runId: string } | undefined;
 let reports: VoiceCallReport[];
 let language: string | undefined;
 let service: VoiceCallService;
-let limits: { maxMs: number; idleMs: number; endOfTurnMs: number };
+let limits: { maxMs: number; idleMs: number; endOfTurnMs?: number };
 let microphone: [string, boolean][];
 
 beforeEach(() => {
