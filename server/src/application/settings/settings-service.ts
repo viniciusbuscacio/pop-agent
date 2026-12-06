@@ -15,6 +15,9 @@ export type VoiceEngine = 'local' | 'openai';
 /** OpenAI's current file-transcription model (its older ones shut down 2027-02-26). */
 export const DEFAULT_VOICE_CLOUD_MODEL = 'gpt-transcribe';
 
+export const VOICE_CALL_PAUSE_SECONDS = [1, 2, 3, 4] as const;
+export type VoiceCallPauseSeconds = (typeof VOICE_CALL_PAUSE_SECONDS)[number];
+
 export interface AppSettings {
   language: 'en';
   /** Provider used when a chat does not choose its own (docs/specs/Spec-Pop-General.md §15). */
@@ -33,6 +36,8 @@ export interface AppSettings {
   voiceEngine: VoiceEngine;
   /** OpenAI transcription model, used only when `voiceEngine` is `openai`. */
   voiceCloudModel: string;
+  /** Seconds of silence a voice call waits before sending what the owner said. */
+  voiceCallPauseSeconds: VoiceCallPauseSeconds;
   /** Whether background learning may create or update Auto-Skills (§8). */
   autoSkillsEnabled: boolean;
   /**
@@ -54,6 +59,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceCleanupModel: '',
   voiceEngine: 'local',
   voiceCloudModel: DEFAULT_VOICE_CLOUD_MODEL,
+  voiceCallPauseSeconds: 2,
   autoSkillsEnabled: true,
   ownerLanguage: '',
   piUpdatePolicy: 'recommended',

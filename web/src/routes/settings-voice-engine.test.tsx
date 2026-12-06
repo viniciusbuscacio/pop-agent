@@ -131,3 +131,22 @@ describe('Settings voice engine', () => {
     expect((await screen.findByTestId('voice-engine') as HTMLSelectElement).value).toBe('local');
   });
 });
+
+describe('Settings voice call pause', () => {
+  it('shows two seconds for a server that does not say, and saves the choice', async () => {
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+    const select = await screen.findByTestId('voice-call-pause') as HTMLSelectElement;
+    expect(select.value).toBe('2');
+    expect([...select.options].map((option) => option.textContent)).toEqual(['1 second', '2 seconds', '3 seconds', '4 seconds']);
+    await userEvent.selectOptions(select, '3');
+    await waitFor(() => { expect(update).toHaveBeenCalledWith({ voiceCallPauseSeconds: 3 }); });
+    await waitFor(() => { expect((screen.getByTestId('voice-call-pause') as HTMLSelectElement).value).toBe('3'); });
+  });
+
+  it('shows the pause the server has stored', async () => {
+    read.mockResolvedValue({ ...SETTINGS, voiceCallPauseSeconds: 4 });
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+    expect((await screen.findByTestId('voice-call-pause') as HTMLSelectElement).value).toBe('4');
+  });
+});

@@ -30,6 +30,7 @@ describe('settings service', () => {
       voiceCleanupModel: 'openai/gpt-5-mini',
       voiceEngine: 'openai' as const,
       voiceCloudModel: 'gpt-transcribe',
+      voiceCallPauseSeconds: 3 as const,
       autoSkillsEnabled: true,
       ownerLanguage: 'pt',
       piUpdatePolicy: 'recommended' as const,

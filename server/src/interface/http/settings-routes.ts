@@ -32,6 +32,7 @@ const settingsSchema = z
     // the cloud. An absent field keeps the stored choice.
     voiceEngine: z.enum(['local', 'openai']).optional(),
     voiceCloudModel: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/).optional(),
+    voiceCallPauseSeconds: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
     autoSkillsEnabled: z.boolean(),
     // Optional on input for a client older than the field.
     ownerLanguage: z.string().refine(isOwnerLanguageChoice).optional(),
@@ -79,6 +80,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono {
       voiceCleanupModel: parsed.data.voiceCleanupModel,
       voiceEngine: parsed.data.voiceEngine ?? deps.settings.read().voiceEngine,
       voiceCloudModel: parsed.data.voiceCloudModel ?? deps.settings.read().voiceCloudModel,
+      voiceCallPauseSeconds: parsed.data.voiceCallPauseSeconds ?? deps.settings.read().voiceCallPauseSeconds,
       autoSkillsEnabled: parsed.data.autoSkillsEnabled,
       ownerLanguage: parsed.data.ownerLanguage ?? deps.settings.read().ownerLanguage,
       piUpdatePolicy: parsed.data.piUpdatePolicy ?? deps.settings.read().piUpdatePolicy,
@@ -129,6 +131,7 @@ function toDto(settings: AppSettings, detected: string | undefined): SettingsDTO
     voiceCleanupModel: settings.voiceCleanupModel,
     voiceEngine: settings.voiceEngine,
     voiceCloudModel: settings.voiceCloudModel,
+    voiceCallPauseSeconds: settings.voiceCallPauseSeconds,
     autoSkillsEnabled: settings.autoSkillsEnabled,
     ownerLanguage: settings.ownerLanguage,
     ...(detected === undefined ? {} : { detectedOwnerLanguage: detected }),

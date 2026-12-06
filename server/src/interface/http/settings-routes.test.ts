@@ -39,6 +39,7 @@ const DEFAULT_DOC = {
   voiceCleanupModel: '',
   voiceEngine: 'local',
   voiceCloudModel: 'gpt-transcribe',
+  voiceCallPauseSeconds: 2,
   autoSkillsEnabled: true,
   ownerLanguage: '',
   piUpdatePolicy: 'recommended',
@@ -144,6 +145,25 @@ describe('PUT /v1/settings', () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).piUpdatePolicy).toBe('latest');
+  });
+
+  it('waits two seconds in a voice call by default, and stores the pause the owner chose', async () => {
+    expect((await (await authed('/v1/settings')).json()).voiceCallPauseSeconds).toBe(2);
+
+    const res = await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ voiceCallPauseSeconds: 4 }) });
+    expect(res.status).toBe(200);
+    expect((await res.json()).voiceCallPauseSeconds).toBe(4);
+
+    for (const voiceCallPauseSeconds of [0, 5, 2.5, '2']) {
+      expect((await authed('/v1/settings', { method: 'PATCH', body: JSON.stringify({ voiceCallPauseSeconds }) })).status).toBe(400);
+    }
+
+    // A client older than the field saves the whole document without it.
+    const older = (await (await authed('/v1/settings')).json()) as Record<string, unknown>;
+    delete older.voiceCallPauseSeconds;
+    delete older.detectedOwnerLanguage;
+    expect((await authed('/v1/settings', { method: 'PUT', body: JSON.stringify(older) })).status).toBe(200);
+    expect((await (await authed('/v1/settings')).json()).voiceCallPauseSeconds).toBe(4);
   });
 
   it('keeps voice on the server by default and stores an explicit cloud choice', async () => {

@@ -709,8 +709,10 @@ Normative rules:
   seconds of the microphone reopening.
 - **Noise guard.** When the owner language is written in Latin letters, a
   transcript with no Latin letter or digit is noise and is dropped.
-- **End of a turn.** What the owner says becomes a message only after 2
-  seconds of silence. Speech that resumes sooner joins what was already heard
+- **End of a turn.** What the owner says becomes a message only after a
+  pause of silence the owner chooses in Settings → Audio
+  (`voiceCallPauseSeconds`: 1, 2, 3 or 4 seconds; 2 by default). It is read at
+  every turn, so a change applies to a call in progress. Speech that resumes sooner joins what was already heard
   into one message, and the count starts over, so a pause to think does not
   cut a sentence in two. A sound that begins and never ends stops holding the
   message back after 20 seconds.

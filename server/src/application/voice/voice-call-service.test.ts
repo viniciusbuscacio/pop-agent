@@ -95,6 +95,7 @@ let language: string | undefined;
 let service: VoiceCallService;
 let limits: { maxMs: number; idleMs: number; endOfTurnMs?: number };
 let microphone: [string, boolean][];
+let pauseMs: number | undefined;
 
 beforeEach(() => {
   gateway = new FakeGateway();
@@ -110,6 +111,7 @@ beforeEach(() => {
   live = undefined;
   reports = [];
   microphone = [];
+  pauseMs = undefined;
   language = 'en';
   limits = { maxMs: 60_000, idleMs: 20_000, endOfTurnMs: 0 };
   service = new VoiceCallService({
@@ -140,6 +142,7 @@ beforeEach(() => {
     language: () => language,
     report: (report) => reports.push(report),
     microphone: (callId, open) => microphone.push([callId, open]),
+    ...({ endOfTurnMs: () => pauseMs } as { endOfTurnMs: () => number }),
     limits,
   });
 });
@@ -866,5 +869,27 @@ describe('the microphone during an answer', () => {
     const again = await service.start({ chatId: CHAT, sdp: 'v=0 offer', resume: id });
     expect(again.ok).toBe(true);
     expect(microphone).toEqual([[id, false], [id, true]]);
+  });
+});
+
+describe('the pause the owner chose', () => {
+  it('is read at every turn, so a change applies to the call in progress', async () => {
+    delete limits.endOfTurnMs;
+    pauseMs = 4_000;
+    await startCall();
+    say('item-1', 'First');
+    now += 3_000;
+    ticks[0]?.();
+    expect(started).toHaveLength(0);
+    now += 1_000;
+    ticks[0]?.();
+    expect(started.map((entry) => entry.text)).toEqual(['First']);
+
+    pauseMs = 1_000;
+    nextStart = { ok: true, runId: 'run-2', userMessageId: 'message-u2' };
+    say('item-2', 'Second');
+    now += 1_000;
+    ticks[0]?.();
+    expect(started.map((entry) => entry.text)).toEqual(['First', 'Second']);
   });
 });

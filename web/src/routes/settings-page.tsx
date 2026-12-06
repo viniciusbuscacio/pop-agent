@@ -567,6 +567,7 @@ function AudioSection() {
       <VoiceEngineCard onEngine={setEngine} />
       {engine === 'local' ? <VoiceModelCard /> : null}
       <VoiceCleanupCard />
+      <VoiceCallPauseCard />
     </div>
   );
 }
@@ -708,6 +709,56 @@ function VoiceEngineCard({ onEngine }: { onEngine: (engine: 'local' | 'openai') 
           {t('voice.engineKeyMissing')}
         </p>
       ) : null}
+      {error === undefined ? null : <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+    </Card>
+  );
+}
+
+/**
+ * How long a voice call waits in silence before sending what was said
+ * (docs/specs/Spec-Pop-Frontend.md, "Voice calls"). It is the owner's own
+ * rhythm of speech, so it is theirs to set.
+ */
+function VoiceCallPauseCard() {
+  const [settings, setSettings] = useState<SettingsDTO | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  useSettingsLoad('settings', () => settingsService.read(), setSettings);
+
+  async function choose(seconds: number): Promise<void> {
+    if (settings === undefined || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setSettings(await settingsService.update({ voiceCallPauseSeconds: seconds }));
+    } catch {
+      setError(t('settings.general.saveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (settings === undefined) return null;
+
+  return (
+    <Card className="flex flex-col gap-3">
+      <Select
+        id="voice-call-pause"
+        data-testid="voice-call-pause"
+        label={t('voice.callPause')}
+        hint={t('voice.callPauseNote')}
+        value={String(settings.voiceCallPauseSeconds ?? 2)}
+        disabled={busy}
+        onChange={(event) => void choose(Number(event.target.value))}
+        className="w-full max-w-md"
+      >
+        {[1, 2, 3, 4].map((seconds) => (
+          <option key={seconds} value={seconds}>
+            {t(seconds === 1 ? 'voice.callPauseSecond' : 'voice.callPauseSeconds', { count: seconds })}
+          </option>
+        ))}
+      </Select>
       {error === undefined ? null : <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
     </Card>
   );

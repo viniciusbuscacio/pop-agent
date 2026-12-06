@@ -132,6 +132,12 @@ export interface SettingsDTO {
   voiceEngine?: VoiceEngineDTO;
   /** OpenAI transcription model, used only when `voiceEngine` is `openai`. */
   voiceCloudModel?: string;
+  /**
+   * Seconds of silence a voice call waits before treating what the owner said
+   * as finished: 1, 2, 3 or 4. Optional on input for a client older than the
+   * field; the server always returns it.
+   */
+  voiceCallPauseSeconds?: number;
   /** Whether the reviewed background Auto-Skill pipeline is enabled (§8). */
   autoSkillsEnabled: boolean;
   /** The language the owner writes in (`pt`, `en`, ...); empty means inferred. Optional for a client older than the field. */

@@ -1010,6 +1010,10 @@ export const en = {
   'files.deleteFolderConfirm':
     'Delete "{name}" and everything inside it — {count} {count:file|files}? It all goes to the Trash for 30 days.',
   'settings.section.updates': 'Updates',
+  'voice.callPause': 'Voice calls: pause before sending',
+  'voice.callPauseNote': 'How long a call waits in silence before sending what you said. Shorter answers sooner; longer leaves room to think.',
+  'voice.callPauseSecond': '{count} second',
+  'voice.callPauseSeconds': '{count} seconds',
   'voice.engine': 'Voice processing',
   'voice.engineLocal': 'On this server (whisper)',
   'voice.engineOpenai': 'OpenAI (faster, cloud)',

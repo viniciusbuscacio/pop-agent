@@ -157,6 +157,8 @@ export interface VoiceCallDeps {
   timer: Timer;
   /** The owner's language as an ISO-639-1 code, or nothing when unknown. */
   language: () => string | undefined;
+  /** The owner's choice of silence that ends their turn, read at every turn; the default when absent. */
+  endOfTurnMs?: () => number;
   /** Called once per finished call. Must not throw. */
   report?: (report: VoiceCallReport) => void;
   /** Called when the call's microphone closes or opens, so the device can show it. Must not throw. */
@@ -628,7 +630,7 @@ export class VoiceCallService {
   }
 
   private endOfTurnMs(): number {
-    return this.deps.limits?.endOfTurnMs ?? END_OF_TURN_MS;
+    return this.deps.limits?.endOfTurnMs ?? this.deps.endOfTurnMs?.() ?? END_OF_TURN_MS;
   }
 
   /** False for noise transcribed in an alphabet the owner does not write in. */
