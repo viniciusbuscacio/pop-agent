@@ -1,7 +1,8 @@
 # Pop Agent
 
 A personal, self-hosted AI agent. Install it on your server, connect it to your
-Tailscale VPN, add your LLM provider, and start chatting.
+Tailscale VPN, add your LLM provider, and start chatting — by text, by voice
+note, or in a live voice call.
 
 It is available through:
 
@@ -15,7 +16,7 @@ the agent access files and run commands on a computer you explicitly enable.
 
 ![Pop Agent PWA on Windows in dark mode, with Chat, Files, and Agent navigation](docs/images/pop-agent-desktop.png)
 
-[Install](#install) · [What's included](#what-is-included) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [What's included](#what-is-included) · [Voice calls](#voice-calls) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
 
 ## Why it exists
 
@@ -36,7 +37,9 @@ Pop Agent is built around four decisions:
    per conversation, and configure provider failover.
 3. **Your data stays under your control.** Conversations, memory, files, notes,
    skills, schedules, usage records, and provider credentials live
-   on your server.
+   on your server. What leaves it is what you send to the providers you
+   choose: model requests, and audio and spoken replies if you turn on OpenAI
+   transcription or voice calls.
 4. **"Infinite" memory through searchable history.** Past conversations remain
    available for the agent to search and revisit unless you delete them. It
    retrieves relevant history as needed; this does not mean unlimited model
@@ -47,13 +50,23 @@ Pop Agent is built around four decisions:
 - **Skills:** reusable instructions, including Agent Skills directories with
   a `SKILL.md` file. Add your own or manage them in the app.
 - **File storage:** share files and folders with the agent, edit text, preview
-  documents, and recover deleted files from the trash.
+  documents, and recover deleted files from the trash. Folders can be shown as
+  a list or as a grid with thumbnails.
 - **Memory and Notes:** searchable conversation history, a personal memory
   document, and a private Markdown notes vault.
 - **Automatic subagents:** the agent can delegate implementation work to
   isolated workers, with up to five independent tasks running in parallel.
 - **Scheduled tasks:** ask the agent to do work on a schedule.
-- **Voice input:** transcribe voice notes on your server.
+- **Voice notes:** record a message and have it transcribed, on your server
+  with Whisper (the default) or, optionally, by OpenAI. The recording stays in
+  the chat with a player.
+- **Voice calls:** talk to your agent in a live call. See
+  [Voice calls](#voice-calls).
+- **Works through a lost connection:** messages, photos, and voice notes can
+  be saved on your device and delivered when connectivity returns. Cached
+  conversations remain readable, and you can start a new conversation offline.
+- **Themes:** Pop, Graphite, Clay, Midnight, and Forest, each in light and
+  dark. The agent can change the theme of the device you are writing from.
 - **MCP Client:** connect to remote MCP servers or local stdio servers.
 - **Agent to Agent:** A2A Client and Server for communicating with other agents.
 - **REST API:** Client and Server for connecting other software.
@@ -64,6 +77,43 @@ The SQLite database as a whole is **not encrypted**. Keep your server and
 backups protected. Save your password and the recovery key shown during setup;
 the recovery key lets you reset a forgotten password.
 
+## Voice calls
+
+Choose **Start a voice call** from the chat's Add menu to open a live call
+over WebRTC. What you say is transcribed and sent as a normal message; the
+answer is spoken back while it is being written, sentence by sentence.
+
+The call is a voice for the conversation you are already in. It keeps that
+conversation's model, memory, skills, tools, and Plan Mode. The OpenAI
+Realtime session has no tools and does not answer on its own; the text in the
+chat is the reference.
+
+- **Half-duplex.** While Pop Agent speaks, the microphone is closed, so noise
+  and the answer's own echo do not become messages. **Stop** silences the
+  voice and cancels the task. **Unmute** silences the voice and listens,
+  without cancelling the task.
+- **Configurable silence.** The call sends what you said after 1, 2, 3, or 4
+  seconds of silence. Choose in Settings → Voice.
+- **Reconnection.** After a connection loss, the app tries to reconnect to
+  the same call for up to a minute. Interrupted speech is not replayed; the
+  response remains in the chat.
+- **Hanging up never cancels work.** It ends the audio; a task the agent
+  accepted keeps running.
+- **What is read aloud.** Only answers to spoken messages, up to about 1,500
+  characters; the rest stays on screen. Code blocks and tables are never read.
+- **Confirmations happen on screen,** not by voice.
+- **One call per installation.** Starting another ends the previous one.
+- **Calls are not recorded.** Voice notes keep their recording in the chat;
+  calls keep only the text.
+
+Voice calls need an OpenAI API key; a ChatGPT subscription does not replace
+it. They are off until you allow **Voice calls** on the OpenAI provider in
+Settings → Models & Providers. The key stays on your server. OpenAI bills
+calls separately; Usage shows an estimated price for each one. A call ends
+after 2 hours, or after 5 minutes without activity. The browser needs
+microphone permission, and a call is not guaranteed to continue with the
+screen locked or the app in the background.
+
 ## Auto-Skill and Skill Router
 
 Auto-Skill and the Skill Router are two ideas I'm experimenting with in Pop
@@ -71,13 +121,16 @@ Agent. They still need improvement.
 
 **Auto-Skill** can automatically create reusable skills from your conversations.
 It looks for procedures worth keeping, checks for duplicates, and reviews
-candidates before making them available. You can disable automatic learning
-and edit or remove the skills it creates.
+candidates before making them available. Skills are written in the language of
+the conversation they came from. You can disable automatic learning and edit
+or remove the skills it creates.
 
-**The Skill Router** uses a small, local retrieval process — a kind of mini-RAG —
-to select relevant skills for the current request. It combines keyword and
-semantic search, adding only selected skills to the context instead of loading
-the whole collection. Selection itself does not require an LLM call.
+**The Skill Router** selects the skills relevant to the current request with a
+small embedding model that ships with Pop Agent and runs on your server. It
+reads your message together with the previous ones, using keywords and
+meaning. Selection does not require an LLM call. Selected skills are announced
+to the model by name and description only; the model opens a skill's full
+procedure when it decides to use it.
 
 The idea is to help the agent become more useful as you talk to it normally,
 while keeping its context focused.
@@ -134,7 +187,10 @@ telemetry and is permanently single-user.
 
 Self-hosting does not make the language model local: requests and relevant
 context are sent to your selected provider. Connected tools and integrations
-may also exchange data with their configured services.
+may also exchange data with their configured services. On fresh installations,
+voice notes use local Whisper and both OpenAI audio permissions are off.
+Optional OpenAI transcription sends recordings to OpenAI. Voice calls send
+microphone audio and the text of spoken replies to OpenAI.
 
 Remote access uses private HTTPS through Tailscale. REST API and A2A servers
 start disabled on fresh installations; each has its own access key and IP
@@ -241,6 +297,13 @@ For custom paths, network setup, logs, and installation recovery, see the
   from Pop Agent.
 - Files uploads allow 100 MiB per file. Chat supports up to eight attachments,
   25 MiB each and 100 MiB combined; voice notes are limited to 25 MiB.
+- Voice calls require an OpenAI API key; there is no local or other-provider
+  option. A call lasts up to 2 hours and ends after 5 minutes without activity.
+- Automatic delivery of offline messages runs while the app is in the
+  foreground, for up to 48 hours; after that a message stays on the device to
+  resend or discard.
+- Actions that need the server (changing the model, commands, Stop) are
+  unavailable while it is unreachable.
 - A2A Server currently supports text tasks without protocol streaming, file
   exchange, or push notifications. Continuing a completed A2A conversation is
   supported by the server protocol but is not yet exposed by the client UI;
