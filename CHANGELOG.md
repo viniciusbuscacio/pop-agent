@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — local access survives a failed request
+## 0.4.34 — 2026-12-10
 
-Server and client (CLI); needs a client release to reach Pop Local Access.
+Server, web and client; CLI, Desktop and setup advance to 0.2.108. Prepared for local production installation, not GitHub publication.
 
 - Pop Local Access no longer drops the computer, and the command it was running,
   because one long-poll request failed to connect. The request is repeated for
