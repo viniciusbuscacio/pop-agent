@@ -264,6 +264,27 @@ refused. The six-hour background renewal is also deadline-bound and cancelled
 on shutdown. Calls are handled outside the polling loop so a long command does not
 prevent pings, output or cancellation.
 
+One failed request does not end a long-poll connection. A poll or event upload
+that fails without an HTTP answer (connection timeout, reset, aborted body
+deadline) is repeated after 250 ms, 500 ms, 1 s and then every 2 s, for as long
+as the last successful request is less than 30 seconds old. That window is
+shorter than the earliest heartbeat removal, so a repeat reaches a transport the
+server still holds. The repeat is the same request: the same acknowledged
+sequence, or the same event IDs. Local children keep running meanwhile. An HTTP
+status is an answer and is never repeated. A valid session asking about a
+transport the server no longer holds receives `409 connection_closed`, never
+`401`: the client attaches again instead of asking the user to sign in. A call
+delivered twice while it is still running is ignored the second time.
+
+Long polling is a fallback, not a destination. While attached over long polling
+the client probes the WebSocket upgrade every five minutes, skipping a probe
+while a local call runs. A probe opens the authenticated WebSocket and closes it
+without attaching. When the upgrade succeeds the client reports the transport
+change, opens the real WebSocket and deletes the polling connection; no closed
+event is reported for this change. If that WebSocket then fails twice before
+attach, the ordinary fallback applies and the next probe waits twice as long, up
+to one hour. A successful WebSocket attach resets the wait.
+
 Server frames remain queued until acknowledged. The queue is bounded by all of:
 
 - 1,024 frames;
@@ -502,8 +523,12 @@ Background renewal reads the latest profile token for the original server on eve
 
 ## Privacy, logs and diagnostics
 
-Server journal entries include platform/architecture, role, shortened transient
-connection identity and permission transitions. Rejected chat local selectors
+Server journal entries include platform/architecture, role, transport, shortened
+transient connection identity and permission transitions. Attach and detach
+carry the same shortened identity, and detach names its reason:
+`socket_closed`, `socket_error`, `poll_closed`, `queue_overflow`,
+`client_closed`, `heartbeat_timeout`, `session_expired`, `session_revoked`,
+`machine_removed` or `transport_closed` when the caller gave none. Rejected chat local selectors
 also record the bounded selector, caller client kind/platform and whether the
 selector was unknown or temporarily offline. They do not include bearer tokens,
 password, message/attachment content, command output or user file contents.

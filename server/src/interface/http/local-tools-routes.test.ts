@@ -49,6 +49,23 @@ describe('HTTPS local-tools fallback', () => {
     expect((await request(`/v1/local-tools/connections/${id}`, 'DELETE', undefined, 'bad')).status).toBe(401);
   });
 
+  it('tells a valid session that its transport is gone instead of refusing the session', async () => {
+    const connected = await attach();
+    const id = ((await connected.json()) as { connectionId: string }).connectionId;
+    expect((await request(`/v1/local-tools/connections/${id}`, 'DELETE')).status).toBe(204);
+
+    for (const [path, method, body] of [
+      [`/v1/local-tools/connections/${id}/poll`, 'POST', { ackSeq: 0 }],
+      [`/v1/local-tools/connections/${id}/events`, 'POST', { events: [] }],
+      [`/v1/local-tools/connections/${id}`, 'DELETE', undefined],
+    ] as const) {
+      const gone = await request(path, method, body);
+      expect(gone.status).toBe(409);
+      expect(((await gone.json()) as { error: { code: string } }).error.code).toBe('connection_closed');
+      expect((await request(path, method, body, 'bad')).status).toBe(401);
+    }
+  });
+
   it('rejects unknown protocol revisions and oversized machine metadata', async () => {
     const base = {
       kind: 'attach', role: 'interactive',

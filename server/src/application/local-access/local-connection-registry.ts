@@ -7,6 +7,20 @@ export const MAX_CONCURRENT_CALLS = 4;
 export const MAX_CALL_OUTPUT_BYTES = 50 * 1024 * 1024;
 
 export type LocalConnectionRole = 'interactive' | 'background';
+export type LocalTransport = 'wss' | 'https-long-poll';
+
+/** Why a transport left the registry; journal diagnostics only. */
+export type DetachReason =
+  | 'transport_closed'
+  | 'socket_closed'
+  | 'socket_error'
+  | 'poll_closed'
+  | 'queue_overflow'
+  | 'client_closed'
+  | 'heartbeat_timeout'
+  | 'session_expired'
+  | 'session_revoked'
+  | 'machine_removed';
 
 export interface LocalMachine {
   machineId?: string;
@@ -21,6 +35,7 @@ export interface LocalConnection {
   id: string;
   machine: LocalMachine;
   role?: LocalConnectionRole;
+  transport?: LocalTransport;
   epoch?: number;
   authenticatedAt?: number;
   expiresAt?: number;
@@ -73,18 +88,23 @@ export class LocalConnectionRegistry {
     this.entries.set(connection.id, { connection, unanswered: 0, pingId: 0, calls: 0 });
     this.accessPolicy?.remember(connection.machine);
     this.onJournal?.(
-      `pop local access: attached ${connection.machine.platform}/${connection.machine.arch} (${connection.role ?? 'interactive'})`,
+      `pop local access: attached ${connection.id.slice(-6)} ${connection.machine.platform}/${connection.machine.arch} ` +
+        `(${connection.role ?? 'interactive'}, ${connection.transport ?? 'unknown transport'})`,
     );
     this.onMachinesChanged?.();
     return true;
   }
 
-  detach(connectionId: string, message = 'The local connection disconnected before this finished.'): void {
+  detach(
+    connectionId: string,
+    message = 'The local connection disconnected before this finished.',
+    reason: DetachReason = 'transport_closed',
+  ): void {
     const entry = this.entries.get(connectionId);
     if (entry === undefined) return;
     this.entries.delete(connectionId);
     this.releaseCalls(connectionId, message);
-    this.onJournal?.(`pop local access: detached ${connectionId.slice(-6)}`);
+    this.onJournal?.(`pop local access: detached ${connectionId.slice(-6)} (${reason})`);
     this.onMachinesChanged?.();
   }
 
@@ -164,7 +184,7 @@ export class LocalConnectionRegistry {
     for (const { connection } of [...this.entries.values()]) {
       if (connection.machine.machineId !== machineId) continue;
       try { this.cancelCalls(connection, 'This computer was removed.'); } catch { /* A failed transport must not stop revocation. */ }
-      this.detach(connection.id, 'This computer was removed.');
+      this.detach(connection.id, 'This computer was removed.', 'machine_removed');
       try { connection.close(4001, 'machine_removed'); } catch { /* Already detached and denied. */ }
     }
     this.onMachinesChanged?.();
@@ -260,7 +280,7 @@ export class LocalConnectionRegistry {
     for (const [id, entry] of [...this.entries]) {
       if (entry.connection.epoch !== epoch) continue;
       entry.connection.send({ kind: 'closing', code: 'session_revoked', message: 'Session revoked' });
-      this.detach(id, 'The local session was revoked.');
+      this.detach(id, 'The local session was revoked.', 'session_revoked');
       entry.connection.close(4004, 'session_revoked');
     }
   }
@@ -268,7 +288,7 @@ export class LocalConnectionRegistry {
   revokeAll(): void {
     for (const entry of [...this.entries.values()]) {
       entry.connection.send({ kind: 'closing', code: 'session_revoked', message: 'Session revoked' });
-      this.detach(entry.connection.id, 'The local session was revoked.');
+      this.detach(entry.connection.id, 'The local session was revoked.', 'session_revoked');
       entry.connection.close(4004, 'session_revoked');
     }
   }
@@ -291,13 +311,13 @@ export class LocalConnectionRegistry {
     for (const [id, entry] of [...this.entries]) {
       if (this.expired(entry.connection)) {
         entry.connection.send({ kind: 'closing', code: 'session_expired', message: 'Session expired' });
-        this.detach(id, 'The local session expired.');
+        this.detach(id, 'The local session expired.', 'session_expired');
         entry.connection.close(4004, 'session_expired');
         continue;
       }
       entry.unanswered += 1;
       if (entry.unanswered >= MISSED_PINGS_BEFORE_GONE) {
-        this.detach(id);
+        this.detach(id, undefined, 'heartbeat_timeout');
         entry.connection.close(4002, 'heartbeat_timeout');
         continue;
       }

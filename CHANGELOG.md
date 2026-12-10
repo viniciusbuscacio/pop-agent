@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — local access survives a failed request
+
+Server and client (CLI); needs a client release to reach Pop Local Access.
+
+- Pop Local Access no longer drops the computer, and the command it was running,
+  because one long-poll request failed to connect. The request is repeated for
+  up to 30 seconds before the connection is given up.
+- A computer that fell back to HTTPS long polling returns to WebSocket on its
+  own once the upgrade works again, instead of staying on the fallback until
+  Pop Local Access is restarted.
+- A computer whose connection the server already removed is told to connect
+  again, not to sign in again.
+- The server journal records the transport on attach and the reason on detach.
+
 ## 0.4.33 — 2026-12-06
 
 Server and web; client components stay at 0.2.107.

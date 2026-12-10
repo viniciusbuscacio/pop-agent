@@ -12,6 +12,12 @@ const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 const MAX_TIMEOUT_SECONDS = 86_400;
 const MAX_COMPLETED_CALLS = 1_024;
 const LOCAL_LEASE_MS = 45_000;
+/** Shorter than the server's 30-second minimum heartbeat removal. */
+const HTTP_RETRY_WINDOW_MS = 30_000;
+const HTTP_RETRY_DELAYS_MS = [250, 500, 1_000, 2_000];
+const WSS_RETRY_MS = 5 * 60_000;
+const WSS_RETRY_MAX_MS = 60 * 60_000;
+const WSS_PROBE_TIMEOUT_MS = 10_000;
 
 export interface LocalAccessOptions {
   url: string;
@@ -24,6 +30,12 @@ export interface LocalAccessOptions {
   localLeaseMs?: number;
   /** Test override; includes HTTP response bodies and WebSocket attachment. */
   requestTimeoutMs?: number;
+  /** Test override; how long one long-poll request may be repeated. */
+  httpRetryWindowMs?: number;
+  /** Test override; pause between repeats of one long-poll request. */
+  httpRetryDelayMs?: number;
+  /** Test override; first wait before long polling tries WebSocket again. */
+  wssRetryMs?: number;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -71,6 +83,11 @@ export class LocalAccess {
   private readonly completedCalls = new Map<string, Record<string, unknown>>();
   private eventCounter = 0;
   private httpEventChain: Promise<void> = Promise.resolve();
+  private readonly runningCalls = new Set<string>();
+  private wssProbe: WebSocket | undefined;
+  private wssProbeTimer: ReturnType<typeof setTimeout> | undefined;
+  private wssRetryDelayMs: number | undefined;
+  private returnedToWebSocket = false;
 
   constructor(private readonly options: LocalAccessOptions) {}
 
@@ -105,6 +122,7 @@ export class LocalAccess {
     if (this.reconnectTimer !== undefined) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     this.clearSocketLease();
+    this.clearWssProbe();
     this.attemptAbort.abort();
     this.pollAbort?.abort();
     this.pollAbort = undefined;
@@ -194,6 +212,11 @@ export class LocalAccess {
         headers: this.authHeaders(),
       });
       if (response.ok) {
+        if (this.returnedToWebSocket) {
+          // The last return to WebSocket did not hold; wait longer before the next.
+          this.returnedToWebSocket = false;
+          this.wssRetryDelayMs = Math.min(this.wssRetryDelay() * 2, WSS_RETRY_MAX_MS);
+        }
         this.transport = 'https-long-poll';
         this.options.onEvent?.({ kind: 'transport', transport: this.transport });
         await this.openPolling();
@@ -250,7 +273,7 @@ export class LocalAccess {
   private async pollLoop(connectionId: string, signal: AbortSignal): Promise<void> {
     let ackSeq = 0;
     while (this.shouldConnect && !signal.aborted && this.id === connectionId) {
-      const response = await this.request(
+      const response = await this.requestWithRetry(
         `${this.options.url}/v1/local-tools/connections/${encodeURIComponent(connectionId)}/poll`,
         {
           method: 'POST',
@@ -334,10 +357,17 @@ export class LocalAccess {
       await send(completed);
       return;
     }
-    await this.run(call, async (event) => {
-      if (event['kind'] === 'result') this.rememberCompleted(call.callId, event);
-      await send(event);
-    });
+    // A repeated poll may deliver the same call again while it still runs.
+    if (this.runningCalls.has(call.callId)) return;
+    this.runningCalls.add(call.callId);
+    try {
+      await this.run(call, async (event) => {
+        if (event['kind'] === 'result') this.rememberCompleted(call.callId, event);
+        await send(event);
+      });
+    } finally {
+      this.runningCalls.delete(call.callId);
+    }
   }
 
   private async run(
@@ -481,7 +511,7 @@ export class LocalAccess {
   private async sendHttpEvents(frames: Record<string, unknown>[]): Promise<void> {
     if (this.id === undefined || frames.length === 0) return;
     const events = frames.map((frame) => ({ eventId: `event-${String(++this.eventCounter)}`, frame }));
-    const response = await this.request(
+    const response = await this.requestWithRetry(
       `${this.options.url}/v1/local-tools/connections/${encodeURIComponent(this.id)}/events`,
       {
         method: 'POST',
@@ -499,6 +529,13 @@ export class LocalAccess {
     this.preAttachFailures = 0;
     this.reconnectAttempt = 0;
     this.outageReported = false;
+    if (transport === 'wss') {
+      this.returnedToWebSocket = false;
+      this.wssRetryDelayMs = undefined;
+      this.clearWssProbe();
+    } else {
+      this.armWssProbe();
+    }
     this.options.onEvent?.({ kind: 'attached', connectionId: id, transport });
   }
 
@@ -515,6 +552,7 @@ export class LocalAccess {
 
   private disconnected(schedule = true): void {
     this.generation += 1;
+    this.clearWssProbe();
     this.attemptAbort.abort();
     this.pollAbort?.abort();
     this.id = undefined;
@@ -590,6 +628,110 @@ export class LocalAccess {
     return response;
   }
 
+  /**
+   * Repeats one long-poll request through a transient network failure instead
+   * of dropping the whole local connection. Poll acknowledgements and event IDs
+   * make a repeat harmless; an HTTP status is an answer and is never repeated.
+   */
+  private async requestWithRetry(url: string, init: RequestInit): Promise<Response> {
+    const generation = this.generation;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.request(url, init);
+      } catch (error) {
+        const stale = (): boolean =>
+          generation !== this.generation || !this.shouldConnect || this.refused || init.signal?.aborted === true;
+        const window = this.options.httpRetryWindowMs ?? HTTP_RETRY_WINDOW_MS;
+        if (stale() || Date.now() - this.lastHttpSuccess >= window) throw error;
+        const delay = this.options.httpRetryDelayMs ??
+          HTTP_RETRY_DELAYS_MS[Math.min(attempt, HTTP_RETRY_DELAYS_MS.length - 1)]!;
+        await pause(delay, init.signal ?? undefined);
+        if (stale()) throw error;
+      }
+    }
+  }
+
+  private wssRetryDelay(): number {
+    return this.wssRetryDelayMs ?? this.options.wssRetryMs ?? WSS_RETRY_MS;
+  }
+
+  /** Long polling is a fallback, not a destination: keep trying WebSocket. */
+  private armWssProbe(): void {
+    this.clearWssProbe();
+    if (this.transport !== 'https-long-poll' || !this.shouldConnect || this.refused) return;
+    this.wssProbeTimer = setTimeout(() => {
+      this.wssProbeTimer = undefined;
+      this.probeWebSocket();
+    }, this.wssRetryDelay());
+    this.wssProbeTimer.unref?.();
+  }
+
+  private clearWssProbe(): void {
+    if (this.wssProbeTimer !== undefined) clearTimeout(this.wssProbeTimer);
+    this.wssProbeTimer = undefined;
+    const probe = this.wssProbe;
+    this.wssProbe = undefined;
+    probe?.terminate();
+  }
+
+  private probeWebSocket(): void {
+    if (this.transport !== 'https-long-poll' || this.id === undefined || !this.shouldConnect || this.refused) return;
+    if (this.runningCalls.size > 0) {
+      this.armWssProbe();
+      return;
+    }
+    const generation = this.generation;
+    const probe = new WebSocket(`${this.options.url.replace(/^http/, 'ws')}/v1/local-tools`, {
+      headers: this.authHeaders(),
+      handshakeTimeout: this.options.requestTimeoutMs ?? WSS_PROBE_TIMEOUT_MS,
+    });
+    this.wssProbe = probe;
+    let settled = false;
+    const finish = (upgraded: boolean): void => {
+      if (settled) return;
+      settled = true;
+      const current = this.wssProbe === probe;
+      if (current) this.wssProbe = undefined;
+      probe.terminate();
+      if (
+        !current || generation !== this.generation || this.transport !== 'https-long-poll' ||
+        this.id === undefined || !this.shouldConnect || this.refused
+      ) return;
+      if (upgraded && this.runningCalls.size === 0) this.returnToWebSocket(this.id);
+      else this.armWssProbe();
+    };
+    probe.on('open', () => finish(true));
+    probe.on('unexpected-response', (_request, response) => {
+      response.resume();
+      finish(false);
+    });
+    probe.on('error', () => finish(false));
+    probe.on('close', () => finish(false));
+  }
+
+  private returnToWebSocket(pollingId: string): void {
+    const token = this.token();
+    this.returnedToWebSocket = true;
+    this.transport = 'wss';
+    this.preAttachFailures = 0;
+    this.pollAbort?.abort();
+    this.pollAbort = undefined;
+    this.id = undefined;
+    this.accessEnabled = false;
+    this.options.onEvent?.({ kind: 'transport', transport: this.transport });
+    this.open();
+    // Best effort: without it the server drops the polling transport at its heartbeat.
+    void (this.options.fetch ?? globalThis.fetch)(
+      `${this.options.url}/v1/local-tools/connections/${encodeURIComponent(pollingId)}`,
+      {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(this.options.requestTimeoutMs ?? WSS_PROBE_TIMEOUT_MS),
+      },
+    ).catch(() => undefined);
+  }
+
   private attachFrame(): Record<string, unknown> {
     return {
       kind: 'attach',
@@ -647,6 +789,19 @@ function sanitizedEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/POP_AGENT.*(TOKEN|PASSWORD|SECRET|IPC)/i.test(key)) delete env[key];
   return env;
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    timer.unref?.();
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
 
 function parseObject(text: string): Record<string, unknown> | undefined {

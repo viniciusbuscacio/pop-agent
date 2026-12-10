@@ -110,6 +110,26 @@ describe('LocalConnectionRegistry', () => {
     expect(current.isClosed()).toBe(false);
   });
 
+  it('journals the transport on attach and the reason on detach', () => {
+    const journal: string[] = [];
+    const registry = new LocalConnectionRegistry((line) => journal.push(line));
+    const silent = fake('local-silent');
+    silent.connection.transport = 'https-long-poll';
+    const closed = fake('local-closed');
+    closed.connection.transport = 'wss';
+    registry.attach(silent.connection);
+    registry.attach(closed.connection);
+    registry.detach(closed.connection.id, undefined, 'socket_closed');
+    for (let beat = 0; beat < MISSED_PINGS_BEFORE_GONE; beat += 1) registry.beat();
+
+    expect(journal).toEqual([
+      'pop local access: attached silent darwin/arm64 (interactive, https-long-poll)',
+      'pop local access: attached closed darwin/arm64 (interactive, wss)',
+      'pop local access: detached closed (socket_closed)',
+      'pop local access: detached silent (heartbeat_timeout)',
+    ]);
+  });
+
   it('has nothing for a terminal that already left', () => {
     const registry = new LocalConnectionRegistry();
     registry.attach(fake('c1').connection);

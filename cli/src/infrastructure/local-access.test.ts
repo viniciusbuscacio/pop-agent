@@ -246,6 +246,161 @@ describe('LocalAccess reconnection', () => {
     local.close();
   });
 
+  it('keeps a long-poll connection through transient request failures', async () => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    const events: LocalAccessEvent[] = [];
+    let attaches = 0;
+    let polls = 0;
+    let pongAttempts = 0;
+    const pongBodies: string[] = [];
+    const http: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/v1/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/v1/local-tools/connections')) {
+        attaches++;
+        return Response.json({ connectionId: 'local-http', frames: [] }, { status: 201 });
+      }
+      if (url.endsWith('/poll')) {
+        polls++;
+        if (polls <= 2) throw new TypeError('fetch failed');
+        if (polls === 3) return Response.json({ frames: [{ seq: 1, frame: { kind: 'ping', pingId: 7 } }] });
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      }
+      if (url.endsWith('/events')) {
+        pongAttempts++;
+        pongBodies.push(String(init?.body));
+        if (pongAttempts === 1) throw new TypeError('fetch failed');
+        return Response.json({ acceptedEventIds: [] });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      httpRetryDelayMs: 5, fetch: http, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(pongAttempts).toBe(2));
+    await eventually(() => expect(polls).toBe(4));
+    expect(local.connectionId).toBe('local-http');
+    expect(attaches).toBe(1);
+    const sinceAttach = events.slice(events.findIndex((event) => event.kind === 'attached'));
+    expect(sinceAttach.map((event) => event.kind)).not.toContain('closed');
+    // The repeat carries the same event ID, so the server can discard a duplicate.
+    expect(pongBodies[1]).toBe(pongBodies[0]);
+    expect(pongBodies[0]).toContain('"pingId":7');
+    local.close();
+  });
+
+  it('reattaches when long-poll requests keep failing past the retry window', async () => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    const events: LocalAccessEvent[] = [];
+    let attaches = 0;
+    const http: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/v1/local-tools/connections')) {
+        attaches++;
+        return Response.json({ connectionId: `local-http-${String(attaches)}`, frames: [] }, { status: 201 });
+      }
+      throw new TypeError('fetch failed');
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      httpRetryDelayMs: 5, httpRetryWindowMs: 30, fetch: http, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(attaches).toBeGreaterThanOrEqual(2));
+    expect(events.map((event) => event.kind)).toContain('closed');
+    local.close();
+  });
+
+  it('does not repeat a long-poll request the server answered with a status', async () => {
+    const value = await fixture();
+    value.sockets.on('connection', (socket) => socket.close());
+    let attaches = 0;
+    let polls = 0;
+    const http: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/v1/local-tools/connections')) {
+        attaches++;
+        return Response.json({ connectionId: `local-http-${String(attaches)}`, frames: [] }, { status: 201 });
+      }
+      polls++;
+      return new Response(null, { status: 409 });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      httpRetryDelayMs: 5, fetch: http });
+    local.connect();
+    await eventually(() => expect(attaches).toBeGreaterThanOrEqual(3));
+    // One poll per attachment: a status is never repeated.
+    expect(polls).toBeLessThanOrEqual(attaches);
+    local.close();
+  });
+
+  it('returns from long polling to WebSocket once the upgrade works again', async () => {
+    const value = await fixture();
+    let connections = 0;
+    value.sockets.on('connection', (socket) => {
+      const number = ++connections;
+      if (number <= 2) { socket.close(); return; }
+      socket.on('message', () => socket.send(JSON.stringify({ kind: 'attached', connectionId: 'local-wss' })));
+    });
+    const events: LocalAccessEvent[] = [];
+    const deleted: string[] = [];
+    const http: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/v1/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/v1/local-tools/connections')) {
+        return Response.json({ connectionId: 'local-http', frames: [] }, { status: 201 });
+      }
+      if (init?.method === 'DELETE') {
+        deleted.push(url);
+        return new Response(null, { status: 204 });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      wssRetryMs: 30, fetch: http, onEvent: (event) => events.push(event) });
+    local.connect();
+    await eventually(() => expect(local.connectionId).toBe('local-wss'));
+    expect(events.filter((event) => event.kind === 'attached').map((event) => event.transport))
+      .toEqual(['https-long-poll', 'wss']);
+    const sinceAttach = events.slice(events.findIndex((event) => event.kind === 'attached'));
+    expect(sinceAttach.map((event) => event.kind)).not.toContain('closed');
+    expect(deleted).toEqual([`${value.url}/v1/local-tools/connections/local-http`]);
+    // The probe socket never attached; only the real one did.
+    expect(connections).toBe(4);
+    local.close();
+  });
+
+  it('stays on long polling while the WebSocket upgrade is still refused', async () => {
+    const value = await fixture(503);
+    let attaches = 0;
+    let upgrades = 0;
+    value.server.on('upgrade', () => { upgrades++; });
+    const http: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/v1/session/refresh')) return new Response(null, { status: 204 });
+      if (url.endsWith('/v1/local-tools/connections')) {
+        attaches++;
+        return Response.json({ connectionId: 'local-http', frames: [] }, { status: 201 });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    };
+    const local = new LocalAccess({ url: value.url, token: 'session', version: '99.0.0', reconnectDelayMs: 5,
+      wssRetryMs: 20, fetch: http });
+    local.connect();
+    await eventually(() => expect(upgrades).toBeGreaterThanOrEqual(4));
+    expect(local.connectionId).toBe('local-http');
+    expect(attaches).toBe(1);
+    local.close();
+  });
+
   it('ignores a late HTTP refusal from the previous connection generation', async () => {
     const value = await fixture();
     value.sockets.on('connection', (socket) => socket.close());

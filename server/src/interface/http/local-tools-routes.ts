@@ -5,6 +5,7 @@ import type { AuthService } from '../../application/auth/auth-service.js';
 import type { TokenPayload } from '../../application/auth/token.js';
 import type { Clock } from '../../application/ports/clock.js';
 import {
+  type DetachReason,
   type LocalConnectionRole,
   type LocalMachine,
   type LocalConnectionRegistry,
@@ -44,7 +45,7 @@ export class PollConnection {
   constructor(
     readonly attach: AttachFrame,
     readonly session: TokenPayload,
-    private readonly onClose: (connectionId: string) => void = () => undefined,
+    private readonly onClose: (connectionId: string, reason: DetachReason) => void = () => undefined,
   ) {}
 
   send = (frame: unknown): void => {
@@ -55,7 +56,7 @@ export class PollConnection {
       this.queuedBytes > MAX_LOCAL_FRAME_BYTES - encodedBytes ||
       this.frames.length >= MAX_QUEUED_FRAMES
     ) {
-      this.finish();
+      this.finish('queue_overflow');
       return;
     }
     this.frames.push({ seq: this.nextSeq++, frame });
@@ -99,11 +100,11 @@ export class PollConnection {
     return this.frames;
   }
 
-  private finish(): void {
+  private finish(reason: DetachReason = 'poll_closed'): void {
     if (this.closed) return;
     this.closed = true;
     this.wake();
-    this.onClose(this.id);
+    this.onClose(this.id, reason);
   }
 
   private wake(): void {
@@ -153,6 +154,7 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
               id,
               machine: attach.machine,
               ...(attach.role === undefined ? {} : { role: attach.role }),
+              transport: 'wss',
               epoch: session.epoch,
               expiresAt: session.exp,
               authenticatedAt: session.authenticatedAt ?? session.iat,
@@ -173,10 +175,10 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
           handleClientFrame(deps.localConnections, id, frame);
         },
         onClose() {
-          deps.localConnections.detach(id);
+          deps.localConnections.detach(id, undefined, 'socket_closed');
         },
         onError() {
-          deps.localConnections.detach(id);
+          deps.localConnections.detach(id, undefined, 'socket_error');
         },
       };
     }),
@@ -239,15 +241,16 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
     if (compatibility.outdated !== undefined) {
       return c.json({ error: compatibility.outdated }, 426);
     }
-    const connection = new PollConnection(attach, session, (connectionId) => {
+    const connection = new PollConnection(attach, session, (connectionId, reason) => {
       polling.delete(connectionId);
-      deps.localConnections.detach(connectionId);
+      deps.localConnections.detach(connectionId, undefined, reason);
     });
     polling.set(connection.id, connection);
     const attached = deps.localConnections.attach({
       id: connection.id,
       machine: attach.machine,
       ...(attach.role === undefined ? {} : { role: attach.role }),
+      transport: 'https-long-poll',
       epoch: session.epoch,
       expiresAt: session.exp,
       authenticatedAt: session.authenticatedAt ?? session.iat,
@@ -272,13 +275,13 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
 
   routes.post('/local-tools/connections/:id/poll', async (c) => {
     const connection = polling.get(c.req.param('id'));
-    if (!authorizedPolling(c, deps.auth, connection)) return invalidSession(c);
+    if (!authorizedPolling(c, deps.auth, connection)) return pollingRefusal(c, deps.auth, connection);
     const body = await jsonWithinLimit(c);
     const ackSeq = numberField(body, 'ackSeq') ?? 0;
     deps.localConnections.heard(connection.id);
     const frames = await connection.poll(ackSeq);
     if (connection.closed) {
-      cleanupPolling(connection.id);
+      cleanupPolling(connection.id, 'poll_closed');
       return apiError(c, 409, 'connection_closed', 'The local connection is closed.');
     }
     return c.json({ frames, latestSeq: frames.at(-1)?.seq ?? ackSeq });
@@ -286,7 +289,7 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
 
   routes.post('/local-tools/connections/:id/events', async (c) => {
     const connection = polling.get(c.req.param('id'));
-    if (!authorizedPolling(c, deps.auth, connection)) return invalidSession(c);
+    if (!authorizedPolling(c, deps.auth, connection)) return pollingRefusal(c, deps.auth, connection);
     const body = await jsonWithinLimit(c);
     const events =
       typeof body === 'object' && body !== null && Array.isArray((body as Record<string, unknown>)['events'])
@@ -314,17 +317,17 @@ export function createLocalToolsRoutes(deps: LocalToolsRoutesDeps): Hono {
 
   routes.delete('/local-tools/connections/:id', (c) => {
     const connection = polling.get(c.req.param('id'));
-    if (!authorizedPolling(c, deps.auth, connection)) return invalidSession(c);
-    cleanupPolling(connection.id);
+    if (!authorizedPolling(c, deps.auth, connection)) return pollingRefusal(c, deps.auth, connection);
+    cleanupPolling(connection.id, 'client_closed');
     return c.body(null, 204);
   });
 
-  function cleanupPolling(id: string): void {
+  function cleanupPolling(id: string, reason: DetachReason): void {
     const connection = polling.get(id);
     if (connection === undefined) return;
     polling.delete(id);
+    deps.localConnections.detach(id, undefined, reason);
     connection.close();
-    deps.localConnections.detach(id);
   }
 
   return routes;
@@ -489,6 +492,17 @@ function numberField(value: unknown, key: string): number | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const field = (value as Record<string, unknown>)[key];
   return typeof field === 'number' && Number.isFinite(field) ? field : undefined;
+}
+
+/**
+ * A valid session asking about a transport the server no longer holds (removed
+ * at a heartbeat, or lost in a restart) must attach again, not sign in again.
+ */
+function pollingRefusal(c: Context, auth: AuthService, connection: PollConnection | undefined): Response {
+  if (connection === undefined && sessionOf(c, auth) !== undefined) {
+    return apiError(c, 409, 'connection_closed', 'The local connection is closed.');
+  }
+  return invalidSession(c);
 }
 
 function invalidSession(c: Context): Response {
