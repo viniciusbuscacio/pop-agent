@@ -50,7 +50,7 @@ export function buildLocalTools(
   // Typed by what it actually touches, not by ToolDefinition: each of pi's
   // definitions is a narrower generic, and the contravariant `renderCall`
   // makes the wide one refuse them. Renaming needs three string fields.
-  const rename = <T extends { name: string; label: string; description: string }>(
+  const rename = <T extends { name: string; label: string; description: string; execute: unknown }>(
     definition: T,
     name: string,
     what: string,
@@ -58,6 +58,16 @@ export function buildLocalTools(
     ...definition,
     name,
     label: `${definition.label} (${machine.hostname})`,
+    // pi resolves relative paths and the shell directory from the session
+    // context before the directory this definition was built with. That
+    // context names the server workspace, which does not exist on the other
+    // machine, so every local call carries the machine's own directory.
+    execute: ((...args: unknown[]) =>
+      (definition.execute as (...call: unknown[]) => unknown)(
+        ...args.slice(0, 4),
+        onMachine(args[4], machine.cwd),
+        ...args.slice(5),
+      )) as T['execute'],
     // The description carries the whole weight of the choice: it is the only
     // thing telling the model which machine this touches. The launch directory
     // belongs here too: pi uses it for relative paths, but its stock tool text
@@ -87,4 +97,16 @@ export function buildLocalTools(
       'Edit a file',
     ),
   ] as ToolDefinition[];
+}
+
+/** The session context as pi built it, except for the directory it reports. */
+function onMachine(context: unknown, cwd: string): unknown {
+  if (typeof context !== 'object' || context === null) return context;
+  return new Proxy(context, {
+    get(target, property) {
+      if (property === 'cwd') return cwd;
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? (value as (...call: unknown[]) => unknown).bind(target) : value;
+    },
+  });
 }

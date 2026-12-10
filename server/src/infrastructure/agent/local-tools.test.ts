@@ -40,6 +40,42 @@ describe('local tools', () => {
     }
   });
 
+  it('runs on the machine directory even when the session context names the server workspace', async () => {
+    const cwd = '/Users/vinicius/dev/my-project';
+    const { registry, connection } = attachedTerminal(cwd);
+    const frames: { callId: string; tool: string; input: Record<string, unknown> }[] = [];
+    connection.send = (frame) => {
+      const call = frame as { kind: string; callId: string; tool: string; input: Record<string, unknown> };
+      if (call.kind !== 'call') return;
+      frames.push(call);
+      queueMicrotask(() => registry.settle(call.callId, {
+        ok: true,
+        output: call.tool === 'read' ? Buffer.from('hello').toString('base64') : '',
+        exitCode: 0,
+      }));
+    };
+    // What pi hands every tool: the session lives in the server workspace.
+    const sessionContext = {
+      cwd: '/home/pop/pop-agent-workspace',
+      model: undefined,
+      sessionManager: { getSessionId: () => 'session-1', getSessionFile: () => undefined },
+    };
+    const execute = (name: string, params: unknown) => {
+      const tool = buildLocalTools(sdk, registry, connection.id).find((entry) => entry.name === name);
+      return (tool?.execute as unknown as (...call: unknown[]) => Promise<unknown>)(
+        'call-1', params, undefined, undefined, sessionContext,
+      );
+    };
+
+    await execute('local_bash', { command: 'pwd' });
+    await execute('local_read', { path: 'notes.txt' });
+
+    expect(frames[0]).toMatchObject({ tool: 'bash', input: { command: 'pwd', cwd } });
+    expect(frames.filter((frame) => frame.tool !== 'bash').map((frame) => frame.input['path']))
+      .toEqual(expect.arrayContaining([`${cwd}/notes.txt`]));
+    expect(JSON.stringify(frames)).not.toContain('/home/pop/pop-agent-workspace');
+  });
+
   it('waits for a reconnected tray instead of rebuilding tools on an interactive fallback', () => {
     const { registry, connection: tray } = attachedTerminal('/Users/vinicius');
     tray.role = 'background';

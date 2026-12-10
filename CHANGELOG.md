@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.35 — 2026-12-10
+
+Server only; client components stay at 0.2.108. Prepared for local production installation, not GitHub publication.
+
+- Local tools run in the connected computer's own directory again. With pi
+  1.8.0 every `local_bash` call failed with `spawn /bin/sh ENOENT`, and relative
+  paths in the other local tools resolved against the server workspace.
+
 ## 0.4.34 — 2026-12-10
 
 Server, web and client; CLI, Desktop and setup advance to 0.2.108. Prepared for local production installation, not GitHub publication.
