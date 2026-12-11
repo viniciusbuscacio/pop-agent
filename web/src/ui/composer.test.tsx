@@ -511,6 +511,51 @@ describe('pending message composition', () => {
     expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(2);
   });
 
+  it('attaches a pasted screenshot once when its two clipboard views carry different timestamps', async () => {
+    const { onSend } = renderComposer();
+    const area = screen.getByRole('textbox');
+    // What a Windows paste delivers: the same bytes twice, each `File` stamped
+    // with the instant the browser created it.
+    const fromItems = new File(['screenshot'], 'image.png', { type: 'image/png', lastModified: 1_000 });
+    const fromFiles = new File(['screenshot'], 'image.png', { type: 'image/png', lastModified: 1_001 });
+
+    fireEvent.paste(area, {
+      clipboardData: {
+        items: [{ kind: 'file', getAsFile: () => fromItems }],
+        files: [fromFiles],
+      },
+    });
+
+    expect(await screen.findByText('image.png')).toBeTruthy();
+    expect(screen.getAllByText('image.png')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+    fireEvent.keyDown(area, { key: 'Enter' });
+    await waitFor(() => expect(onSend).toHaveBeenCalled());
+    expect(onSend.mock.calls[0]?.[1]).toHaveLength(1);
+  });
+
+  it('attaches one copy when the clipboard lists the same image as two items', async () => {
+    renderComposer();
+    const area = screen.getByRole('textbox');
+    const first = new File(['screenshot'], 'image.png', { type: 'image/png', lastModified: 1_000 });
+    const second = new File(['screenshot'], 'image.png', { type: 'image/png', lastModified: 1_002 });
+    const other = new File(['a different picture'], 'image.png', { type: 'image/png', lastModified: 1_003 });
+
+    fireEvent.paste(area, {
+      clipboardData: {
+        items: [
+          { kind: 'file', getAsFile: () => first },
+          { kind: 'file', getAsFile: () => second },
+          { kind: 'file', getAsFile: () => other },
+        ],
+        files: [],
+      },
+    });
+
+    // Same name, different size: a different picture, so it stays.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(2));
+  });
+
   it('attaches a large pasted log intact and can send immediately with the existing draft', async () => {
     const { onSend } = renderComposer();
     const area = screen.getByRole('textbox');

@@ -48,13 +48,13 @@ Caddy is already operator-managed.
 
 ## Install a specific version
 
-After v0.4.35 is published (this source candidate is not yet published),
+After v0.4.36 is published (this source candidate is not yet published),
 retrieve its immutable installer over HTTPS into an owner-only temporary file. The download must complete successfully before the file is
 executed, the installer and acquired source use the same release ref, and the
 subshell always removes the temporary file:
 
 ```sh
-(umask 077; file=$(mktemp "${TMPDIR:-/tmp}/pop-server-install.XXXXXX") || exit; trap 'status=$?; rm -f "$file"; exit "$status"' 0; trap 'exit 1' 1 2 3 15; curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$file" https://raw.githubusercontent.com/viniciusbuscacio/pop-agent/v0.4.35/server-install.sh && sh "$file" --ref v0.4.35)
+(umask 077; file=$(mktemp "${TMPDIR:-/tmp}/pop-server-install.XXXXXX") || exit; trap 'status=$?; rm -f "$file"; exit "$status"' 0; trap 'exit 1' 1 2 3 15; curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$file" https://raw.githubusercontent.com/viniciusbuscacio/pop-agent/v0.4.36/server-install.sh && sh "$file" --ref v0.4.36)
 ```
 
 Options belong after the temporary filename. For example, add `--prepare-only`
@@ -327,7 +327,7 @@ Server/web 0.3.5 through 0.4.33 are this same batch plus server-only changes; CL
 at 0.2.107 and the build path below is unchanged.
 
 Server/web 0.4.34 changes the local-access client: CLI/Desktop/setup advance to
-0.2.108; 0.4.35 is a server-only change on the same clients. It is built with `./deploy/local-release.sh build` after the Mac stage
+0.2.108; 0.4.35 and 0.4.36 are server and web changes on the same clients. It is built with `./deploy/local-release.sh build` after the Mac stage
 has produced the macOS tray artifacts for the exact commit.
 
 This candidate advances server/web to 0.3.4 and CLI/Desktop/setup to 0.2.107.

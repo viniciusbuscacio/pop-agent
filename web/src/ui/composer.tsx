@@ -1151,26 +1151,36 @@ function RecordingTimer() {
 }
 
 function collectPastedFiles(data: DataTransfer): File[] {
-  const itemFiles: File[] = [];
+  const candidates: File[] = [];
   for (const item of Array.from(data.items ?? [])) {
     if (item.kind !== 'file') continue;
     const file = item.getAsFile();
-    if (file !== null) itemFiles.push(file);
+    if (file !== null) candidates.push(file);
   }
+  candidates.push(...Array.from(data.files ?? []));
 
-  const files = [...itemFiles];
-  for (const fallback of Array.from(data.files ?? [])) {
-    if (!itemFiles.some((file) => sameClipboardFile(file, fallback))) files.push(fallback);
+  // One paste exposes the same file through `items` and `files`, and some
+  // clipboards list one image more than once. Keep a single copy of each.
+  const files: File[] = [];
+  for (const candidate of candidates) {
+    if (!files.some((file) => sameClipboardFile(file, candidate))) files.push(candidate);
   }
   return files;
 }
 
+/**
+ * Whether two files of one paste are the same clipboard entry.
+ *
+ * `lastModified` is deliberately not compared: a pasted image has no file
+ * date, so the browser stamps each `File` with the moment it was created, and
+ * two views of one image can differ by a millisecond. Comparing it attached
+ * the same screenshot twice.
+ */
 function sameClipboardFile(left: File, right: File): boolean {
   return left === right || (
     left.name === right.name
     && left.type === right.type
     && left.size === right.size
-    && left.lastModified === right.lastModified
   );
 }
 

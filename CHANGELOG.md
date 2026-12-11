@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.36 — 2026-12-10
+
+Server and web; client components stay at 0.2.108. Prepared for local production installation, not GitHub publication.
+
+- A pasted image is attached once. The clipboard offers one screenshot through
+  two views whose timestamps can differ by a millisecond, and the composer
+  took them for two files, most often on Windows.
+
 ## 0.4.35 — 2026-12-10
 
 Server only; client components stay at 0.2.108. Prepared for local production installation, not GitHub publication.
