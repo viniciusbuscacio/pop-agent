@@ -2,6 +2,8 @@
 
 ## 0.4.37 — 2026-12-12
 
+- Restore the selected computer’s local tools when returning to a conversation after a server-only or A2A message.
+
 - Pair incoming A2A agents with individual names and keys. Incoming chats show
   the verified pairing name, and each key can access only that peer’s tasks and
   contexts. The migration deletes the old shared key; each caller must be paired again.

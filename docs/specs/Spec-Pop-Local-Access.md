@@ -434,6 +434,10 @@ messages continue to name their own interactive connection.
 
 ## Agent tool projection
 
+On resume, the current message binding determines local tool availability. A
+previous server-only or A2A turn removing local tools from the pi transcript
+must not suppress the next selected machine. Plan Mode still restricts the set.
+
 For an allowed selected connection, Pop Agent registers exactly:
 
 - `local_bash` — shell command on the selected computer;

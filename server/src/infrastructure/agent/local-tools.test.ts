@@ -1,6 +1,7 @@
 import * as sdk from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
 import { LocalConnectionRegistry, type LocalConnection } from '../../application/local-access/local-connection-registry.js';
+import { localToolSelection } from './pi-engine.js';
 import { buildLocalTools } from './local-tools.js';
 
 function attachedTerminal(cwd: string): { registry: LocalConnectionRegistry; connection: LocalConnection } {
@@ -22,6 +23,37 @@ function attachedTerminal(cwd: string): { registry: LocalConnectionRegistry; con
 }
 
 describe('local tools', () => {
+  it('restores selected tools after a server-only turn removed them in the same pi transcript', async () => {
+    const { registry, connection } = attachedTerminal('/Users/test');
+    const local = buildLocalTools(sdk, registry, connection.id);
+    const names = local.map(tool => tool.name);
+    for (const selected of [false, true]) {
+      const sessionManager = sdk.SessionManager.inMemory();
+      sessionManager.appendMessage({
+        role: 'system', content: '', timestamp: 1,
+        toolsAdded: local.map(({ name, description, parameters }) => ({ name, description, parameters })),
+      });
+      sessionManager.appendMessage({
+        role: 'system', content: '', timestamp: 2, toolsRemoved: names.map(name => ({ name })),
+      });
+      const definitions = selected ? local : [];
+      const { session } = await sdk.createAgentSession({
+        sessionManager, settingsManager: sdk.SettingsManager.inMemory(),
+        resourceLoader: new sdk.DefaultResourceLoader({
+          cwd: process.cwd(), agentDir: process.cwd(), noExtensions: true, noSkills: true,
+          settingsManager: sdk.SettingsManager.inMemory(),
+        }),
+        customTools: definitions, ...localToolSelection(definitions),
+      });
+      try {
+        expect(session.getActiveToolNames().filter(name => name.startsWith('local_')).sort())
+          .toEqual(selected ? [...names].sort() : []);
+      } finally {
+        session.dispose();
+      }
+    }
+  });
+
   it('tells the model the launch directory used for relative paths', () => {
     const cwd = '/Users/vinicius/dev/my-project';
     const { registry, connection } = attachedTerminal(cwd);

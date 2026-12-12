@@ -347,6 +347,12 @@ export interface SdkPiEngineOptions {
   ) => ToolDefinition[];
 }
 
+// pi remembers tool removals across resumes. A server-only turn (including
+// inbound A2A) must not suppress a later turn's newly bound local definitions.
+export function localToolSelection(definitions: readonly ToolDefinition[]): { tools?: string[] } {
+  return definitions.length === 0 ? {} : { tools: definitions.map(tool => `+${tool.name}`) };
+}
+
 /** The exact allowlist pi receives for a Plan Mode turn. */
 export function buildPlanToolNames(readOnlyMcpTools: readonly string[] = []): string[] {
   return [...new Set([
@@ -528,6 +534,7 @@ export class SdkPiEngine implements PiEngine {
 
     // Pop Agent's own tools, built with this session's SDK so pi stays one dynamic
     // import. The built-in read/bash/edit/write stay on; these are added.
+    const localTools = this.options.localTools?.(sdk, options.localConnectionId) ?? [];
     const customTools: ToolDefinition[] = [
       ...(this.options.serviceModel === undefined ? [] : [buildLoopTool({
         sdk, agentDir: this.options.agentDir,
@@ -568,7 +575,7 @@ export class SdkPiEngine implements PiEngine {
       ...(this.options.mcpTools?.(sdk.defineTool, options.chatId) ?? []),
       ...(this.options.restTools?.(sdk.defineTool) ?? []),
       ...(this.options.a2aTools?.(sdk.defineTool) ?? []),
-      ...(this.options.localTools?.(sdk, options.localConnectionId) ?? []),
+      ...localTools,
     ];
 
     // Inherit pi's compaction policy. Keep settings isolated from ambient host files.
@@ -586,6 +593,7 @@ export class SdkPiEngine implements PiEngine {
       sessionManager,
       settingsManager,
       resourceLoader,
+      ...localToolSelection(localTools),
       ...(customTools.length === 0 ? {} : { customTools }),
     });
     // Explicit on every open/resume: all steering queued during the assistant
