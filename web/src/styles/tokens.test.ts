@@ -56,6 +56,15 @@ describe('theme tokens', () => {
     expect(light.get('shadow-panel')).toBeDefined();
   });
 
+  it('preserves the charcoal surfaces and the separate, high-contrast owner bubble', () => {
+    expect(Object.fromEntries(palette('charcoal-indigo', 'dark'))).toMatchObject({
+      bg: '#181819', 'panel-bg': '#1f1f20', 'panel-hover': '#262627', 'input-bg': '#323232',
+    });
+    const bubble = tokens(block("[data-palette='charcoal-indigo'] .user-bubble"));
+    expect(Object.fromEntries(bubble)).toEqual({ accent: '#4d4de7', 'accent-fg': '#ffffff' });
+    expect(contrast(bubble.get('accent')!, bubble.get('accent-fg')!)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('lets the default theme be shown inside another, for previews', () => {
     expect(tokens(block("[data-palette='pop'][data-theme='dark']"))).toEqual(dark);
     expect(tokens(block("[data-palette='pop'][data-theme='light']"))).toEqual(light);

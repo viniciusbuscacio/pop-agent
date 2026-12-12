@@ -20,6 +20,7 @@ export const PALETTES = [
   { id: 'clay', name: 'Clay' },
   { id: 'midnight', name: 'Midnight' },
   { id: 'forest', name: 'Forest' },
+  { id: 'charcoal-indigo', name: 'Carvão & Índigo' },
 ] as const;
 
 export type PaletteChoice = (typeof PALETTES)[number]['id'];

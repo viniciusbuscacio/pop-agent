@@ -40,6 +40,12 @@ describe('ClientAppearanceRegistry', () => {
     expect(registry.current(CHAT)).toMatchObject({ theme: 'graphite', mode: 'light', choice: 'light' });
   });
 
+  it('targets the reporting tab when selecting Carvão & Índigo', () => {
+    registry.note(CHAT, PHONE);
+    expect(registry.change(CHAT, { theme: 'charcoal-indigo' })).toEqual({ ok: true, theme: 'charcoal-indigo', choice: 'system' });
+    expect(events).toEqual([{ kind: 'appearance-change', target: PHONE.target, theme: 'charcoal-indigo' }]);
+  });
+
   it('refuses a theme that does not exist', () => {
     registry.note(CHAT, PHONE);
     expect(registry.change(CHAT, { theme: 'neon' })).toEqual({ ok: false, reason: 'unknown_theme' });

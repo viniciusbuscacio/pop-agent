@@ -43,6 +43,13 @@ surface, 4.5:1 for muted text, for the accent and danger colours on the canvas
 and panels, and for text on the accent. The document canvas stays white in
 every theme. The browser `theme-color` follows the canvas of the active theme.
 
+Carvão & Índigo (`charcoal-indigo`) uses a charcoal app canvas (`#181819`),
+assistant reply surface (`#1f1f20`), selected row (`#262627`) and input
+(`#323232`) in dark mode. Owner bubbles use white text on `#4d4de7` in both
+modes; the general accent stays readable on panels and the canvas. The light
+companion follows the same contrast rules. Other themes keep their existing
+message and selection styling.
+
 The agent knows and can change appearance per device. The web app, the
 installed app and Desktop report their theme, on-screen mode and mode choice
 with each request (`x-pop-agent-appearance`), validated against the known

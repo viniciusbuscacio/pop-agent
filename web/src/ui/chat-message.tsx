@@ -124,7 +124,7 @@ function ChatMessageView({
       ) : null}
 
       {message.content.length > 0 ? (
-        <div className="text-[var(--screen-fg)]">
+        <div className="assistant-reply text-[var(--screen-fg)]">
           <Markdown text={message.content} streaming={!settled} />
         </div>
       ) : null}

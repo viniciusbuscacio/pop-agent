@@ -21,7 +21,7 @@
             (stored === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
           document.documentElement.dataset.theme = dark ? 'dark' : 'light';
           var palette = localStorage.getItem('pop-agent.palette') || 'pop';
-          document.documentElement.dataset.palette = /^[a-z]{1,20}$/.test(palette) ? palette : 'pop';
+          document.documentElement.dataset.palette = /^(pop|graphite|clay|midnight|forest|charcoal-indigo)$/.test(palette) ? palette : 'pop';
         } catch (error) {
           document.documentElement.dataset.theme = 'dark';
         }

@@ -4,6 +4,11 @@
 
 `web/src/styles/tokens.css` owns theme values. Components consume semantic variables; literal colors in components are forbidden.
 
+In Carvão & Índigo, the owner bubble has a local indigo accent pair so its
+text, selection and voice controls stay legible without darkening accent text
+elsewhere. Assistant prose uses the panel surface; the current conversation
+uses the selected panel colour.
+
 ## Settings typography
 
 Equivalent roles use the same family, size and weight across Settings and its

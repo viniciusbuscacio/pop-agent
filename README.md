@@ -65,7 +65,7 @@ Pop Agent is built around four decisions:
 - **Works through a lost connection:** messages, photos, and voice notes can
   be saved on your device and delivered when connectivity returns. Cached
   conversations remain readable, and you can start a new conversation offline.
-- **Themes:** Pop, Graphite, Clay, Midnight, and Forest, each in light and
+- **Themes:** Pop, Graphite, Clay, Midnight, Forest, and Carvão & Índigo, each in light and
   dark. The agent can change the theme of the device you are writing from.
 - **MCP Client:** connect to remote MCP servers or local stdio servers.
 - **Agent to Agent:** A2A Client and Server for communicating with other agents.

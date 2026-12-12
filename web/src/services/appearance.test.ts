@@ -23,10 +23,10 @@ describe('appearance report', () => {
   });
 
   it('reports what is on screen, in a form the server accepts', () => {
-    document.documentElement.dataset['palette'] = 'graphite';
+    document.documentElement.dataset['palette'] = 'charcoal-indigo';
     localStorage.setItem('pop-agent.theme', 'dark');
     const appearance = currentAppearance();
-    expect(appearance).toMatchObject({ theme: 'graphite', mode: 'dark', choice: 'dark' });
+    expect(appearance).toMatchObject({ theme: 'charcoal-indigo', mode: 'dark', choice: 'dark' });
     expect(parseAppearance(formatAppearance(appearance!))).toEqual(appearance);
   });
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the selectable Carvão & Índigo theme with charcoal surfaces and indigo chat bubbles, in dark and light modes.
+
 - Add a private unpacked Edge sidebar launcher example for opening an owner’s
   Pop PWA or chat without site permissions. No installed client or server change.
 

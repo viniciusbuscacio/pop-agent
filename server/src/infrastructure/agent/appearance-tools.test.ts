@@ -29,7 +29,10 @@ describe('set_appearance', () => {
     expect(definition.name).toBe('set_appearance');
     const answer = await run({});
     expect(answer).toContain('theme "pop", dark (following the system) mode');
-    expect(answer).toContain('graphite');
+    expect(answer).toContain('charcoal-indigo');
+    expect(definition.parameters).toMatchObject({
+      properties: { theme: { anyOf: expect.arrayContaining([expect.objectContaining({ const: 'charcoal-indigo' })]) } },
+    });
     expect(changes).toEqual([]);
   });
 
@@ -47,6 +50,6 @@ describe('set_appearance', () => {
   });
 
   it('lists what exists when the theme does not', async () => {
-    expect(await tool(PHONE, [], false).run({ theme: 'clay' })).toContain('No such theme. Themes: pop, graphite, clay, midnight, forest.');
+    expect(await tool(PHONE, [], false).run({ theme: 'clay' })).toContain('No such theme. Themes: pop, graphite, clay, midnight, forest, charcoal-indigo.');
   });
 });

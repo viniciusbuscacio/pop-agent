@@ -8,7 +8,7 @@
 export const APPEARANCE_HEADER = 'x-pop-agent-appearance';
 
 /** The themes, default first. The web theme store offers exactly these. */
-export const APPEARANCE_THEMES = ['pop', 'graphite', 'clay', 'midnight', 'forest'] as const;
+export const APPEARANCE_THEMES = ['pop', 'graphite', 'clay', 'midnight', 'forest', 'charcoal-indigo'] as const;
 export type AppearanceTheme = (typeof APPEARANCE_THEMES)[number];
 
 export const APPEARANCE_MODES = ['system', 'light', 'dark'] as const;

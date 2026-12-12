@@ -664,7 +664,7 @@ function ChatRow({
           setMenuOpen(true);
         }}
         className={({ isActive }) =>
-          `relative flex flex-col gap-0.5 px-4 py-3 ${isActive ? 'bg-[var(--hover-overlay)]' : 'hover:bg-[var(--hover-overlay)]'}`
+          `relative flex flex-col gap-0.5 px-4 py-3 ${isActive ? 'selected-chat bg-[var(--hover-overlay)]' : 'hover:bg-[var(--hover-overlay)]'}`
         }
       >
         {/* The top-right corner belongs to the row menu:

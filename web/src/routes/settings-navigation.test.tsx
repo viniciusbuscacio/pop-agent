@@ -76,6 +76,20 @@ describe('Settings navigation', () => {
     expect(screen.getByTestId('settings-tab-appearance').getAttribute('aria-current')).toBe('page');
   });
 
+  it('selects and remembers Carvão & Índigo independently of the mode', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/settings?section=appearance']}><SettingsPage /></MemoryRouter>);
+    const tile = screen.getByRole('button', { name: 'Carvão & Índigo' });
+    const mode = screen.getByTestId('settings-theme') as HTMLSelectElement;
+    const previousMode = mode.value;
+    await user.click(tile);
+    expect(tile.getAttribute('aria-pressed')).toBe('true');
+    expect(document.documentElement.dataset['palette']).toBe('charcoal-indigo');
+    expect(localStorage.getItem('pop-agent.palette')).toBe('charcoal-indigo');
+    expect(mode.value).toBe(previousMode);
+    await user.click(screen.getByRole('button', { name: 'Pop' }));
+  });
+
   it('uses the wide desktop viewport without overflowing at Huge text', async () => {
     const user = userEvent.setup();
     render(

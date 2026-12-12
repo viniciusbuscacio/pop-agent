@@ -286,3 +286,61 @@
   --switch-thumb-on: #ffffff;
   --scroll-thumb: rgba(22, 32, 26, 0.26);
 }
+
+/* Charcoal & Indigo: quiet neutral surfaces with a brighter accent for links. */
+[data-palette='charcoal-indigo'][data-theme='dark'] {
+  --document-bg: #ffffff;
+  --bg: #181819;
+  --screen-fg: #fafafa;
+  --titlebar-fg: #dadadd;
+  --accent: #aeaeff;
+  --accent-hover: #c2c2ff;
+  --accent-fg: #191936;
+  --border: #404044;
+  --panel-bg: #1f1f20;
+  --panel-hover: #262627;
+  --notice-bg: #29293a;
+  --notice-border: #616186;
+  --input-bg: #323232;
+  --muted: #acacb3;
+  --key-fg-dim: #d4d4db;
+  --danger: #ff9da6;
+  --success: #77d8a0;
+  --hover-overlay: rgba(255, 255, 255, 0.07);
+  --backdrop: rgba(0, 0, 0, 0.65);
+  --switch-thumb-off: rgba(255, 255, 255, 0.6);
+  --switch-thumb-on: #191936;
+  --scroll-thumb: rgba(255, 255, 255, 0.28);
+}
+
+[data-palette='charcoal-indigo'][data-theme='light'] {
+  --document-bg: #ffffff;
+  --bg: #f6f6f8;
+  --screen-fg: #181819;
+  --titlebar-fg: #242429;
+  --accent: #4545c7;
+  --accent-hover: #3737ae;
+  --accent-fg: #ffffff;
+  --border: #d8d8df;
+  --panel-bg: #ffffff;
+  --panel-hover: #e7e7ee;
+  --notice-bg: #ececfa;
+  --notice-border: #aaaad4;
+  --input-bg: #ffffff;
+  --muted: #5d5d68;
+  --key-fg-dim: #393942;
+  --danger: #ad2338;
+  --success: #196f42;
+  --hover-overlay: rgba(26, 26, 40, 0.06);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --switch-thumb-off: #5d5d68;
+  --switch-thumb-on: #ffffff;
+  --scroll-thumb: rgba(26, 26, 40, 0.26);
+}
+
+/* Only the owner's bubble (including its selection and voice controls) uses
+   saturated indigo. Ordinary accent text needs a lighter colour in the dark. */
+[data-palette='charcoal-indigo'] .user-bubble {
+  --accent: #4d4de7;
+  --accent-fg: #ffffff;
+}

@@ -12,7 +12,7 @@ import type { EventSink } from '../ports/event-sink.js';
  */
 
 const MAX_CHATS = 500;
-const THEMES: readonly string[] = ['pop', 'graphite', 'clay', 'midnight', 'forest'];
+export const APPEARANCE_THEMES = ['pop', 'graphite', 'clay', 'midnight', 'forest', 'charcoal-indigo'] as const;
 
 export interface AppearanceChange {
   theme?: string;
@@ -49,7 +49,7 @@ export class ClientAppearanceRegistry {
   change(chatId: string, change: AppearanceChange): AppearanceChangeResult {
     const current = this.byChat.get(chatId);
     if (current === undefined) return { ok: false, reason: 'unknown_device' };
-    if (change.theme !== undefined && !THEMES.includes(change.theme)) return { ok: false, reason: 'unknown_theme' };
+    if (change.theme !== undefined && !APPEARANCE_THEMES.some((theme) => theme === change.theme)) return { ok: false, reason: 'unknown_theme' };
     const theme = change.theme ?? current.theme;
     const choice = change.mode ?? current.choice;
     this.deps.sink.emit({

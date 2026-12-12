@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
-import type { AppearanceChange, AppearanceChangeResult } from '../../application/appearance/client-appearance.js';
+import { APPEARANCE_THEMES as THEMES, type AppearanceChange, type AppearanceChangeResult } from '../../application/appearance/client-appearance.js';
 import type { ClientAppearance } from '../../domain/chat/chat.js';
 
 /**
@@ -15,7 +15,6 @@ import type { ClientAppearance } from '../../domain/chat/chat.js';
 
 type DefineTool = (tool: ToolDefinition) => ToolDefinition;
 
-const THEMES = ['pop', 'graphite', 'clay', 'midnight', 'forest'] as const;
 const MODES = ['system', 'light', 'dark'] as const;
 
 function text(body: string): { content: [{ type: 'text'; text: string }]; details: undefined } {
@@ -40,7 +39,7 @@ export function buildAppearanceTools(defineTool: DefineTool, api: AppearanceTool
     label: 'Set appearance',
     description:
       'Shows or changes how Pop Agent looks on the device that sent the current message: the colour ' +
-      'theme (pop, graphite, clay, midnight, forest) and the mode (system, light, dark). Call it with ' +
+      `theme (${THEMES.join(', ')}) and the mode (${MODES.join(', ')}). Call it with ` +
       'no arguments to read the current appearance. Each device keeps its own; only that device changes. ' +
       'Use it when the user asks which theme they are using or asks to change the theme, the colours, ' +
       'or light/dark mode.',
