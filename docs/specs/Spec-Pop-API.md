@@ -37,14 +37,6 @@ Unknown routes return JSON 404. Unsupported methods do not mutate state.
 Clients must tolerate additive response fields and event kinds only when their
 negotiated protocol/version allows them.
 
-## Per-chat local target
-
-Owner-session `GET` and `PUT /v1/chats/:id/local-target` return `{ machineId: string | null }`.
-PUT accepts the same shape. A null target is the default and clears the selection.
-A non-null target must be a registered stable machine with local access enabled;
-its transport need not be online. A disabled or unknown target returns 409
-`local_target_unavailable` without replacing the selection. Missing chats return 404. Web sends mark their observed selector with `x-pop-agent-chat-target: expected`; admission compares it to the chat preference after receipt reconciliation. A mismatch returns `delivery_context_changed` without executing. Editing an accepted queue item does not change its origin or target.
-
 ## Authentication
 
 Ordinary guarded requests send `Authorization: Bearer <session>`. A successful
@@ -260,6 +252,11 @@ return 409. GET /backups lets clients recover operation state after navigation.
 The offline `popman restore` command remains available.
 
 ## Local Access transport
+
+A web message carries its browser’s explicit Devices selection in
+`x-pop-agent-local-connection`; an absent selector means server-only. The
+accepted input retains its origin and route, including after a queue edit.
+There is no chat-level computer preference.
 
 DELETE /local-tools/machines/:id removes a known computer (204, or 404 if
 unknown), cancels its local calls and closes all its transports. A persisted

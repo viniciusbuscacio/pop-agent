@@ -48,14 +48,6 @@ export const chatsService = {
     return apiRequest<ChatDTO>(`/chats/${id}`, { method: 'PATCH', body: patch });
   },
 
-  localTarget(id: string, signal?: AbortSignal): Promise<{ machineId: string | null }> {
-    return apiRequest(`/chats/${encodeURIComponent(id)}/local-target`, signal ? { signal } : {});
-  },
-
-  setLocalTarget(id: string, machineId: string | null): Promise<{ machineId: string | null }> {
-    return apiRequest(`/chats/${encodeURIComponent(id)}/local-target`, { method: 'PUT', body: { machineId } });
-  },
-
   removeArchived(): Promise<{ deleted: number }> {
     return apiRequest<{ deleted: number }>('/chats/archived', { method: 'DELETE' });
   },
@@ -79,10 +71,10 @@ export const chatsService = {
     filePaths: string[] = [],
     delivery: MessageDelivery = 'steer',
     executionMode: ExecutionMode = 'normal',
-    localConnection: string | null = null,
+    localConnection: string | null,
   ): Promise<SendMessageResponse> {
     return apiRequest<SendMessageResponse>(`/chats/${id}/messages`, {
-      method: 'POST', localConnection, checkChatTarget: true,
+      method: 'POST', localConnection,
       body: {
         text,
         ...(delivery === 'steer' ? {} : { delivery }),

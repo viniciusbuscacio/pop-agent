@@ -289,7 +289,9 @@ size, matching Add provider typography and padding. Breadcrumbs, navigation
 arrows and switches retain their dedicated interaction styles.
 
 Devices shows the current client separately from connected computers and their access permissions.
-The chat header controls the durable per-chat target for local actions. Connection commands remain available after Connect a computer, with a
+Turning on access to a computer in Devices selects it for this browser only, after
+the permission request succeeds. Chat has no computer picker. Connection
+commands remain available after Add computer, with a
 Back action to the device list. Install Pop owns the server address, PWA
 installation and CLI instructions, selected by target platform (defaulting to
 this device). It also shows the same-origin Pop Local Access installation card
@@ -590,8 +592,8 @@ messages and snapshot refreshes must not move it to the end of the transcript.
 
 A voice call is a second way to type and a second way to read the same
 conversation. It is not a second agent. Pop Agent keeps the model, memory,
-skills, tools, Plan Mode and selected computer of the chat; the voice provider
-only hears and speaks.
+skills, tools and Plan Mode of the chat, and the computer explicitly selected
+on the calling device; the voice provider only hears and speaks.
 
 ```text
 microphone ── WebRTC audio ──▶ OpenAI Realtime ◀── WebRTC audio ── speaker

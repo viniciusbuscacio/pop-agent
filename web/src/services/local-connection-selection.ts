@@ -1,6 +1,20 @@
 const KEY = 'pop-agent.local-machine-selection-v2';
 const LEGACY_KEY = 'pop-agent.local-connection';
 
+const selectionChanged = new EventTarget();
+
+export function subscribeLocalSelection(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === KEY || event.key === null) listener();
+  };
+  window.addEventListener('storage', onStorage);
+  selectionChanged.addEventListener('change', listener);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    selectionChanged.removeEventListener('change', listener);
+  };
+}
+
 export function selectedLocalConnection(): string | undefined {
   try {
     // Older builds could automatically persist a machine merely because it was
@@ -19,6 +33,7 @@ export function selectLocalConnection(id: string | undefined): void {
     localStorage.removeItem(LEGACY_KEY);
     if (id === undefined || id === '') localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, id);
+    selectionChanged.dispatchEvent(new Event('change'));
   } catch {
     // Storage denied: the user can still send with server tools only.
   }
@@ -27,7 +42,7 @@ export function selectLocalConnection(id: string | undefined): void {
 /** Clears a rejected persisted selector without overwriting a newer user choice. */
 export function clearLocalConnection(id: string): void {
   try {
-    if (localStorage.getItem(KEY) === id) localStorage.removeItem(KEY);
+    if (localStorage.getItem(KEY) === id) selectLocalConnection(undefined);
   } catch {
     // Storage denied already behaves as server-only.
   }

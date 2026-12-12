@@ -424,9 +424,7 @@ export function createTestApp(
     clients: options.mcpClients ?? new OfficialMcpClientFactory(),
     dataDir,
   });
-  const localAccessPolicy = new LocalAccessPolicyService(settingsRepo);
   const chats = new ChatService({
-    localAccessPolicy,
     chats: chatRepo,
     clock,
     runs,
@@ -448,6 +446,7 @@ export function createTestApp(
   });
 
   const controlLog: string[] = [];
+  const localAccessPolicy = new LocalAccessPolicyService(settingsRepo);
   const localConnections = new LocalConnectionRegistry(
     undefined,
     () => clock.now(),

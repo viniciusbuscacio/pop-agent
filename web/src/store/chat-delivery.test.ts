@@ -4,6 +4,7 @@ import type { ChatDTO } from '@pop-agent/shared';
 import { useChatStore } from './chat';
 import { chatsService } from '../services/chats';
 import { outbox, OutboxUnavailable } from '../services/outbox';
+import { selectLocalConnection } from '../services/local-connection-selection';
 import { session } from '../services/session';
 
 vi.mock('../services/chats', () => ({ chatsService: { send: vi.fn() } }));
@@ -12,6 +13,7 @@ vi.mock('../services/chat-cache', () => ({ chatCache: { get: vi.fn(async () => u
 const chat = { id: 'c', title: 'Chat', provider: 'p', model: 'm' } as ChatDTO;
 
 beforeEach(() => {
+  localStorage.clear();
   useChatStore.getState().reset();
   useChatStore.setState({ chats: [chat] });
   session.start('token', true);
@@ -19,16 +21,21 @@ beforeEach(() => {
 });
 
 it('saves a message on the device instead of calling the server directly', async () => {
+  selectLocalConnection('work-computer');
   const enqueue = vi.spyOn(outbox, 'enqueue').mockResolvedValue();
   await useChatStore.getState().deliver('c', 'hello');
-  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c', namespace: 'owner', payload: expect.objectContaining({ text: 'hello' }) }));
+  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c', namespace: 'owner', localConnection: 'work-computer', payload: expect.objectContaining({ text: 'hello' }) }));
   expect(chatsService.send).not.toHaveBeenCalled();
 });
 
-it('sends the direct way when the device cannot store the message', async () => {
-  vi.spyOn(outbox, 'enqueue').mockRejectedValue(new OutboxUnavailable('blocked'));
+it.each([null, 'first-computer'])('keeps the captured route (%s) on direct fallback', async (captured) => {
+  selectLocalConnection(captured ?? undefined);
+  vi.spyOn(outbox, 'enqueue').mockImplementation(async () => {
+    selectLocalConnection('new-choice');
+    throw new OutboxUnavailable('blocked');
+  });
   await useChatStore.getState().deliver('c', 'hello');
-  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal', null);
+  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal', captured);
   expect(useChatStore.getState().live.c?.runId).toBe('run');
 });
 

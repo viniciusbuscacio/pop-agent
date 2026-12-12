@@ -56,17 +56,10 @@ describe('chats', () => {
     expect(repo.get(created.id)).toEqual(created);
   });
 
-  it('persists nullable local targets independently for each chat', () => {
-    const first = repo.create(chat());
-    const second = repo.create(chat());
-    expect(repo.getLocalTarget(first.id)).toBeNull();
-    repo.setLocalTarget(first.id, 'stable-machine');
-    const reopened = new SqliteChatRepo(db);
-    expect(reopened.getLocalTarget(first.id)).toBe('stable-machine');
-    expect(reopened.getLocalTarget(second.id)).toBeNull();
-    reopened.setLocalTarget(first.id, null);
-    expect(repo.getLocalTarget(first.id)).toBeNull();
-    expect(repo.getLocalTarget('missing')).toBeUndefined();
+  it('ignores legacy per-chat machine IDs on upgraded installations', () => {
+    const created = repo.create(chat());
+    db.prepare('UPDATE chats SET local_machine_id = ? WHERE id = ?').run('old-choice', created.id);
+    expect(repo.get(created.id)).toEqual(created);
   });
 
   it('persists the synchronized execution mode', () => {

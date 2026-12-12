@@ -12,6 +12,7 @@ import {
   subscribePwaInstall,
 } from '../services/pwa-install';
 import { localAccessService } from '../services/local-access';
+import { clearLocalConnection, selectedLocalConnection, selectLocalConnection, subscribeLocalSelection } from '../services/local-connection-selection';
 import { Button, Card, LinkButton, Select, StatusNote, SwitchField } from '../ui/controls';
 
 const MAC_SETUP_COMMAND = [
@@ -135,9 +136,16 @@ export function DevicesSection() {
   });
   const origin = window.location.origin.replace(/\/$/, '');
   const [machines, setMachines] = useState<LocalMachineAccessDTO[]>([]);
-  // Only permission/removal need a verified snapshot, not the setup guide.
-  const machineState = useSettingsLoad('devices', () => localAccessService.machines(),
-    (response) => setMachines(response.machines), false);
+  const selected = useSyncExternalStore(subscribeLocalSelection, selectedLocalConnection);
+  // Only a fresh inventory can invalidate this browser's choice. Offline is not revoked.
+  const machineState = useSettingsLoad('devices', () => localAccessService.machines(), (response) => {
+    setMachines(response.machines);
+    const id = selectedLocalConnection();
+    if (settingsResources.state('devices').fresh && id !== undefined &&
+        !response.machines.some(machine => machine.machineId === id && machine.enabled)) {
+      clearLocalConnection(id);
+    }
+  }, false);
   const locked = !machineState.fresh || saving;
 
   function updateMachines(update: (list: LocalMachineAccessDTO[]) => LocalMachineAccessDTO[]): void {
@@ -154,7 +162,16 @@ export function DevicesSection() {
     setFailure(undefined);
     try {
       const result = await localAccessService.setEnabled(machineId, enabled);
+      if (result.machineId !== machineId || result.enabled !== enabled) {
+        setFailure({ machineId, action: 'permission' });
+        return;
+      }
+      if (enabled) selectLocalConnection(machineId);
+      else clearLocalConnection(machineId);
       updateMachines(list => list.map(machine => machine.machineId === machineId ? { ...machine, enabled: result.enabled } : machine));
+      if (enabled && selectedLocalConnection() !== machineId) {
+        setFailure({ machineId, action: 'permission' });
+      }
     } catch {
       setFailure({ machineId, action: 'permission' });
     } finally {
@@ -168,6 +185,7 @@ export function DevicesSection() {
     setFailure(undefined);
     try {
       await localAccessService.remove(machine.machineId);
+      clearLocalConnection(machine.machineId);
       updateMachines(list => list.filter(entry => entry.machineId !== machine.machineId));
     } catch {
       setFailure({ machineId: machine.machineId, action: 'remove' });
@@ -206,8 +224,11 @@ export function DevicesSection() {
         </Button>
       </div>
       <p className="text-sm text-[var(--muted)]">{t('settings.devices.intro')}</p>
+      <p role="status" className="text-sm text-[var(--muted)]">{selected === undefined
+        ? t('settings.installation.localAccessServerOnly')
+        : t('settings.devices.usingComputer', { name: machines.find(machine => machine.machineId === selected)?.hostname || t('settings.devices.unnamed') })}</p>
       {machines.length > 0 ? <ul className="divide-y divide-[var(--border)]">{machines.map(machine => (
-        <MachineRow key={machine.machineId} machine={machine} fresh={machineState.fresh} locked={locked}
+        <MachineRow key={machine.machineId} machine={machine} selected={selected === machine.machineId} fresh={machineState.fresh} locked={locked}
           failure={failure?.machineId === machine.machineId ? failure.action : undefined}
           onPermission={(enabled) => void setMachineEnabled(machine.machineId, enabled)} onRemove={() => void removeMachine(machine)} />
       ))}</ul> : machineState.fresh ? <p className="text-sm">{t('settings.installation.localAccessNone')}</p> : null}
@@ -215,8 +236,8 @@ export function DevicesSection() {
   </div>;
 }
 
-function MachineRow({ machine, fresh, locked, failure, onPermission, onRemove }: {
-  machine: LocalMachineAccessDTO; fresh: boolean; locked: boolean; failure: 'permission' | 'remove' | undefined;
+function MachineRow({ machine, selected, fresh, locked, failure, onPermission, onRemove }: {
+  machine: LocalMachineAccessDTO; selected: boolean; fresh: boolean; locked: boolean; failure: 'permission' | 'remove' | undefined;
   onPermission: (enabled: boolean) => void; onRemove: () => void;
 }) {
   const name = machineName(machine);
@@ -232,7 +253,7 @@ function MachineRow({ machine, fresh, locked, failure, onPermission, onRemove }:
     <SwitchField
       id={`local-access-${machine.machineId}`} testId={`local-access-${machine.machineId}`}
       label={t('settings.devices.allow', { name })}
-      checked={machine.enabled} disabled={locked}
+      checked={machine.enabled && selected} disabled={locked}
       onChange={onPermission}
     />
     {failure === 'permission' ? <StatusNote failed>{t('settings.devices.accessFailed')}</StatusNote> : null}

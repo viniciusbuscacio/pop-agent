@@ -762,11 +762,11 @@ describe('pending message composition', () => {
     ],
     [
       'local_connection_unavailable',
-      'The selected computer is offline. Reconnect it, or choose Server only in this chat. Your draft and attachments were kept.',
+      'The selected computer is offline. Reconnect it, or turn off computer access in Settings > Devices to use server tools only. Your draft and attachments were kept.',
     ],
     [
       'local_connection_unknown',
-      'This chat’s selected computer is no longer available. Choose an authorized computer or Server only, then retry. Your draft and attachments were kept.',
+      'The selected computer is no longer available. Check computer access in Settings > Devices, then retry. Your draft and attachments were kept.',
     ],
   ])('keeps the exact draft and attachment with an actionable %s notice', async (code, notice) => {
     const onSend = vi.fn().mockRejectedValue(new ApiError(code, 'rejected', 409));

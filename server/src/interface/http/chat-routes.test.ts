@@ -69,60 +69,10 @@ it('warms transcript and queued attachment metadata without downloading bodies',
   fixture.runs.stopRun(chat.id);
 });
 
-describe('per-chat local target', () => {
-  it('stores only an enabled stable machine, including offline, and clears explicitly', async () => {
-    const path = `/v1/chats/${(await newChat()).id}/local-target`;
-    const put = (machineId: string | null) => api(path, { method: 'PUT', body: { machineId } });
-    const machine = { machineId: 'machine-laptop', hostname: 'laptop', platform: 'linux', arch: 'x64', cwd: '/', clientVersion: '1' };
-    fixture.localConnections.attach({ id: 'transport-1', machine, send: () => undefined, close: () => undefined });
-
-    expect(await (await api(path)).json()).toEqual({ machineId: null });
-    expect((await put(machine.machineId)).status).toBe(409); // registered but disabled
-    fixture.localAccessPolicy.setEnabled(machine.machineId, true);
-    expect((await put('transport-1')).status).toBe(409);
-    fixture.localConnections.detach('transport-1');
-    const selected = await put(machine.machineId);
-    expect(selected.status).toBe(200);
-    expect(await selected.json()).toEqual({ machineId: machine.machineId });
-    const unknown = await put('unknown');
-    expect(unknown.status).toBe(409);
-    expect(await unknown.json()).toMatchObject({ error: { code: 'local_target_unavailable' } });
-    expect(await (await api(path)).json()).toEqual({ machineId: machine.machineId });
-    expect(await (await put(null)).json()).toEqual({ machineId: null });
-    expect(await (await api(path)).json()).toEqual({ machineId: null });
-  });
-
-  it('rejects a stale or revoked target, and editing never rebinds an accepted queue item', async () => {
-    const { id } = await newChat();
-    const prefix = `/v1/chats/${id}`;
-    const target = 'machine-kept';
-    fixture.localConnections.attach({ id: 'local-slot', role: 'background', machine: { machineId: target, hostname: 'Mac', platform: 'darwin', arch: 'arm64', cwd: '/', clientVersion: '1' }, send: () => undefined, close: () => undefined });
-    fixture.localAccessPolicy.setEnabled(target, true);
-    const choose = (machineId: string | null) => api(`${prefix}/local-target`, {method:'PUT', body:{machineId}});
-    const send = (text: string, selector?: string) => api(`${prefix}/messages`, {method:'POST', body:{text, delivery:'follow_up'}, headers:{[CLIENT_HEADER]:'desktop','x-pop-agent-chat-target':'expected', ...(selector ? {[LOCAL_CONNECTION_HEADER]:selector} : {})}});
-    expect((await choose(target)).status).toBe(200);
-    expect((await send('stale tab')).status).toBe(409);
-    expect((await send('slow: busy', target)).status).toBe(202);
-    const queued = await (await send('later', target)).json() as {message:{id:string}};
-    fixture.localAccessPolicy.setEnabled(target, false);
-    expect((await send('revoked', target)).status).toBe(409);
-    expect((await choose(null)).status).toBe(200);
-    expect((await api(`${prefix}/queue/${queued.message.id}`, {method:'PUT',body:{text:'edited'},headers:{[LOCAL_CONNECTION_HEADER]:'unrelated'}})).status).toBe(200);
-    expect(fixture.queuedMessages.list(id)[0]?.localConnectionId).toBe(target);
-    await api(`${prefix}/stop`, {method:'POST'}); await fixture.runs.whenIdle();
-  });
-
-  it('guards both endpoints and rejects missing chats and malformed PUT bodies', async () => {
-    const path = `/v1/chats/${(await newChat()).id}/local-target`;
-    expect((await api(path, { auth: false })).status).toBe(401);
-    expect((await api(path, { method: 'PUT', auth: false, body: { machineId: null } })).status).toBe(401);
-    for (const body of [{}, { machineId: '' }, { machineId: 7 }, { machineId: null, other: true }]) {
-      expect((await api(path, { method: 'PUT', body })).status).toBe(400);
-    }
-    const missing = '/v1/chats/missing/local-target';
-    expect((await api(missing)).status).toBe(404);
-    expect((await api(missing, { method: 'PUT', body: { machineId: null } })).status).toBe(404);
-  });
+it('does not expose a per-chat routing preference', async () => {
+  const path = `/v1/chats/${(await newChat()).id}/local-target`;
+  expect((await api(path)).status).toBe(404);
+  expect((await api(path, { method: 'PUT', body: { machineId: null } })).status).toBe(404);
 });
 
 describe('pi session commands', () => {
@@ -711,7 +661,7 @@ describe('sending a message', () => {
     await fixture.runs.whenIdle();
   });
 
-  it('updates a queued message through the reconnected tray selected by stable machine ID', async () => {
+  it('keeps a queued message’s original client and stable machine across edits and reconnects', async () => {
     const machine = {
       machineId: 'machine-queue',
       hostname: 'm1', platform: 'darwin', arch: 'arm64', cwd: '/Users/vini', clientVersion: '0.2.34',
@@ -748,11 +698,13 @@ describe('sending a message', () => {
     });
     const updated = await api(`/v1/chats/${chat.id}/queue/${queuedBody.message.id}`, {
       method: 'PUT', body: { text: 'queued after reconnect' },
-      headers: { [LOCAL_CONNECTION_HEADER]: machine.machineId, [CLIENT_HEADER]: 'pwa' },
+      headers: { [LOCAL_CONNECTION_HEADER]: 'another-machine', [CLIENT_HEADER]: 'web' },
     });
 
     expect(updated.status).toBe(200);
-    expect(fixture.queuedMessages.list(chat.id)[0]?.localConnectionId).toBe(machine.machineId);
+    expect(fixture.queuedMessages.list(chat.id)[0]).toMatchObject({
+      localConnectionId: machine.machineId, client: { kind: 'pwa' },
+    });
     expect(fixture.localConnections.executionConnection(machine.machineId)?.id).toBe('local-queue-new');
     await api(`/v1/chats/${chat.id}/stop`, { method: 'POST' });
     await fixture.runs.whenIdle();

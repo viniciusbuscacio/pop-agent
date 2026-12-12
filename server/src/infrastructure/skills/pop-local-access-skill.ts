@@ -22,7 +22,7 @@ export const POP_LOCAL_ACCESS_SKILL: DefaultSkill = {
     '',
     'Compare the tray tooltip version, the server release, and the per-platform installer metadata at /local-access-update.json?platform=darwin&arch=arm64 (use the actual OS/architecture). A 404 means there is no installer for that target, not that the tray is current. The metadata and /local-access/<file> distribute public release artifacts, never user data or credentials. Verify version, platform, size and SHA-256. Check the tray process and a refreshed local-tools machine snapshot before claiming it reconnected. An online CLI version alone does not prove the Go tray binary was replaced.',
     '',
-    'Devices manages PLA permissions separately from online status. Choose the computer for each conversation in its chat target picker. A tray permission change does not select or redirect a conversation.',
+    'Devices uses the named computer’s Allow access switch to grant permission and select that computer for this browser. The native tray permission switch controls server permission; it cannot write another browser’s localStorage. Do not infer a routing selection from a tray permission change. Revocation can affect other clients, while choosing another machine in Devices does not automatically revoke unrelated machines.',
     '',
     '## Maintain and release',
     '',

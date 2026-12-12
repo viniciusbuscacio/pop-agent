@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Remove the chat computer picker. Turn on access in Settings → Devices to
+  use a computer from this browser. Previous per-chat choices are ignored;
+  messages already sent or queued keep their original route.
+
 - Keep sent photos visible when the server confirms delivery and when chat
   history refreshes in the background. Queued previews use the server's current
   attachment, including edits made on another device.

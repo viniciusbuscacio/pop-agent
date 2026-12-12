@@ -11,10 +11,6 @@ export interface ChatRepo {
   /** Newest activity first, which is the order the sidebar shows. */
   list(options: { archived: boolean }): ChatSummary[];
 
-  /** null means server-only; undefined means the chat does not exist. */
-  getLocalTarget(id: string): string | null | undefined;
-  setLocalTarget(id: string, machineId: string | null): void;
-
   rename(id: string, title: string): void;
   setArchived(id: string, archived: boolean): void;
   setPinned(id: string, pinned: boolean): void;

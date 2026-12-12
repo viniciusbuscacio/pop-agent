@@ -660,7 +660,6 @@ const queuedMessages = new QueuedMessageService({
 // Built after run and queue services on purpose: deletion stops work first,
 // while archiving refuses both live and durable pending work.
 const chats = new ChatService({
-  localAccessPolicy,
   chats: context.chats,
   clock: systemClock,
   purger,

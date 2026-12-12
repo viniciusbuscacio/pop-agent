@@ -10,7 +10,6 @@ import { localChats } from '../services/local-chats';
 
 vi.mock('../services/api', () => ({
   apiRequest: vi.fn(async (path: string) => {
-    if (path === '/local-tools/machines') return { machines: [] };
     if (path === '/sync') return { epoch: 'chat-page-test', revisions: {} };
     throw new Error(`Unexpected request: ${path}`);
   }),
@@ -23,7 +22,6 @@ const runSessionCommand = vi.hoisted(() => vi.fn());
 
 vi.mock('../services/chats', () => ({
   chatsService: {
-    localTarget: async () => ({machineId: null}),
     messages: (...args: unknown[]) => listMessages(...args) as Promise<unknown>,
     recentModels: () => Promise.resolve({ models: [] }),
     models: (provider: string) => listModels(provider) as Promise<unknown>,
@@ -39,7 +37,6 @@ vi.mock('../services/providers', () => ({
 
 vi.mock('../services/events', () => ({
   eventStream: {
-    subscribe: () => () => undefined,
     onResume: () => () => undefined,
   },
 }));
@@ -144,6 +141,7 @@ describe('chat transcript', () => {
 
     expect(screen.getByTestId('empty-chat-icon')).toBeTruthy();
     expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Computer for this chat' })).toBeNull();
   });
 
   it('appears after an empty chat loads and disappears with the first message', async () => {

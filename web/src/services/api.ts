@@ -13,7 +13,10 @@ import {
 import { currentAppearance } from './appearance';
 import { healthMonitor } from './health';
 import { session } from './session';
-import { clearLocalConnection } from './local-connection-selection';
+import {
+  clearLocalConnection,
+  selectedLocalConnection,
+} from './local-connection-selection';
 
 /**
  * The only module in the app that calls `fetch` (docs/specs/Spec-Pop-General.md §14, enforced by
@@ -141,7 +144,6 @@ const LOCAL_RECONNECT_DELAYS_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000, 5_0
 interface ApiRequestOptions<T> {
   method?: string; body?: unknown; onboardingToken?: string; uiKey?: string; signal?: AbortSignal;
   /** Outbox freezes routing and client context; null explicitly means server-only. */
-  checkChatTarget?: boolean;
   localConnection?: string | null;
   frozenClient?: { kind: string; platform: string; timeZone: string };
   conditional?: { etag: string; value: T };
@@ -207,8 +209,7 @@ async function performApiRequest<T>(
   // Capture one stable selector for the whole operation. A reconnect changes
   // only the server-side transport ID; retries must neither lose local routing
   // nor jump to a different machine selected in another UI interaction.
-  const localConnection = init.localConnection ?? undefined;
-  if (init.checkChatTarget) headers['x-pop-agent-chat-target'] = 'expected';
+  const localConnection = init.localConnection === undefined ? selectedLocalConnection() : init.localConnection ?? undefined;
   if (localConnection !== undefined) headers[LOCAL_CONNECTION_HEADER] = localConnection;
   const reconnectDelays =
     client.kind === 'pwa' &&

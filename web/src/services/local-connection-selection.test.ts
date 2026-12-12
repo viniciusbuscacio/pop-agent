@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearLocalConnection,
   selectLocalConnection,
   selectedLocalConnection,
 } from './local-connection-selection';
 
-afterEach(() => localStorage.clear());
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe('local machine selection', () => {
   it('persists a stable machine identity', () => {
@@ -24,6 +24,12 @@ describe('local machine selection', () => {
     selectLocalConnection('machine-new');
     clearLocalConnection('machine-old');
     expect(selectedLocalConnection()).toBe('machine-new');
+  });
+
+  it('remains server-only when browser storage is denied', () => {
+    vi.stubGlobal('localStorage', { removeItem: () => { throw new Error('storage denied'); } });
+    selectLocalConnection('machine-m1');
+    expect(selectedLocalConnection()).toBeUndefined();
   });
 
   it('migrates every legacy automatic or temporary selection to server-only', () => {
