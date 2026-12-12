@@ -3,87 +3,87 @@
   "sources": {
     "launcher/pop-launcher-1.1.5-darwin-arm64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
     "launcher/pop-launcher-1.1.5-darwin-amd64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
     "launcher/pop-launcher-1.1.5-linux-arm64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
     "launcher/pop-launcher-1.1.5-linux-amd64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
     "launcher/pop-launcher-1.1.5-windows-arm64.exe": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
     "launcher/pop-launcher-1.1.5-windows-amd64.exe": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-windows-amd64.exe": {
+    "local-access/pop-local-access-0.2.111-windows-amd64.exe": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-windows-amd64-setup.exe": {
+    "local-access/pop-local-access-0.2.111-windows-amd64-setup.exe": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-darwin-arm64": {
+    "local-access/pop-local-access-0.2.111-darwin-arm64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-darwin-arm64-setup.dmg": {
+    "local-access/pop-local-access-0.2.111-darwin-arm64-setup.dmg": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-darwin-amd64": {
+    "local-access/pop-local-access-0.2.111-darwin-amd64": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     },
-    "local-access/pop-local-access-0.2.103-darwin-amd64-setup.dmg": {
+    "local-access/pop-local-access-0.2.111-darwin-amd64-setup.dmg": {
       "repository": "viniciusbuscacio/pop-agent",
-      "version": "0.3.0"
+      "version": "0.4.39"
     }
   },
   "source": {
     "repository": "viniciusbuscacio/pop-agent",
-    "version": "0.3.0",
-    "commit": "cb4752dd8a692ff9246bf330e19f7e4b492981f0",
-    "tree": "48f6bf5769bbd1eaca0e56903ee47d7659e9c630",
-    "verifiedAt": "2026-09-12T16:06:35.801Z",
+    "version": "0.4.39",
+    "commit": "76e2a03a0ed582a123832f57667c4a1d74b787d5",
+    "tree": "15fbc9f8ecdc8f9179cc39afb16e2b6ab52c266a",
+    "verifiedAt": "2026-12-12T21:51:37.233Z",
     "archive": {
-      "file": "pop-agent-clients-0.3.0.tar.gz",
-      "size": 28035,
-      "sha256": "8c241e5a435c26be34725c82f2bda261c56f8e72b8beb7a44b5459d350b2378a"
+      "file": "pop-agent-0.4.39-linux-amd64.tar.gz",
+      "size": 176746920,
+      "sha256": "448a6314ce68deec7ce3eda95a61eda99aeffdba068082e04d0fc019476b011a"
     }
   },
-  "inputs": "9d6ebc24df98dfd27cff7c0053a550ac10976b832c0df078a8c0c5be999c40dc",
-  "cliVersion": "0.2.103",
+  "inputs": "b6f00b09f59991891c075c5347dd855fa6b0ca601f4f71f020abd67b8eaea28d",
+  "cliVersion": "0.2.111",
   "files": {
     "package.json": {
       "file": "package.json",
       "size": 342,
-      "sha256": "bd8823afd27faa7a825cf153c8d009afce81cd279129ed815b83b63e065f1617"
+      "sha256": "cddad1d9b32368e47021b60831064e4eaf53444ca5afba496b4e2d5e8e199c31"
     },
-    "cli-0.2.103.tgz": {
-      "file": "cli-0.2.103.tgz",
-      "size": 25751,
-      "sha256": "038b0ba7d4909aac295b3df7a4632d8142ebe8f898d54e6e7af6a7cda5089f42"
+    "cli-0.2.111.tgz": {
+      "file": "cli-0.2.111.tgz",
+      "size": 27602,
+      "sha256": "c12cfee204d3ea4ba20d8aabd00aad73c68d1ff9c4625ed3835e100e3bdf1a7f"
     },
     "launcher/manifest.json": {
       "file": "manifest.json",
       "size": 1158,
-      "sha256": "1c0c03052d6b8e5f1e0dd477381daddd3e7ceb7045fc2f983c3e27e4b5028aa0"
+      "sha256": "65cc5728167b14afd720344446822a7af5a0ee3aadcd9c46facbf6484748c0d4"
     },
     "local-access/manifest.json": {
       "file": "manifest.json",
       "size": 1247,
-      "sha256": "d2ac549bc20f0f95107fcc46f8dc67cccf160010c51551612eb1977550465fae"
+      "sha256": "0c79ad142d814ffa5bab64e9b7dd19fba6d4e96806bd36f50a70d66cfbb24e5d"
     },
     "runtime/node/manifest.json": {
       "file": "manifest.json",

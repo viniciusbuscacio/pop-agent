@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.40 — 2026-12-12
 
 - Remove the chat computer picker. Turn on access in Settings → Devices to
   use a computer from this browser. Previous per-chat choices are ignored;
