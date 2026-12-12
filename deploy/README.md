@@ -327,7 +327,7 @@ Server/web 0.3.5 through 0.4.33 are this same batch plus server-only changes; CL
 at 0.2.107 and the build path below is unchanged.
 
 Server/web 0.4.34 changes the local-access client: CLI/Desktop/setup advance to
-0.2.108; 0.4.35 and 0.4.37 are server and web changes on the same clients. It is built with `./deploy/local-release.sh build` after the Mac stage
+0.2.108; 0.4.35 and 0.4.36 are server and web changes on the same clients; 0.4.37 rebuilds the clients at 0.2.109. It is built with `./deploy/local-release.sh build` after the Mac stage
 has produced the macOS tray artifacts for the exact commit.
 
 This candidate advances server/web to 0.3.4 and CLI/Desktop/setup to 0.2.107.

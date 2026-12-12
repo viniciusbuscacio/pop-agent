@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.4.37 — 2026-12-12
+Complete build with CLI and Desktop 0.2.109 for the updated shared contracts.
 
 - Restore the selected computer’s local tools when returning to a conversation after a server-only or A2A message.
 
