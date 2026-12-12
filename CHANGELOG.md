@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a private unpacked Edge sidebar launcher example for opening an owner’s
+  Pop PWA or chat without site permissions. No installed client or server change.
+
 ## 0.4.37 — 2026-12-12
 Complete build with CLI and Desktop 0.2.109 for the updated shared contracts.
 

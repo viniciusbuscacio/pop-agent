@@ -16,6 +16,11 @@ app and installable PWA. The same built client runs in phone browsers, installed
 standalone windows and wide desktop browsers. There is no separate native
 desktop UI or native installer.
 
+The optional [private Edge sidebar launcher demo](../../examples/edge-side-panel/README.md)
+opens the same PWA at an owner-entered HTTPS origin or chat. It can display the real PWA in a sandboxed frame on explicit request or open it as a top-level tab, without requesting site access. Sign-in, status and run control
+stay in the PWA; native sidebar site pinning, when available, belongs to Edge.
+The demo is not part of any client or server release.
+
 The frontend owns:
 
 - boot presentation, protected routing and browser-session handling;
