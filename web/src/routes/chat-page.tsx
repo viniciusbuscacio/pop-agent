@@ -15,6 +15,7 @@ import type { ModelChoice } from '../ui/slash-menu';
 import { useChatStore } from '../store/chat';
 import { ChatMessage } from '../ui/chat-message';
 import { PopBubbleMark } from '../ui/pop-bubble-mark';
+import { ChatTarget } from '../ui/chat-target';
 import { Composer } from '../ui/composer';
 import { LocalDeliveries, useDeliveryLabel, useLocalDeliveries } from '../ui/local-delivery';
 import { VoiceCallBar } from '../ui/voice-call-bar';
@@ -375,6 +376,7 @@ export function ChatPage() {
         <BackButton data-testid="chat-back" aria-label={t('common.back')} onClick={() => void navigate('/')} className="md:hidden" />
         <h1 className="min-w-0 flex-1 truncate font-medium">{chat?.title ?? t('app.loading')}</h1>
 
+        <div className="min-w-0 max-w-[52%]"><ChatTarget chatId={chatId} /></div>
       </header>
 
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-x-hidden">

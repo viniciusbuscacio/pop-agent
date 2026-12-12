@@ -288,8 +288,8 @@ Settings and its nested configuration action buttons use the medium Button
 size, matching Add provider typography and padding. Breadcrumbs, navigation
 arrows and switches retain their dedicated interaction styles.
 
-Devices manages connected computers, local-access permissions and explicit file
-routing. Connection commands remain available after Connect a computer, with a
+Devices shows the current client separately from connected computers and their access permissions.
+The chat header controls the durable per-chat target for local actions. Connection commands remain available after Connect a computer, with a
 Back action to the device list. Install Pop owns the server address, PWA
 installation and CLI instructions, selected by target platform (defaulting to
 this device). It also shows the same-origin Pop Local Access installation card

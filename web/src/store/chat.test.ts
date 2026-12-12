@@ -517,7 +517,7 @@ describe('a run started somewhere else', () => {
         }),
     );
     const sending = useChatStore.getState().send(CHAT, 'my question');
-    await Promise.resolve();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
 
     apply({
       kind: 'run-started',

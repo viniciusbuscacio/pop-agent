@@ -15,7 +15,7 @@ import { chatsService } from '../services/chats';
 import { session } from '../services/session';
 import { healthMonitor } from '../services/health';
 import { clientEnvironment } from '../services/api';
-import { selectedLocalConnection } from '../services/local-connection-selection';
+import { expectedChatTarget } from '../services/chat-local-target';
 import { outbox, outboxOwner, OutboxUnavailable, DELIVERY_WINDOW_MS } from '../services/outbox';
 import { t } from '../i18n';
 import { localChats } from '../services/local-chats';
@@ -70,6 +70,7 @@ interface ChatState {
     filePaths?: string[],
     delivery?: MessageDelivery,
     executionMode?: ExecutionMode,
+    frozenTarget?: string | null,
   ) => Promise<void>;
   deliver: (chatId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[], delivery?: MessageDelivery, executionMode?: ExecutionMode, voice?: AttachmentDTO) => Promise<void>;
   updateQueued: (chatId: string, messageId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[]) => Promise<void>;
@@ -347,12 +348,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return older.length;
   },
 
-  async send(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal') {
+  async send(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal', frozenTarget) {
+    const target = frozenTarget === undefined ? await expectedChatTarget(chatId) : frozenTarget;
     await localChats.ensure(chatId);
     // The server owns the race: this tab may believe the chat is idle while a
     // phone has just started a run. POST either starts now or appends to the
     // durable FIFO, never returning a transient run_in_progress to the client.
-    const response = await chatsService.send(chatId, text, attachments, filePaths, delivery, executionMode);
+    const response = await chatsService.send(chatId, text, attachments, filePaths, delivery, executionMode, target);
     if (response.queued === true) {
       deleteQueuedMessage(chatId);
       set((current) => ({
@@ -404,10 +406,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const now = Date.now();
     const id = crypto.randomUUID();
     const client = clientEnvironment();
+    const target = await expectedChatTarget(chatId);
     try { await outbox.enqueue({
       id, namespace, chatId, createdAt: now, windowStartedAt: now, deadline: now + DELIVERY_WINDOW_MS,
       payload: { clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
-      localConnection: selectedLocalConnection() ?? null,
+      localConnection: target, checkChatTarget: true,
       client: { kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
       ...(voice ? { voice } : {}), attempts: 0, nextAttemptAt: now,
     }); } catch (error) {
@@ -415,7 +418,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // as before the outbox existed. A recording goes back to the composer,
       // which owns transcription on that path.
       if (!(error instanceof OutboxUnavailable) || voice !== undefined) throw error;
-      await get().send(chatId, text, attachments, filePaths, delivery, executionMode);
+      await get().send(chatId, text, attachments, filePaths, delivery, executionMode, target);
     }
   },
 

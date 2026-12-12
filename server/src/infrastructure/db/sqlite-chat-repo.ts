@@ -83,6 +83,16 @@ export class SqliteChatRepo implements ChatRepo {
     return rows.map((row) => ({ ...toChat(row), preview: chatPreview(row.preview) }));
   }
 
+  getLocalTarget(id: string): string | null | undefined {
+    const row = this.db.prepare('SELECT local_machine_id FROM chats WHERE id = ?').get(id) as
+      { local_machine_id: string | null } | undefined;
+    return row?.local_machine_id;
+  }
+
+  setLocalTarget(id: string, machineId: string | null): void {
+    this.db.prepare('UPDATE chats SET local_machine_id = ? WHERE id = ?').run(machineId, id);
+  }
+
   rename(id: string, title: string): void {
     this.db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(title, id);
   }

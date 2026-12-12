@@ -29,6 +29,7 @@ import type { AuthService } from '../../application/auth/auth-service.js';
 import type { TokenPayload } from '../../application/auth/token.js';
 import {
   ChatArchiveBusyError,
+  ChatLocalTargetUnavailableError,
   type ChatService,
 } from '../../application/chat/chat-service.js';
 import type { RunService } from '../../application/chat/run-service.js';
@@ -72,6 +73,7 @@ const patchSchema = z
   })
   .strict();
 
+const localTargetSchema = z.object({ machineId: z.string().min(1).max(256).nullable() }).strict();
 const keepChatSchema = z.object({ keepChatId: z.string().min(1).max(80) }).strict();
 const sessionCommandSchema = z.object({
   command: z.enum(['compact', 'session', 'info', 'name', 'export', 'fork']),
@@ -404,6 +406,27 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     return c.json({ deleted });
   });
 
+  routes.get('/chats/:id/local-target', (c) => {
+    const machineId = deps.chats.getLocalTarget(c.req.param('id'));
+    return machineId === undefined ? chatNotFound(c) : c.json({ machineId });
+  });
+
+  routes.put('/chats/:id/local-target', async (c) => {
+    const body = await readJson(c);
+    if (body === undefined) return badBody(c);
+    const parsed = localTargetSchema.safeParse(body);
+    if (!parsed.success) return schemaError(c, parsed.error);
+    try {
+      const machineId = deps.chats.setLocalTarget(c.req.param('id'), parsed.data.machineId);
+      return machineId === undefined ? chatNotFound(c) : c.json({ machineId });
+    } catch (error) {
+      if (error instanceof ChatLocalTargetUnavailableError) {
+        return apiError(c, 409, 'local_target_unavailable', error.message);
+      }
+      throw error;
+    }
+  });
+
   routes.patch('/chats/:id', async (c) => {
     const body = await readJson(c);
     if (body === undefined) return badBody(c);
@@ -623,6 +646,16 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
       });
     }
 
+    // A stale tab or offline draft must not be silently redirected to another machine.
+    if (c.req.header('x-pop-agent-chat-target') === 'expected') {
+      const expected = c.req.header(LOCAL_CONNECTION_HEADER) ?? null;
+      if (expected !== deps.chats.getLocalTarget(chatId)) {
+        return apiError(c, 409, 'delivery_context_changed', 'The computer selected for this chat changed. Review the target before sending again.');
+      }
+      if (expected !== null && !deps.localConnections.knownAndEnabled(expected)) {
+        return apiError(c, 409, 'local_connection_unknown', 'Access to the selected computer was revoked. Choose another target.');
+      }
+    }
     const selected = selectLocalConnection(c, deps.localConnections, client);
     if (!selected.ok) {
       return rejectLocalSelection(c, selected, client, deps.onRejectedLocalSelection);
@@ -711,11 +744,6 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
         return apiError(c, 404, 'not_found', `No such file: ${filePath}`);
       }
     }
-    const client = readClient(c);
-    const selected = selectLocalConnection(c, deps.localConnections, client);
-    if (!selected.ok) {
-      return rejectLocalSelection(c, selected, client, deps.onRejectedLocalSelection);
-    }
     const chatId = c.req.param('id');
     if (chatId === undefined) return chatNotFound(c);
     const requestedId = c.req.param('messageId');
@@ -729,8 +757,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
       text: parsed.data.text,
       attachments: sentAttachments(parsed.data.attachments),
       filePaths: parsed.data.filePaths ?? [],
-      ...(client === undefined ? {} : { client }),
-      ...(selected.connectionId === undefined ? {} : { localConnectionId: selected.connectionId }),
+      // Payload edits retain the original message origin and routing.
     });
     if (!updated.ok) {
       return updated.reason === 'chat_not_found'

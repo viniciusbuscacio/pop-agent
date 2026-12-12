@@ -9,6 +9,7 @@ export interface OutboxItem {
   deadline: number;
   payload: IdempotentSendMessageRequest;
   /** Frozen routing selector, including explicitly server-only. */
+  checkChatTarget?: boolean;
   localConnection: string | null;
   client: { kind: string; platform: string; timeZone: string };
   voice?: AttachmentDTO;

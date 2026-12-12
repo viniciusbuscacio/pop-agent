@@ -46,7 +46,7 @@ selection; installation does not enable or select local access.
 
 | Component | Responsibility |
 |---|---|
-| PWA | install guidance, machine snapshot, permission switch and device-local machine selection |
+| PWA | install guidance, machine snapshot, permission switch and per-chat machine selection |
 | HTTP/SSE API | authenticated snapshots/actions and `local-machines-changed` invalidation |
 | `LocalAccessPolicyService` | persistent server-authoritative permission for each stable machine |
 | `LocalConnectionRegistry` | live transports, heartbeat, call routing, concurrency/output limits and revocation |
@@ -73,10 +73,8 @@ PLA is a privileged optional capability and follows deny-by-default rules:
 5. The PWA sends a local selector only after an explicit choice in the visible machine selector.
 6. No selector means server tools only; the server never chooses an arbitrary
    connected computer.
-7. An unknown selector and a known enabled-but-offline selector are rejected
-   with distinct typed errors before accepting the HTTP message. Neither ever
-   falls through to server-only execution or another computer.
-8. A known selector whose policy was switched off safely becomes server-only.
+7. Enabled offline targets remain bound; local calls are unavailable until reconnection.
+8. Revoked chat targets block new web submissions until explicitly cleared or replaced.
 9. Local tool names are visibly prefixed (`local_*`); unprefixed tools always
    continue to mean the Pop Agent server.
 10. Session expiry, password/recovery epoch changes and Sign out other devices
@@ -373,35 +371,16 @@ specification defines ordering and resume behavior.
 
 ## PWA machine selection
 
-Selection belongs to one browser/device and is stored in guarded `localStorage`.
-It is not an account setting and is not inferred from the browser’s OS name.
+Devices identifies the current client separately from registered PLA computers. Presence and
+permission are independent. The setup action does not grant permission or select a target.
+The chat picker stores one stable machine ID per conversation on the server, or null for
+server-only. No browser selection is migrated. Closing or changing clients does not change
+this preference. Only enabled machines can be newly selected. Offline selections persist;
+revoked selections remain visible until explicitly changed, but cannot authorize execution.
+The web outbox freezes the observed target; admission rejects a mismatch rather than
+silently redirecting a stale client. Accepted messages and queue edits retain their origin.
 
-Rules:
-
-- server-only is the default, even when exactly one enabled computer is online;
-- Devices uses one **Allow access to this computer** switch per named computer;
-  turning it on grants server permission and explicitly selects that stable
-  `machineId` for this browser only after the permission request succeeds;
-- the switch is on only for the enabled computer selected by this browser.
-  Selecting another computer leaves other computers' permissions intact for
-  other browsers; it does not reroute existing runs;
-- turning off the selected computer revokes its permission and clears this
-  browser's selection, returning to **Server only**;
-- show the active computer or **Server only** as plain status, and preserve
-  online/offline state on each computer; there is no separate routing dropdown;
-- enabling permission through the tray or another client never selects a
-  computer automatically in this browser; errors retain the previous selection
-  and display a retryable error; denied storage remains server-only;
-- PWA upgrades clear the former selection key because older builds could fill it
-  automatically; the user may explicitly select the machine again;
-- selected machine becomes disabled or is no longer known: clear the local
-  choice during snapshot reconciliation;
-- selected enabled machine becomes temporarily offline: retain its stable
-  choice while PLA reconnects;
-- denied browser storage: remain server-only rather than guessing.
-
-The common web API layer adds `x-pop-agent-local-connection` only when a stable
-selection exists. The accepted PWA run or queue item keeps that stable machine
+The accepted PWA run or queue item keeps that stable machine
 ID so a tray reconnect does not lose the user's routing choice. On macOS and
 Windows, tool construction resolves the ID only to an eligible background
 transport, then binds each operation to that exact transport; a later disconnect
@@ -414,9 +393,7 @@ after reconnect rebuilds the tools for the eligible transport. Unknown selectors
 still produce `local_connection_unknown`. The legacy client retry remains only
 for compatibility with older servers that return `local_connection_unavailable`.
 
-The selector is captured with the message/queued input, not stored on the chat.
-Two devices can use the same conversation while intentionally targeting
-different machines. A later disconnect never reroutes that work to another
+A run captures the selected machine independently of subsequent chat preference changes. A later disconnect never reroutes that work to another
 computer; if no selected connection remains when tools are constructed, the
 `local_*` set is absent and only clearly server-scoped tools remain.
 
@@ -506,13 +483,11 @@ pretending the whole computer is under the server’s Files jail.
 - Client below minimum: refuse with actionable update data.
 - Connected but disabled: remain visible, expose no local tools and refuse calls
   on both ends.
-- Selected unknown machine: reject message/queue update with 409
-  `local_connection_unknown`; the PWA clears that stale selection and explains
-  the reset.
+- Selected unknown machine: keep the selection visible as unavailable and reject new inputs.
 - Selected offline enabled machine: accept messages and queue edits while keeping
   the machine binding. Conversation continues; local tool calls fail clearly and
   promptly. Never substitute server operations for the selected local machine.
-- Selected known disabled machine: continue server-only.
+- Selected known disabled machine: reject new chat-target sends. Legacy explicit selectors retain their established behavior.
 - Busy connection: fail the call rather than queueing unbounded work.
 - Oversized frame/body/output/file: cancel/close with bounded memory.
 - Heartbeat/session expiry: detach and fail pending operations.
@@ -592,14 +567,9 @@ machine inventory.
 - installed-PWA message/queue retries retain one stable selector across a new
   transport ID, stop at the bounded grace deadline and do not retry other
   failures/actions;
-- unknown persisted selectors clear while known offline selections remain;
-- disabled known selector is safe server-only;
+- unknown or revoked chat targets are not silently replaced; server-only remains explicit;
 - stable machine resolves after reconnect and prefers its tray;
-- one or several enabled machines remain server-only until the user explicitly
-  turns on a computer's combined access switch in this browser;
-- combined access selects after permission success, clears after successful
-  disable, preserves selection on failure, and never revokes unrelated machines;
-- denied localStorage remains server-only;
+- granting access does not route a chat, and changing chat targets never grants or revokes access;
 - initial/SSE/resume snapshots converge without polling;
 - local tool descriptions identify the exact machine/directory;
 - Plan Mode exposes only `local_read` and taint guards use local secret paths.

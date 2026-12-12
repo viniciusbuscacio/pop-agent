@@ -28,7 +28,7 @@ it('saves a message on the device instead of calling the server directly', async
 it('sends the direct way when the device cannot store the message', async () => {
   vi.spyOn(outbox, 'enqueue').mockRejectedValue(new OutboxUnavailable('blocked'));
   await useChatStore.getState().deliver('c', 'hello');
-  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal');
+  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal', null);
   expect(useChatStore.getState().live.c?.runId).toBe('run');
 });
 

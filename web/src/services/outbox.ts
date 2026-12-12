@@ -61,7 +61,7 @@ const transport: OutboxTransport = {
   async send(item, signal) {
     const receipt = await apiRequest<MessageReceiptResponse>(`/chats/${item.chatId}/messages`, {
       method: 'POST', body: { ...item.payload, deliveryDeadline: item.deadline }, signal,
-      localConnection: item.localConnection, frozenClient: item.client,
+      checkChatTarget: item.checkChatTarget === true, localConnection: item.localConnection, frozenClient: item.client,
     }, { reconnectDelaysMs: [] });
     const accepted = receipt?.receipt;
     const valid = accepted?.kind === 'run' ? Boolean(accepted.runId && accepted.userMessageId)

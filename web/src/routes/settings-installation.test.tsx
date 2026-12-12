@@ -47,10 +47,13 @@ beforeEach(() => {
   localAccessMocks.setEnabled.mockReset();
   localAccessMocks.remove.mockReset().mockResolvedValue(undefined);
   localAccessMocks.machines.mockResolvedValue({ machines: [] });
-  localAccessMocks.setEnabled.mockResolvedValue({ machineId: 'machine-m1', enabled: true });
+  localAccessMocks.setEnabled.mockImplementation(async (machineId: string, enabled: boolean) => ({ machineId, enabled }));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('Settings installation guide', () => {
   it('builds personal commands from the current server', async () => {
@@ -100,65 +103,63 @@ describe('Settings installation guide', () => {
     expect(localAccessMocks.machines).not.toHaveBeenCalled();
   });
 
-  it('explains local computer access without platform jargon', async () => {
+  it('keeps the current client separate from computers and puts identifiers behind details', async () => {
     window.history.replaceState({}, '', '/settings?section=devices');
+    vi.stubGlobal('navigator', { userAgent: 'iPhone', standalone: true });
     localAccessMocks.machines.mockResolvedValueOnce({
       machines: [{
-        machineId: 'machine-m1', hostname: 'm1', platform: 'darwin', arch: 'arm64',
+        machineId: 'machine-m1', hostname: 'Studio Mac', platform: 'darwin', arch: 'arm64',
         clientVersion: '0.2.34', enabled: false, connected: true,
       }],
     });
     const user = userEvent.setup();
     render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-
-    const toggle = await screen.findByRole('switch', { name: /Allow access to this computer/ });
-    expect(screen.getByText(
-      'Turn on access to let Pop Agent use files and run commands on that computer from this browser. Choose one computer at a time.',
-    )).toBeTruthy();
-    expect(screen.getByText('Mac — Online')).toBeTruthy();
-    expect(document.body.textContent).not.toContain('darwin');
-    expect(document.body.textContent).not.toContain('arm64');
+    expect(screen.getByRole('heading', { name: 'Current client' })).toBeTruthy();
+    expect(screen.getByText('Installed app · iOS / iPadOS')).toBeTruthy();
+    const machine = (await screen.findByRole('heading', { name: 'Studio Mac' })).closest('li')!;
+    const row = within(machine);
+    expect(row.getByText('Online')).toBeTruthy();
+    const toggle = row.getByRole('switch', { name: 'Allow access to Studio Mac' });
+    expect(toggle).toHaveProperty('checked', false);
+    const details = row.getByText('Computer details').closest('details')!;
+    expect(details.open).toBe(false);
+    await user.click(row.getByText('Computer details'));
+    expect(details.open).toBe(true);
+    for (const value of ['machine-m1', 'arm64', '0.2.34', 'macOS']) expect(within(details).getByText(value)).toBeTruthy();
+    expect(screen.queryByText(/last seen/i)).toBeNull();
+    expect(row.queryByRole('combobox')).toBeNull();
 
     await user.click(toggle);
-
     expect(localAccessMocks.setEnabled).toHaveBeenCalledWith('machine-m1', true);
-    expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-m1');
     expect(toggle).toHaveProperty('checked', true);
-    expect(screen.queryByRole('combobox', { name: 'Use files from' })).toBeNull();
-    expect(screen.getByText('Using m1')).toBeTruthy();
     await user.click(toggle);
     expect(localAccessMocks.setEnabled).toHaveBeenLastCalledWith('machine-m1', false);
-    expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
     expect(toggle).toHaveProperty('checked', false);
-    expect(screen.getByText('Server only')).toBeTruthy();
+    expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
   });
 
-  it('keeps an explicitly selected stable machine while its tray reconnects', async () => {
-    window.history.replaceState({}, '', '/settings?section=devices');
-    window.localStorage.setItem('pop-agent.local-machine-selection-v2', 'machine-m1');
-    localAccessMocks.machines.mockResolvedValueOnce({
-      machines: [{
-        machineId: 'machine-m1', hostname: 'm1', platform: 'win32', arch: 'x64',
-        clientVersion: '0.2.35', enabled: true, connected: false,
-      }],
-    });
-
-    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-
-    await screen.findByText('Windows PC — Offline');
-    expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-m1');
-  });
-
-  it('clears an unknown persisted stable machine during snapshot reconciliation', async () => {
+  it('does not change an unknown persisted selection while reading the list', async () => {
     window.history.replaceState({}, '', '/settings?section=devices');
     window.localStorage.setItem('pop-agent.local-machine-selection-v2', 'machine-removed');
-    localAccessMocks.machines.mockResolvedValueOnce({ machines: [] });
-
     render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+    await screen.findByText('No computers have been connected yet.');
+    expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-removed');
+  });
 
-    await waitFor(() => {
-      expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
-    });
+  it('shows unconfirmed presence and disables mutations when the refresh fails', async () => {
+    window.history.replaceState({}, '', '/settings?section=devices');
+    settingsResources.accept('devices', { machines: [{
+      machineId: 'machine-1', hostname: 'Work PC', platform: 'win32', enabled: true, connected: true,
+    }] });
+    settingsResources.invalidate('devices');
+    localAccessMocks.machines.mockRejectedValue(new Error('offline'));
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('heading', { name: 'Work PC' })).toBeTruthy();
+    expect(screen.getByText('Status unconfirmed')).toBeTruthy();
+    expect(screen.queryByText(/^(Online|Offline)$/)).toBeNull();
+    expect(screen.getByRole('switch')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Add computer' }).closest('[inert]')).toBeNull();
   });
 
   it('refreshes computer access from the shared SSE stream without polling', async () => {
@@ -171,7 +172,7 @@ describe('Settings installation guide', () => {
       .mockResolvedValueOnce({ machines: [machine] })
       .mockResolvedValue({ machines: [{ ...machine, enabled: true }] });
     render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-    const toggle = await screen.findByRole('switch', { name: /Allow access to this computer/ });
+    const toggle = await screen.findByRole('switch', { name: /Allow access to m1/ });
     expect(toggle).toHaveProperty('checked', false);
 
     await act(async () => {
@@ -179,7 +180,7 @@ describe('Settings installation guide', () => {
       await syncSetting('devices');
     });
 
-    await waitFor(() => expect(toggle).toHaveProperty('checked', false));
+    await waitFor(() => expect(toggle).toHaveProperty('checked', true));
     expect(localAccessMocks.machines).toHaveBeenCalledTimes(2);
     expect((settingsResources.state('devices').data as { machines: { enabled: boolean }[] }).machines[0]?.enabled).toBe(true);
   });
@@ -205,10 +206,8 @@ describe('Settings installation guide', () => {
     await act(async () => resolveFirst({ machines: [machine] }));
     await waitFor(() => expect(localAccessMocks.machines).toHaveBeenCalledTimes(2));
     await act(async () => resolveSecond({ machines: [{ ...machine, enabled: true }] }));
-    const toggle = await screen.findByRole('switch', { name: /Allow access to this computer/ });
-    expect(toggle).toHaveProperty('checked', false);
-
-    expect(toggle).toHaveProperty('checked', false);
+    const toggle = await screen.findByRole('switch', { name: /Allow access to m1/ });
+    expect(toggle).toHaveProperty('checked', true);
   });
 
   it('opens the browser-owned PWA installation prompt', async () => {
@@ -243,7 +242,7 @@ describe('Settings installation guide', () => {
   });
 });
 
-it('shows connection instructions only after Connect a computer and returns to Devices', async () => {
+it('shows connection instructions only after Add computer and returns to Devices', async () => {
   window.history.replaceState({}, '', '/settings?section=devices');
   const user = userEvent.setup();
   render(<MemoryRouter><SettingsPage /></MemoryRouter>);
@@ -252,8 +251,13 @@ it('shows connection instructions only after Connect a computer and returns to D
   await user.click(screen.getByTestId('devices-connect'));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Device to install on' }), 'windows');
   expect(screen.getByTestId('installation-local-access-windows').textContent).toContain(window.location.origin);
+  expect(screen.getByRole('link', { name: 'Download Pop Agent Setup' }).getAttribute('href')).toBe(`${window.location.origin}/local-access-installer?platform=windows&arch=amd64`);
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Device to install on' }), 'macos');
+  expect(screen.getByTestId('installation-macos-arm64-download').hasAttribute('download')).toBe(true);
+  expect(screen.getByTestId('installation-local-access-unix').textContent).toContain(`${window.location.origin}/install-local-access.sh`);
   await user.selectOptions(screen.getByRole('combobox', { name: 'Device to install on' }), 'linux');
-  expect(screen.getByTestId('installation-local-access-unix').textContent).not.toContain('exit ');
+  expect(screen.getByTestId('devices-linux-setup').textContent).toContain(`login ${window.location.origin} --no-chat`);
+  expect(screen.queryByTestId('installation-local-access-unix')).toBeNull();
   expect(screen.queryByTestId('installation-local-access-windows')).toBeNull();
   await user.click(screen.getByTestId('settings-subscreen-back'));
   expect(screen.getByTestId('devices-connect')).toBeTruthy();
@@ -276,14 +280,15 @@ it.each([
   expect(screen.queryByTestId('pwa-install')).toBeNull();
 });
 
-it('requires confirmation to remove a computer and clears its selection after success', async () => {
+it('requires confirmation to remove a computer without changing chat routing', async () => {
   window.history.replaceState({}, '', '/settings?section=devices');
   window.localStorage.setItem('pop-agent.local-machine-selection-v2', 'machine-m1');
   localAccessMocks.machines.mockResolvedValue({ machines: [{ machineId: 'machine-m1', hostname: 'm1', platform: 'win32', enabled: true, connected: true }] });
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const user = userEvent.setup();
   render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-  await user.click(await screen.findByRole('button', { name: 'Remove computer' }));
+  await user.click(await screen.findByText('Computer details'));
+  await user.click(screen.getByRole('button', { name: 'Remove computer' }));
   expect(localAccessMocks.remove).not.toHaveBeenCalled();
   confirm.mockReturnValue(true);
   localAccessMocks.remove.mockRejectedValueOnce(new Error('offline'));
@@ -293,7 +298,7 @@ it('requires confirmation to remove a computer and clears its selection after su
   await user.click(screen.getByRole('button', { name: 'Remove computer' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove computer' })).toBeNull());
   expect(localAccessMocks.remove).toHaveBeenCalledWith('machine-m1');
-  expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
+  expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-m1');
   confirm.mockRestore();
 });
 
@@ -312,49 +317,49 @@ it('opens the connect guide from its address and closes it with the header Back 
   expect(screen.queryByTestId('settings-subscreen-back')).toBeNull();
 });
 
-it('returns from Connect a computer using the parent breadcrumb and clears it on navigation', async () => {
+it('returns from Add computer using the parent breadcrumb and clears it on navigation', async () => {
   window.history.replaceState({}, '', '/settings');
   const user = userEvent.setup();
   render(<MemoryRouter initialEntries={['/settings?section=devices']}><SettingsPage /></MemoryRouter>);
-  await user.click(await screen.findByRole('button', { name: 'Connect a computer' }));
+  await user.click(await screen.findByRole('button', { name: 'Add computer' }));
   const trail = screen.getByRole('navigation', { name: 'Settings navigation' });
-  expect(within(trail).getByText('Connect a computer').getAttribute('aria-current')).toBe('page');
+  expect(within(trail).getByText('Add computer').getAttribute('aria-current')).toBe('page');
   await user.click(within(trail).getByRole('button', { name: 'Devices' }));
   expect(screen.queryByTestId('settings-subscreen-back')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Connect a computer' }));
+  await user.click(screen.getByRole('button', { name: 'Add computer' }));
   await user.click(screen.getByTestId('settings-tab-appearance'));
-  expect(within(trail).queryByText('Connect a computer')).toBeNull();
+  expect(within(trail).queryByText('Add computer')).toBeNull();
 });
 
-it('switches this browser between computers without revoking another computer', async () => {
+it('shows each permission independently of presence or selection', async () => {
   window.history.replaceState({}, '', '/settings?section=devices');
-  window.localStorage.setItem('pop-agent.local-machine-selection-v2', 'machine-m1');
+  window.localStorage.setItem('pop-agent.local-machine-selection-v2', 'machine-m2');
   localAccessMocks.machines.mockResolvedValue({ machines: [
     { machineId: 'machine-m1', hostname: 'm1', platform: 'darwin', enabled: true, connected: true },
     { machineId: 'machine-m2', hostname: 'm2', platform: 'win32', enabled: true, connected: false },
   ] });
   const user = userEvent.setup();
   render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-  const first = await screen.findByTestId('local-access-machine-m1');
-  const second = screen.getByTestId('local-access-machine-m2');
+  const first = await screen.findByRole('switch', { name: 'Allow access to m1' });
+  const second = screen.getByRole('switch', { name: 'Allow access to m2' });
+  expect(first).toHaveProperty('checked', true);
+  expect(second).toHaveProperty('checked', true);
+  expect(within(second.closest('li')!).getByText('Offline')).toBeTruthy();
+  await user.click(second);
+  expect(localAccessMocks.setEnabled).toHaveBeenCalledExactlyOnceWith('machine-m2', false);
   expect(first).toHaveProperty('checked', true);
   expect(second).toHaveProperty('checked', false);
-  await user.click(second);
-  expect(localAccessMocks.setEnabled).toHaveBeenCalledExactlyOnceWith('machine-m2', true);
-  expect(first).toHaveProperty('checked', false);
-  expect(second).toHaveProperty('checked', true);
   expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-m2');
-  expect(screen.getByText('Using m2')).toBeTruthy();
 });
 
-it('keeps the previous selection on failed enable or disable and allows retry', async () => {
+it('keeps the previous permission on failed enable or disable and allows retry', async () => {
   window.history.replaceState({}, '', '/settings?section=devices');
   localAccessMocks.machines.mockResolvedValue({ machines: [
     { machineId: 'machine-m1', hostname: 'm1', platform: 'darwin', enabled: false, connected: true },
   ] });
   const user = userEvent.setup();
   render(<MemoryRouter><SettingsPage /></MemoryRouter>);
-  const toggle = await screen.findByRole('switch', { name: /Allow access to this computer/ });
+  const toggle = await screen.findByRole('switch', { name: /Allow access to m1/ });
   localAccessMocks.setEnabled.mockRejectedValueOnce(new Error('offline'));
   await user.click(toggle);
   await screen.findByRole('alert');
@@ -367,5 +372,5 @@ it('keeps the previous selection on failed enable or disable and allows retry', 
   await user.click(toggle);
   await screen.findByRole('alert');
   expect(toggle).toHaveProperty('checked', true);
-  expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBe('machine-m1');
+  expect(window.localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
 });

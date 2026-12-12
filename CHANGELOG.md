@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Separate the current device from PLA computers in Settings. Choose a computer per chat across clients without redirecting queued messages.
+
 - Create device-local themes in Settings → Appearance. Duplicate a theme, edit
   its light and dark colors with contrast feedback, or exchange palette JSON.
 

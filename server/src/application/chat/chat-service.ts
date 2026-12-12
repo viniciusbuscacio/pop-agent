@@ -21,6 +21,8 @@ const MAX_TITLE_LENGTH = 120;
 export interface ChatDeps {
   chats: ChatRepo;
   clock: Clock;
+  /** Checks the stable machine's persistent registration and access policy, not its connection. */
+  localAccessPolicy?: { enabled(machineId: string): boolean };
   /** True while archiving would hide work that is still running or waiting. */
   busy?: (chatId: string) => boolean;
   /** Removes a deleted chat's on-disk remains (JSONL, attachments). */
@@ -39,6 +41,13 @@ export class ChatArchiveBusyError extends Error {
   constructor() {
     super('Wait for the current answer to finish and clear queued messages before archiving.');
     this.name = 'ChatArchiveBusyError';
+  }
+}
+
+export class ChatLocalTargetUnavailableError extends Error {
+  constructor() {
+    super('Choose a registered computer with local access enabled.');
+    this.name = 'ChatLocalTargetUnavailableError';
   }
 }
 
@@ -75,6 +84,20 @@ export class ChatService {
 
   get(id: string): Chat | undefined {
     return this.deps.chats.get(id);
+  }
+
+  getLocalTarget(id: string): string | null | undefined {
+    return this.deps.chats.getLocalTarget(id);
+  }
+
+  setLocalTarget(id: string, machineId: string | null): string | null | undefined {
+    if (this.getLocalTarget(id) === undefined) return undefined;
+    if (machineId !== null && !this.deps.localAccessPolicy?.enabled(machineId)) {
+      throw new ChatLocalTargetUnavailableError();
+    }
+    this.deps.chats.setLocalTarget(id, machineId);
+    this.deps.sink?.emit({ kind: 'resources-changed', keys: [`chat:${id}`] });
+    return machineId;
   }
 
   rename(id: string, title: string): Chat | undefined {

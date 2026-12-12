@@ -83,7 +83,7 @@ describe('apiRequest', () => {
     );
     vi.stubGlobal('fetch', fetch);
 
-    await apiRequest('/chats/chat-1/messages', { method: 'POST', body: { text: 'hello' } });
+    await apiRequest('/chats/chat-1/messages', { method: 'POST', localConnection: 'machine-mac', body: { text: 'hello' } });
 
     expect((fetch.mock.calls[0]?.[1] as RequestInit).headers).toMatchObject({
       'x-pop-agent-local-connection': 'machine-mac',
@@ -103,7 +103,7 @@ describe('apiRequest', () => {
     expect((fetch.mock.calls[0]?.[1] as RequestInit).headers).not.toHaveProperty(
       'x-pop-agent-local-connection',
     );
-    expect(localStorage.getItem('pop-agent.local-connection')).toBeNull();
+
     expect(localStorage.getItem('pop-agent.local-machine-selection-v2')).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe('apiRequest', () => {
     vi.stubGlobal('fetch', fetch);
     const sleeps: number[] = [];
 
-    await apiRequest(path, { method, body: { text: 'hello' } }, {
+    await apiRequest(path, { method, localConnection: 'machine-windows', body: { text: 'hello' } }, {
       reconnectDelaysMs: [500],
       sleep: (milliseconds) => { sleeps.push(milliseconds); return Promise.resolve(); },
     });
@@ -143,7 +143,7 @@ describe('apiRequest', () => {
     vi.stubGlobal('fetch', fetch);
     const sleeps: number[] = [];
 
-    await expect(apiRequest('/chats/chat-1/messages', { method: 'POST', body: { text: 'hello' } }, {
+    await expect(apiRequest('/chats/chat-1/messages', { method: 'POST', localConnection: 'machine-windows', body: { text: 'hello' } }, {
       reconnectDelaysMs: [2_000, 3_000, 5_000],
       sleep: (milliseconds) => { sleeps.push(milliseconds); return Promise.resolve(); },
     })).rejects.toMatchObject({ code: 'local_connection_unavailable' });
@@ -159,7 +159,7 @@ describe('apiRequest', () => {
     const fetch = vi.fn(() => Promise.resolve(apiFailure('local_connection_unknown')));
     vi.stubGlobal('fetch', fetch);
 
-    await expect(apiRequest('/chats/chat-1/messages', { method: 'POST', body: { text: 'hello' } }, {
+    await expect(apiRequest('/chats/chat-1/messages', { method: 'POST', localConnection: 'machine-removed', body: { text: 'hello' } }, {
       reconnectDelaysMs: [1],
       sleep: () => Promise.resolve(),
     })).rejects.toMatchObject({ code: 'local_connection_unknown' });

@@ -1,8 +1,9 @@
+import { AppWindow, Globe, Laptop, Monitor, Plus, Smartphone } from 'lucide-react';
 import { useSettingsLoad } from '../ui/settings-sync';
 import { settingsResources } from '../services/settings-resources';
 import { SettingsSubscreenHeader, useSettingsDetail, useSettingsView } from './settings-breadcrumbs';
 import { useState, useSyncExternalStore } from 'react';
-import type { LocalMachineAccessDTO } from '@pop-agent/shared';
+import type { LocalMachineAccessDTO, LocalMachinesResponse } from '@pop-agent/shared';
 import { clientEnvironment } from '../services/api';
 import { t } from '../i18n';
 import {
@@ -11,11 +12,7 @@ import {
   subscribePwaInstall,
 } from '../services/pwa-install';
 import { localAccessService } from '../services/local-access';
-import {
-  selectLocalConnection,
-  selectedLocalConnection,
-} from '../services/local-connection-selection';
-import { Button, Card, LinkButton, Select, SwitchField } from '../ui/controls';
+import { Button, Card, LinkButton, Select, StatusNote, SwitchField } from '../ui/controls';
 
 const MAC_SETUP_COMMAND = [
   "pop_setup_dir=\"$(mktemp -d \"${TMPDIR:-/tmp}/pop-agent-setup.XXXXXX\")\" &&",
@@ -89,34 +86,9 @@ export function InstallationSection() {
             <h2 className="text-base font-semibold">{t('settings.installation.desktopTitle')}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t('settings.installation.desktopBody')}</p>
           </div>
-          {platform === 'windows' ? (
-            <LinkButton
-              href={`${origin}/local-access-installer?platform=windows&arch=amd64`}
-              download
-              variant="accent"
-              size="md"
-              className="self-start"
-              data-testid="installation-local-access-windows-download"
-            >
-              {t('settings.installation.localAccessDownloadWindows')}
-            </LinkButton>
-          ) : null}
+          <DesktopDownloads origin={origin} platform={platform} />
           {platform === 'macos' ? (
             <>
-              <div className="flex flex-wrap gap-2">
-                {(['arm64', 'amd64'] as const).map(arch => (
-                  <LinkButton
-                    key={arch}
-                    href={`${origin}/local-access-installer?platform=darwin&arch=${arch}`}
-                    download
-                    variant="accent"
-                    size="md"
-                    data-testid={`installation-macos-${arch}-download`}
-                  >
-                    {t(arch === 'arm64' ? 'settings.installation.macAppleDownload' : 'settings.installation.macIntelDownload')}
-                  </LinkButton>
-                ))}
-              </div>
               <p className="text-sm text-[var(--muted)]">{t('settings.installation.macSetupHint')}</p>
               <section className="flex min-w-0 flex-col gap-2">
                 <h3 className="text-sm font-medium">{t('settings.installation.macSetupBlockedTitle')}</h3>
@@ -150,10 +122,8 @@ export function InstallationSection() {
 
 /** Daily computer access management is separate from installing the app. */
 export function DevicesSection() {
-  const [removing, setRemoving] = useState<string>();
-  const [removeError, setRemoveError] = useState(false);
-  const [changingAccess, setChangingAccess] = useState(false);
-  const [accessError, setAccessError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<{ machineId: string; action: 'permission' | 'remove' }>();
   // The connect guide is a sub-screen kept in the URL, like a provider editor.
   const [view, setView] = useSettingsView();
   const connecting = view === 'connect';
@@ -165,104 +135,141 @@ export function DevicesSection() {
   });
   const origin = window.location.origin.replace(/\/$/, '');
   const [machines, setMachines] = useState<LocalMachineAccessDTO[]>([]);
-  const [selectedConnection, setSelectedConnection] = useState(selectedLocalConnection() ?? '');
+  // Only permission/removal need a verified snapshot, not the setup guide.
+  const machineState = useSettingsLoad('devices', () => localAccessService.machines(),
+    (response) => setMachines(response.machines), false);
+  const locked = !machineState.fresh || saving;
 
-  const machineState = useSettingsLoad('devices', () => localAccessService.machines(), (response) => {
-    setMachines(response.machines);
-    if (!settingsResources.state('devices').fresh) return;
-    const selectedId = selectedLocalConnection();
-    const selected = response.machines.find((machine) => machine.machineId === selectedId);
-    if (selectedId !== undefined && (!selected || !selected.enabled)) {
-      selectLocalConnection(undefined); setSelectedConnection('');
-    } else setSelectedConnection(selectedId ?? '');
-  });
-
-  async function setMachineEnabled(machineId: string, enabled: boolean): Promise<void> {
-    if (changingAccess) return;
-    setChangingAccess(true);
-    setAccessError(false);
-    try {
-      await localAccessService.setEnabled(machineId, enabled);
-      if (enabled) selectLocalConnection(machineId);
-      else if (selectedLocalConnection() === machineId) selectLocalConnection(undefined);
-      const selected = selectedLocalConnection() ?? '';
-      setSelectedConnection(selected);
-      if (enabled && selected !== machineId) setAccessError(true);
-      const current = settingsResources.state('devices').data as { machines: LocalMachineAccessDTO[] } | undefined;
-      settingsResources.accept('devices', { machines: (current?.machines ?? machines).map((machine) => machine.machineId === machineId ? { ...machine, enabled } : machine) });
-    } catch {
-      setAccessError(true);
-    } finally {
-      setChangingAccess(false);
+  function updateMachines(update: (list: LocalMachineAccessDTO[]) => LocalMachineAccessDTO[]): void {
+    // Do not turn invalidated presence into fresh data after a permission write.
+    const current = settingsResources.state('devices');
+    if (current.fresh && current.data) {
+      settingsResources.accept('devices', { machines: update((current.data as LocalMachinesResponse).machines) });
     }
   }
 
+  async function setMachineEnabled(machineId: string, enabled: boolean): Promise<void> {
+    if (locked) return;
+    setSaving(true);
+    setFailure(undefined);
+    try {
+      const result = await localAccessService.setEnabled(machineId, enabled);
+      updateMachines(list => list.map(machine => machine.machineId === machineId ? { ...machine, enabled: result.enabled } : machine));
+    } catch {
+      setFailure({ machineId, action: 'permission' });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function removeMachine(machine: LocalMachineAccessDTO): Promise<void> {
-    if (!window.confirm(t('settings.devices.removeConfirm', { name: machine.hostname }))) return;
-    setRemoving(machine.machineId);
-    setRemoveError(false);
+    if (locked || !window.confirm(t('settings.devices.removeConfirm', { name: machineName(machine) }))) return;
+    setSaving(true);
+    setFailure(undefined);
     try {
       await localAccessService.remove(machine.machineId);
-      settingsResources.accept('devices', { machines: machines.filter((entry) => entry.machineId !== machine.machineId) });
-      setMachines((current) => current.filter((entry) => entry.machineId !== machine.machineId));
-      if (selectedLocalConnection() === machine.machineId) {
-        selectLocalConnection(undefined);
-        setSelectedConnection('');
-      }
-    } catch { setRemoveError(true); }
-    finally { setRemoving(undefined); }
+      updateMachines(list => list.filter(entry => entry.machineId !== machine.machineId));
+    } catch {
+      setFailure({ machineId: machine.machineId, action: 'remove' });
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (connecting) return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <SettingsSubscreenHeader title={t('settings.devices.connect')} onBack={() => setConnecting(false)} />
+      <p className="break-words text-sm text-[var(--muted)]">{t('settings.devices.setupIntro', { origin })}</p>
       <PlatformChoice platform={platform} onChange={setPlatform} desktopOnly />
       <Card className="flex flex-col gap-3">
-        <LocalAccessInstallInstructions
-          origin={origin}
-          platform={platform === 'windows' ? 'windows' : 'macos'}
-        />
+        {isLocalAccessInstallPlatform(platform) ? <>
+          <p className="text-sm">{t('settings.devices.setupDesktop')}</p>
+          <DesktopDownloads origin={origin} platform={platform} />
+          <LocalAccessInstallInstructions origin={origin} platform={platform} />
+        </> : <>
+          <h3 className="text-sm font-medium">{t('settings.devices.setupLinuxTitle')}</h3>
+          <p className="text-sm text-[var(--muted)]">{t('settings.devices.setupLinux')}</p>
+          <CopyBlock value={`curl -fsSL ${origin}/install.sh | sh &&\n"$HOME/.local/bin/pop" login ${origin} --no-chat &&\n"$HOME/.local/bin/pop" local-access`} testId="devices-linux-setup" />
+        </>}
+        <p className="text-sm text-[var(--muted)]">{t('settings.devices.setupNext')}</p>
       </Card>
     </div>
   );
 
-  return <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-base font-semibold">{t('settings.installation.localAccessTitle')}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t('settings.devices.intro')}</p>
-        </div>
-        {machines.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">{t('settings.installation.localAccessNone')}</p>
-        ) : machines.map((machine) => (
-          <div key={machine.machineId} className="flex flex-col items-start gap-3 rounded-[var(--radius-control)] border border-[var(--border)] p-3">
-            <p className="text-sm font-medium">{machine.hostname}</p>
-            <div className="w-full"><SwitchField
-              id={`local-access-${machine.machineId}`}
-              testId={`local-access-${machine.machineId}`}
-              label={t('settings.installation.localAccessForMachine')}
-              hint={`${platformName(machine.platform)} — ${!machineState.fresh ? t('settings.sync.unconfirmed') : machine.connected
-                ? t('settings.installation.localAccessOnline')
-                : t('settings.installation.localAccessOffline')}`}
-              checked={machine.enabled && selectedConnection === machine.machineId}
-              disabled={removing !== undefined || changingAccess}
-              onChange={(enabled) => void setMachineEnabled(machine.machineId, enabled)}
-            /></div>
-            <Button type="button" size="md" variant="danger" disabled={removing !== undefined || changingAccess}
-              onClick={() => void removeMachine(machine)}>{t('settings.devices.remove')}</Button>
-          </div>
-        ))}
-        <p role="status" className="text-sm text-[var(--muted)]">{selectedConnection
-          ? t('settings.devices.usingComputer', { name: machines.find((machine) => machine.machineId === selectedConnection)?.hostname ?? selectedConnection })
-          : t('settings.installation.localAccessServerOnly')}</p>
-        {accessError ? <p role="alert" className="text-sm text-[var(--danger)]">{t('settings.devices.accessFailed')}</p> : null}
-        {removeError ? <p role="alert" className="text-sm text-[var(--danger)]">{t('settings.devices.removeFailed')}</p> : null}
-        <div><Button type="button" data-testid="devices-connect" onClick={() => setConnecting(true)}>
-          {t('settings.devices.connect')}
-        </Button></div>
-      </Card>
+  return <div className="flex min-w-0 flex-col gap-4">
+    <CurrentClient />
+    <Card className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="text-base font-semibold">{t('settings.devices.computers')}</h2>
+        <Button type="button" data-testid="devices-connect" onClick={() => setConnecting(true)}>
+          <Plus aria-hidden="true" size={16} />{t('settings.devices.connect')}
+        </Button>
+      </div>
+      <p className="text-sm text-[var(--muted)]">{t('settings.devices.intro')}</p>
+      {machines.length > 0 ? <ul className="divide-y divide-[var(--border)]">{machines.map(machine => (
+        <MachineRow key={machine.machineId} machine={machine} fresh={machineState.fresh} locked={locked}
+          failure={failure?.machineId === machine.machineId ? failure.action : undefined}
+          onPermission={(enabled) => void setMachineEnabled(machine.machineId, enabled)} onRemove={() => void removeMachine(machine)} />
+      ))}</ul> : machineState.fresh ? <p className="text-sm">{t('settings.installation.localAccessNone')}</p> : null}
+    </Card>
   </div>;
+}
+
+function MachineRow({ machine, fresh, locked, failure, onPermission, onRemove }: {
+  machine: LocalMachineAccessDTO; fresh: boolean; locked: boolean; failure: 'permission' | 'remove' | undefined;
+  onPermission: (enabled: boolean) => void; onRemove: () => void;
+}) {
+  const name = machineName(machine);
+  return <li className="flex min-w-0 flex-col gap-3 py-4 first:pt-0 last:pb-0 [overflow-wrap:anywhere]">
+    <div className="flex items-center gap-3">
+      <Laptop aria-hidden="true" size={20} className="shrink-0 text-[var(--muted)]" />
+      <div className="min-w-0">
+        <h3 className="break-words text-base font-semibold">{name}</h3>
+        <p className="text-sm text-[var(--muted)]">{!fresh ? t('settings.sync.unconfirmed') : t(machine.connected
+          ? 'settings.installation.localAccessOnline' : 'settings.installation.localAccessOffline')}</p>
+      </div>
+    </div>
+    <SwitchField
+      id={`local-access-${machine.machineId}`} testId={`local-access-${machine.machineId}`}
+      label={t('settings.devices.allow', { name })}
+      checked={machine.enabled} disabled={locked}
+      onChange={onPermission}
+    />
+    {failure === 'permission' ? <StatusNote failed>{t('settings.devices.accessFailed')}</StatusNote> : null}
+    <details>
+      <summary className="cursor-pointer py-1 text-sm font-medium" aria-label={t('settings.devices.detailsFor', { name })}>
+        {t('settings.devices.details')}
+      </summary>
+      <dl className="my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        <dt className="text-[var(--muted)]">{t('settings.devices.system')}</dt><dd>{platformName(machine.platform)}</dd>
+        {machine.arch ? <><dt className="text-[var(--muted)]">{t('settings.devices.arch')}</dt><dd className="break-words">{machine.arch}</dd></> : null}
+        {machine.clientVersion ? <><dt className="text-[var(--muted)]">{t('settings.devices.version')}</dt><dd className="break-words">{machine.clientVersion}</dd></> : null}
+        <dt className="text-[var(--muted)]">{t('settings.devices.machineId')}</dt><dd className="break-all font-mono">{machine.machineId}</dd>
+      </dl>
+      <Button type="button" variant="danger" disabled={locked}
+        onClick={onRemove}>{t('settings.devices.remove')}</Button>
+      {failure === 'remove' ? <StatusNote failed>{t('settings.devices.removeFailed')}</StatusNote> : null}
+    </details>
+  </li>;
+}
+
+function CurrentClient() {
+  const client = clientEnvironment();
+  const mobile = client.platform === 'ios' || client.platform === 'android';
+  const Icon = mobile ? Smartphone : client.kind === 'web' ? Globe : client.kind === 'desktop' ? Monitor : AppWindow;
+  return <Card className="flex items-start gap-3">
+    <Icon size={20} aria-hidden="true" className="shrink-0 text-[var(--muted)]" />
+    <div className="min-w-0">
+      <h2 className="text-base font-semibold">{t('settings.devices.currentClient')}</h2>
+      {client.deviceLabel !== 'This device' && <p className="mt-1 font-medium">{client.deviceLabel}</p>}
+      <p className="mt-1 text-sm">{client.appLabel}{client.platform ? ` · ${platformName(client.platform)}` : ''}</p>
+      <p className="mt-1 text-sm text-[var(--muted)]">{t('settings.devices.currentHint')}</p>
+    </div>
+  </Card>;
+}
+
+function machineName(machine: LocalMachineAccessDTO): string {
+  return machine.hostname.trim() || t('settings.devices.unnamed');
 }
 
 type InstallPlatform = 'windows' | 'macos' | 'linux' | 'ios' | 'android';
@@ -285,6 +292,29 @@ function localAccessInstallCommand(origin: string, platform: LocalAccessInstallP
   return platform === 'windows'
     ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm '${origin}/install-local-access.ps1' | iex"`
     : `tmp="$(mktemp)"\ncurl -fsSL ${origin}/install-local-access.sh -o "$tmp" && bash "$tmp"; rm -f "$tmp"`;
+}
+
+function DesktopDownloads({ origin, platform }: { origin: string; platform: LocalAccessInstallPlatform }) {
+  return platform === 'windows' ? (
+    <LinkButton
+      href={`${origin}/local-access-installer?platform=windows&arch=amd64`}
+      download variant="accent" size="md" className="self-start"
+      data-testid="installation-local-access-windows-download"
+    >
+      {t('settings.installation.localAccessDownloadWindows')}
+    </LinkButton>
+  ) : (
+    <div className="flex flex-wrap gap-2">
+      {(['arm64', 'amd64'] as const).map(arch => (
+        <LinkButton
+          key={arch} href={`${origin}/local-access-installer?platform=darwin&arch=${arch}`}
+          download variant="accent" size="md" data-testid={`installation-macos-${arch}-download`}
+        >
+          {t(arch === 'arm64' ? 'settings.installation.macAppleDownload' : 'settings.installation.macIntelDownload')}
+        </LinkButton>
+      ))}
+    </div>
+  );
 }
 
 function LocalAccessInstallInstructions({ origin, platform }: {
@@ -317,10 +347,12 @@ function PlatformChoice({ platform, onChange, desktopOnly = false }: {
 }
 
 function platformName(platform: string): string {
-  if (platform === 'darwin') return 'Mac';
-  if (platform === 'win32') return 'Windows PC';
-  if (platform === 'linux') return 'Linux computer';
-  return 'Computer';
+  if (platform === 'darwin' || platform === 'macos') return 'macOS';
+  if (platform === 'win32' || platform === 'windows') return 'Windows';
+  if (platform === 'linux') return 'Linux';
+  if (platform === 'ios') return 'iOS / iPadOS';
+  if (platform === 'android') return 'Android';
+  return t('settings.devices.unknownSystem');
 }
 
 function CopyBlock({ value, testId }: { value: string; testId: string }) {
