@@ -44,8 +44,9 @@ and panels, and for text on the accent. The document canvas stays white in
 every theme. The browser `theme-color` follows the canvas of the active theme.
 
 Carvão & Índigo (`charcoal-indigo`) uses a charcoal app canvas (`#181819`),
-assistant reply surface (`#1f1f20`), selected row (`#262627`) and input
-(`#323232`) in dark mode. Owner bubbles use white text on `#4d4de7` in both
+selected row (`#262627`) and input
+(`#323232`) in dark mode. Assistant prose sits directly on the canvas in both modes.
+Owner bubbles use white text on `#4d4de7` in both
 modes; the general accent stays readable on panels and the canvas. The light
 companion follows the same contrast rules. Other themes keep their existing
 message and selection styling.

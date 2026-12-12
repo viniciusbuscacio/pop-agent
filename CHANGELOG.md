@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Remove the tinted background behind assistant replies in Carvão & Índigo.
+
 ## 0.4.40 — 2026-12-12
 
 - Remove the chat computer picker. Turn on access in Settings → Devices to

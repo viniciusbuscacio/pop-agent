@@ -70,11 +70,6 @@ input[type='search']::-webkit-search-cancel-button:hover {
   color: var(--accent);
 }
 
-/* Other themes keep assistant prose on the canvas and translucent row selection. */
-[data-palette='charcoal-indigo'] .assistant-reply {
-  background-color: var(--panel-bg);
-}
-
 [data-palette='charcoal-indigo'] .selected-chat {
   background-color: var(--panel-hover);
 }
