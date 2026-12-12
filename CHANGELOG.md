@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.37 — 2026-12-12
 
 - Pair incoming A2A agents with individual names and keys. Incoming chats show
   the verified pairing name, and each key can access only that peer’s tasks and
