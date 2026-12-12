@@ -10,23 +10,7 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <title>Pop Agent</title>
-    <script>
-      // Applied before the first paint: reading the stored theme from React
-      // would flash the wrong colours on every load.
-      (function () {
-        try {
-          var stored = localStorage.getItem('pop-agent.theme') || 'system';
-          var dark =
-            stored === 'dark' ||
-            (stored === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
-          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-          var palette = localStorage.getItem('pop-agent.palette') || 'pop';
-          document.documentElement.dataset.palette = /^(pop|graphite|clay|midnight|forest|charcoal-indigo)$/.test(palette) ? palette : 'pop';
-        } catch (error) {
-          document.documentElement.dataset.theme = 'dark';
-        }
-      })();
-    </script>
+    <!-- device-theme-bootstrap -->
   </head>
   <body>
     <div id="root"></div>

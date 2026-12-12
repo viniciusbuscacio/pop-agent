@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build as bundle } from 'esbuild';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
@@ -23,6 +24,19 @@ export default defineConfig({
     __POP_AGENT_VERSION__: JSON.stringify(popAgentVersion),
   },
   plugins: [
+    {
+      name: 'device-theme-first-paint',
+      async transformIndexHtml(html) {
+        // The blocking head script uses the same storage and validation path as
+        // Settings, including on an offline PWA reload. No second JSON parser.
+        const script = await bundle({
+          stdin: { contents: `import { readDevice, applyTheme } from './src/store/theme-device';
+            const { choice, palette, saved } = readDevice(); applyTheme(choice, palette, saved);`, resolveDir: join(root, 'web') },
+          bundle: true, write: false, minify: true, format: 'iife', loader: { '.css': 'text' },
+        });
+        return html.replace('<!-- device-theme-bootstrap -->', () => `<script>${script.outputFiles[0]!.text}</script>`);
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({

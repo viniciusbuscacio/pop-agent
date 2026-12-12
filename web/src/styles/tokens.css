@@ -344,3 +344,9 @@
   --accent: #4d4de7;
   --accent-fg: #ffffff;
 }
+
+/* Local palettes may tune owner bubbles independently of links. */
+[data-custom-palette] .user-bubble {
+  --accent: var(--bubble-bg);
+  --accent-fg: var(--bubble-fg);
+}

@@ -9,6 +9,7 @@ beforeEach(() => {
   sessionStorage.clear();
   document.documentElement.dataset['theme'] = 'dark';
   delete document.documentElement.dataset['palette'];
+  delete document.documentElement.dataset['customPalette'];
 });
 
 describe('appearance report', () => {
@@ -28,6 +29,16 @@ describe('appearance report', () => {
     const appearance = currentAppearance();
     expect(appearance).toMatchObject({ theme: 'charcoal-indigo', mode: 'dark', choice: 'dark' });
     expect(parseAppearance(formatAppearance(appearance!))).toEqual(appearance);
+  });
+
+  it('reports a generic custom identity without changing the target or offering it as a command', () => {
+    const target = tabId();
+    document.documentElement.dataset['customPalette'] = 'true';
+    document.documentElement.dataset['palette'] = 'clay';
+    const header = formatAppearance(currentAppearance()!);
+    expect(header).toBe(`custom;dark;system;${target}`);
+    expect(parseAppearance(header)).toEqual(currentAppearance());
+    expect(APPEARANCE_THEMES).not.toContain('custom');
   });
 
   it('defaults to Pop following the system', () => {

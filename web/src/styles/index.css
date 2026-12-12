@@ -79,7 +79,8 @@ input[type='search']::-webkit-search-cancel-button:hover {
   background-color: var(--panel-hover);
 }
 
-[data-palette='charcoal-indigo'] .user-bubble :focus-visible {
+[data-palette='charcoal-indigo'] .user-bubble :focus-visible,
+[data-custom-palette] .user-bubble :focus-visible {
   outline-color: var(--accent-fg);
 }
 

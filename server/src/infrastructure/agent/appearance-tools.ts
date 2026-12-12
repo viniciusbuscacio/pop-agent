@@ -42,7 +42,11 @@ export function buildAppearanceTools(defineTool: DefineTool, api: AppearanceTool
       `theme (${THEMES.join(', ')}) and the mode (${MODES.join(', ')}). Call it with ` +
       'no arguments to read the current appearance. Each device keeps its own; only that device changes. ' +
       'Use it when the user asks which theme they are using or asks to change the theme, the colours, ' +
-      'or light/dark mode.',
+      'or light/dark mode. For a new palette (including from a screenshot), give the owner JSON to paste in Settings → Appearance → Import JSON. ' +
+      'Format: {"name":"My theme","base":"pop","light":{},"dark":{"bubble-bg":"#4845bc","bubble-fg":"#ffffff"}}. ' +
+      'Use any listed built-in base. Both maps may override bg, panel-bg, panel-hover, input-bg, screen-fg, key-fg-dim, muted, titlebar-fg, ' +
+      'accent, accent-hover, accent-fg, bubble-bg, bubble-fg, border, notice-bg, notice-border, danger, success or switch-thumb-on with #RRGGBB. ' +
+      'Omitted colors inherit; the device previews and checks contrast. Do not pass custom palettes to this tool.',
     promptSnippet: 'set_appearance(theme?, mode?) — read or change the theme and light/dark mode on the user\'s device',
     parameters: Type.Object({
       theme: Type.Optional(Type.Union(THEMES.map((theme) => Type.Literal(theme)))),

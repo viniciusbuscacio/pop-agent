@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Create device-local themes in Settings → Appearance. Duplicate a theme, edit
+  its light and dark colors with contrast feedback, or exchange palette JSON.
+
 ## 0.4.38 — 2026-12-12
 
 Complete build with CLI and Desktop 0.2.110. Since the last published release, incoming A2A peers must be paired individually after upgrading.

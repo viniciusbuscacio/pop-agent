@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import html from '../../index.html?raw';
+import { LIBRARY_KEY, readDevice } from './theme-device';
+import { colorKeys, type Palette } from './custom-palettes';
 import { applyTheme, PALETTES, useThemeStore } from './theme';
 
 beforeEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset['palette'];
-  useThemeStore.setState({ choice: 'system', palette: 'pop' });
+  useThemeStore.setState({ choice: 'system', palette: 'pop', saved: [] });
 });
 
 describe('theme', () => {
@@ -49,14 +49,55 @@ describe('theme', () => {
   });
 
   it('applies each known stored theme before first paint and falls back for unknown IDs', () => {
-    const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
-    if (!script) throw new Error('Missing first-paint script');
     for (const id of [...PALETTES.map((entry) => entry.id), 'unknown']) {
       localStorage.setItem('pop-agent.theme', 'dark');
       localStorage.setItem('pop-agent.palette', id);
-      runInNewContext(script, { document, localStorage });
+      const init = readDevice();
+      applyTheme(init.choice, init.palette, init.saved);
       expect(document.documentElement.dataset['palette']).toBe(id === 'unknown' ? 'pop' : id);
     }
+  });
+
+  it('restores a saved theme, resolves System and clears every override on a built-in switch', () => {
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    let light = false;
+    const mock = vi.spyOn(window, 'matchMedia').mockImplementation(() => ({ ...media, matches: light }) as MediaQueryList);
+    try {
+      const store = useThemeStore.getState();
+      const draft: Palette = { name: 'Private', base: 'graphite', dark: { bg: '#141414' }, light: { bg: '#fdfdfd' } };
+      const id = store.save(draft);
+      const init = readDevice();
+      expect(init).toMatchObject({ palette: id, saved: [{ id, palette: draft }], choice: 'system' });
+      const root = document.documentElement;
+      applyTheme('dark');
+      applyTheme(init.choice, init.palette, init.saved);
+      expect(root.dataset['customPalette']).toBe('true');
+      expect(root.style.getPropertyValue('--bg')).toBe('#141414');
+      light = true;
+      store.refresh();
+      expect(root.style.getPropertyValue('--bg')).toBe('#fdfdfd');
+      expect(useThemeStore.getState().mode).toBe('light');
+      store.setChoice('dark');
+      expect(root.style.getPropertyValue('--bg')).toBe('#141414');
+      store.setPalette('clay');
+      expect(root.dataset['palette']).toBe('clay');
+      expect(root.dataset['customPalette']).toBeUndefined();
+      expect(colorKeys.every((key) => !root.style.getPropertyValue(`--${key}`))).toBe(true);
+      expect(readDevice().saved).toHaveLength(1);
+    } finally { mock.mockRestore(); }
+  });
+
+  it('falls back for missing, malformed, unsafe or unreadable local palettes', () => {
+    const id = 'custom-00000000000000000000000000000000';
+    localStorage.setItem('pop-agent.palette', id);
+    for (const map of [{ accent: 'url(example)' }, { 'screen-fg': '#181819' }, { 'shadow-menu': '#123456' }]) {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify([{ id, palette: { name: 'X', base: 'charcoal-indigo', dark: map, light: {} } }]));
+      expect(readDevice()).toMatchObject({ palette: 'pop', saved: [] });
+    }
+    localStorage.setItem(LIBRARY_KEY, '{');
+    expect(readDevice()).toMatchObject({ palette: 'pop', saved: [] });
+    localStorage.removeItem(LIBRARY_KEY);
+    expect(readDevice().palette).toBe('pop');
   });
 
   it('falls back to the default for a theme this version does not know', async () => {

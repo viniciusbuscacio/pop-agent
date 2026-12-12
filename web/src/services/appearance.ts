@@ -26,7 +26,7 @@ export function tabId(): string {
 /** Read from the document, which is what is actually on screen. */
 export function currentAppearance(): ClientAppearance | undefined {
   if (typeof document === 'undefined') return undefined;
-  const { theme: mode, palette } = document.documentElement.dataset;
+  const { theme: mode, palette, customPalette } = document.documentElement.dataset;
   if (mode !== 'light' && mode !== 'dark') return undefined;
   let choice: AppearanceMode = 'system';
   try {
@@ -36,5 +36,5 @@ export function currentAppearance(): ClientAppearance | undefined {
     // Without storage the choice is whatever the session started with.
   }
   const theme = APPEARANCE_THEMES.includes(palette as AppearanceTheme) ? (palette as AppearanceTheme) : 'pop';
-  return { theme, mode, choice, target: tabId() };
+  return { theme: customPalette === 'true' ? 'custom' : theme, mode, choice, target: tabId() };
 }

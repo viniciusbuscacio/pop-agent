@@ -3,7 +3,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { applyFontSize, useFontStore } from './store/font';
-import { applyTheme, PALETTES, useThemeStore } from './store/theme';
+import { PALETTES, useThemeStore } from './store/theme';
+import { SYSTEM_QUERY } from './store/theme-device';
 import { tabId } from './services/appearance';
 import { eventStream } from './services/events';
 import type { AppearanceChangeEvent, VoiceCallMicrophoneEvent } from '@pop-agent/shared';
@@ -15,7 +16,10 @@ clearHardRefreshMarker();
 
 // index.html already set the theme before the first paint; this keeps the
 // store and the document in step once React takes over.
-applyTheme(useThemeStore.getState().choice, useThemeStore.getState().palette);
+useThemeStore.getState().refresh();
+window.matchMedia?.(SYSTEM_QUERY).addEventListener('change', () => {
+  if (useThemeStore.getState().choice === 'system') useThemeStore.getState().refresh();
+});
 applyFontSize(useFontStore.getState().choice);
 
 // The agent can change the theme or the mode on the device it is being talked

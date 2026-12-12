@@ -46,6 +46,17 @@ describe('ClientAppearanceRegistry', () => {
     expect(events).toEqual([{ kind: 'appearance-change', target: PHONE.target, theme: 'charcoal-indigo' }]);
   });
 
+  it('retains the custom report on a targeted mode change but never selects a custom ID', () => {
+    registry.note(CHAT, { ...PHONE, theme: 'custom' });
+    expect(registry.change(CHAT, { theme: 'custom' })).toEqual({ ok: false, reason: 'unknown_theme' });
+    expect(registry.change(CHAT, { mode: 'light' })).toEqual({ ok: true, theme: 'custom', choice: 'light' });
+    expect(registry.change(CHAT, { theme: 'forest' })).toEqual({ ok: true, theme: 'forest', choice: 'light' });
+    expect(events).toEqual([
+      { kind: 'appearance-change', target: PHONE.target, mode: 'light' },
+      { kind: 'appearance-change', target: PHONE.target, theme: 'forest' },
+    ]);
+  });
+
   it('refuses a theme that does not exist', () => {
     registry.note(CHAT, PHONE);
     expect(registry.change(CHAT, { theme: 'neon' })).toEqual({ ok: false, reason: 'unknown_theme' });

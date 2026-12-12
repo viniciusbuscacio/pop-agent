@@ -15,7 +15,8 @@ export const APPEARANCE_MODES = ['system', 'light', 'dark'] as const;
 export type AppearanceMode = (typeof APPEARANCE_MODES)[number];
 
 export interface ClientAppearance {
-  theme: AppearanceTheme;
+  /** Local palettes report only a generic identity, never their name or colors. */
+  theme: AppearanceTheme | 'custom';
   /** What is on screen. */
   mode: 'light' | 'dark';
   /** What the owner chose; `system` resolves to `mode`. */
@@ -54,8 +55,8 @@ export function parseAppearance(value: string | undefined): ClientAppearance | u
   if (value === undefined || value.length > 120) return undefined;
   const [theme, mode, choice, target, ...rest] = value.split(';');
   if (rest.length > 0 || target === undefined || !TARGET.test(target)) return undefined;
-  if (!APPEARANCE_THEMES.includes(theme as AppearanceTheme)) return undefined;
+  if (theme !== 'custom' && !APPEARANCE_THEMES.includes(theme as AppearanceTheme)) return undefined;
   if (mode !== 'light' && mode !== 'dark') return undefined;
   if (!APPEARANCE_MODES.includes(choice as AppearanceMode)) return undefined;
-  return { theme: theme as AppearanceTheme, mode, choice: choice as AppearanceMode, target };
+  return { theme: theme as ClientAppearance['theme'], mode, choice: choice as AppearanceMode, target };
 }

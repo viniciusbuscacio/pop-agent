@@ -50,6 +50,45 @@ modes; the general accent stays readable on panels and the canvas. The light
 companion follows the same contrast rules. Other themes keep their existing
 message and selection styling.
 
+### Custom themes on this device
+
+In Settings → Appearance, select a theme and use **Duplicate & edit** to make
+an independent named copy. Edit either mode in the isolated preview; Cancel
+leaves the app and device storage unchanged. **Save and apply** selects the
+copy; a saved theme can be selected again, renamed, edited or deleted. Deleting
+the active copy returns to Pop without changing mode. Switching to a built-in
+removes every custom override but retains the saved copies. System mode follows
+OS changes and resolves the appropriate map, including before first paint.
+
+**Export JSON** shows a portable object for copying; **Import JSON** accepts
+that same object and opens a draft, not an immediate change. An agent can
+suggest a palette from a screenshot by returning this JSON to the owner:
+
+```json
+{
+  "name": "Evening",
+  "base": "charcoal-indigo",
+  "light": {},
+  "dark": { "bg": "#161618", "bubble-bg": "#4845bc", "bubble-fg": "#ffffff" }
+}
+```
+
+`base` is a built-in ID; missing colors inherit from that base. Both maps are
+required. Allowed keys: `bg`, `panel-bg`, `panel-hover`, `input-bg`, `screen-fg`,
+`key-fg-dim`, `muted`, `titlebar-fg`, `accent`, `accent-hover`, `accent-fg`,
+`bubble-bg`, `bubble-fg`, `border`, `notice-bg`, `notice-border`, `danger`,
+`success`, `switch-thumb-on`. Values are opaque `#RRGGBB` literals only; never
+import CSS, URLs, property names outside the list, or local IDs. The preview
+identifies a failing contrast pair, mode, measured ratio and floor. Both modes
+must pass before saving, including 4.5:1 for owner bubble text. Import and
+storage reads are bounded and validated. Broken or missing saved selections
+fall back to Pop. Names, IDs and color maps remain in browser storage and are
+not included in requests. The appearance report uses only `custom`; it is not
+a selectable theme for `set_appearance`. A targeted built-in change still
+works, and a mode-only request retains the custom theme.
+
+### Appearance reporting
+
 The agent knows and can change appearance per device. The web app, the
 installed app and Desktop report their theme, on-screen mode and mode choice
 with each request (`x-pop-agent-appearance`), validated against the known

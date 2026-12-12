@@ -1,102 +1,68 @@
 import { create } from 'zustand';
+import { contrastIssue, MAX_PALETTES, validatePalette, type CustomId, type Mode, type Palette, type SavedPalette } from './custom-palettes';
+import { applyTheme, LIBRARY_KEY, PALETTE_KEY, readDevice, resolve, THEME_KEY, type PaletteChoice, type ThemeChoice } from './theme-device';
 
-/**
- * Appearance is a property of the device, not of the account (docs/specs/Spec-Pop-General.md §14): it
- * never travels to the server, so the phone can be dark while the desktop is
- * light. The same values are read by the inline script in index.html before
- * the first paint.
- *
- * Two independent choices: the mode (light, dark, or whatever the system
- * says) and the theme, a family of colours that has both a light and a dark
- * map. "System" therefore keeps working whichever theme is chosen.
- */
-
-export type ThemeChoice = 'system' | 'light' | 'dark';
-
-/** The themes, in the order Settings offers them. The first is the default. */
-export const PALETTES = [
-  { id: 'pop', name: 'Pop' },
-  { id: 'graphite', name: 'Graphite' },
-  { id: 'clay', name: 'Clay' },
-  { id: 'midnight', name: 'Midnight' },
-  { id: 'forest', name: 'Forest' },
-  { id: 'charcoal-indigo', name: 'Carvão & Índigo' },
-] as const;
-
-export type PaletteChoice = (typeof PALETTES)[number]['id'];
-
-const STORAGE_KEY = 'pop-agent.theme';
-const PALETTE_KEY = 'pop-agent.palette';
-
-function storedChoice(): ThemeChoice {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
-  } catch {
-    return 'system';
-  }
-}
-
-function storedPalette(): PaletteChoice {
-  try {
-    const value = localStorage.getItem(PALETTE_KEY);
-    // A theme this version does not know (an older or newer build wrote it)
-    // is not an error: the default is.
-    return PALETTES.find((entry) => entry.id === value)?.id ?? 'pop';
-  } catch {
-    return 'pop';
-  }
-}
-
-function prefersLight(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-color-scheme: light)').matches
-    : false;
-}
-
-function resolve(choice: ThemeChoice): 'light' | 'dark' {
-  return choice === 'dark' || (choice === 'system' && !prefersLight()) ? 'dark' : 'light';
-}
-
-export function applyTheme(choice: ThemeChoice, palette: PaletteChoice = 'pop'): void {
-  const root = document.documentElement;
-  root.dataset['theme'] = resolve(choice);
-  root.dataset['palette'] = palette;
-  // The browser and the phone's status bar take their colour from this tag;
-  // it follows the canvas so the app does not sit under a strip of another colour.
-  const canvas = getComputedStyle(root).getPropertyValue('--bg').trim();
-  if (canvas.length > 0) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
-}
+export { PALETTES } from './custom-palettes';
+export { applyTheme, type PaletteChoice, type ThemeChoice } from './theme-device';
 
 interface ThemeState {
   choice: ThemeChoice;
   palette: PaletteChoice;
-  /** The mode actually on screen, for previews that must match it. */
-  mode: 'light' | 'dark';
+  saved: SavedPalette[];
+  mode: Mode;
+  refresh: () => void;
   setChoice: (choice: ThemeChoice) => void;
   setPalette: (palette: PaletteChoice) => void;
+  save: (draft: Palette, id?: CustomId) => CustomId;
+  remove: (id: CustomId) => void;
 }
 
 function remember(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // A device that refuses storage still gets the choice for this session.
-  }
+  try { localStorage.setItem(key, value); } catch { /* Session preference still works. */ }
+}
+
+function newId(): CustomId {
+  // getRandomValues also works for a self-hosted page on an HTTP LAN address.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `custom-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
-  choice: storedChoice(),
-  palette: storedPalette(),
-  mode: resolve(storedChoice()),
+  ...readDevice(),
+  refresh: () => {
+    const { choice, palette, saved } = get();
+    applyTheme(choice, palette, saved);
+    set({ mode: resolve(choice) });
+  },
   setChoice: (choice) => {
-    remember(STORAGE_KEY, choice);
-    applyTheme(choice, get().palette);
+    remember(THEME_KEY, choice);
+    applyTheme(choice, get().palette, get().saved);
     set({ choice, mode: resolve(choice) });
   },
   setPalette: (palette) => {
     remember(PALETTE_KEY, palette);
-    applyTheme(get().choice, palette);
+    applyTheme(get().choice, palette, get().saved);
     set({ palette });
+  },
+  save: (draft, id) => {
+    const palette = validatePalette(draft);
+    const issue = contrastIssue(palette);
+    if (issue) throw Error(issue);
+    // Re-read before mutation: another tab may have edited this device's library.
+    const current = readDevice().saved;
+    if (id && !current.some((entry) => entry.id === id)) throw Error('Theme no longer exists.');
+    if (!id && current.length >= MAX_PALETTES) throw Error(`This device already has ${MAX_PALETTES} custom themes.`);
+    const key = id ?? newId();
+    const saved = id ? current.map((entry) => entry.id === id ? { id: key, palette } : entry) : [...current, { id: key, palette }];
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(saved));
+    set({ saved });
+    get().setPalette(key);
+    return key;
+  },
+  remove: (id) => {
+    const saved = readDevice().saved.filter((entry) => entry.id !== id);
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(saved));
+    set({ saved });
+    if (get().palette === id) get().setPalette('pop');
   },
 }));
