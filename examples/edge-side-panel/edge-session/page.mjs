@@ -1,8 +1,8 @@
 /* global document, location, innerWidth, innerHeight, getComputedStyle, NodeFilter, performance, window */
 // Serialized functions run only in the selected main frame's CDP isolated world.
 // No input is interpolated into source. The returned object lives only as a CDP handle.
-export function snapshot(expectedUrl) {
-  if (location.href !== expectedUrl || document.visibilityState !== 'visible' || !document.body) throw Error();
+export function snapshot(expectedUrl, background = false) {
+  if (location.href !== expectedUrl || document.visibilityState !== (background ? 'hidden' : 'visible') || !document.body) throw Error();
   function hit(el, rect) {
     const l = Math.max(0, rect.left), r = Math.min(innerWidth, rect.right);
     const t = Math.max(0, rect.top), b = Math.min(innerHeight, rect.bottom);
@@ -50,17 +50,17 @@ export function snapshot(expectedUrl) {
       }
     }
   }
-  return { doc: document, url: location.href, describe, nodes, view: { text: chunks.join(' '), elements } };
+  return { background, doc: document, url: location.href, describe, nodes, view: { text: chunks.join(' '), elements } };
 }
 export function summary() { return this.view; }
 export function scrollPage(direction) {
-  if (this.doc !== document || this.url !== location.href || document.visibilityState !== 'visible' || !['up','down'].includes(direction)) throw Error();
+  if (this.doc !== document || this.url !== location.href || document.visibilityState !== (this.background ? 'hidden' : 'visible') || !['up','down'].includes(direction)) throw Error();
   window.scrollBy({ top: Math.min(1200, innerHeight) * (direction === 'up' ? -1 : 1), behavior: 'instant' });
   return true;
 }
 export function act(index, verb, text) {
   const item = this.nodes[index];
-  if (!item || this.doc !== document || this.url !== location.href || document.visibilityState !== 'visible') throw Error();
+  if (!item || this.doc !== document || this.url !== location.href || document.visibilityState !== (this.background ? 'hidden' : 'visible')) throw Error();
   const el = item.el;
   const check = () => {
     const desc = this.describe(el);
@@ -68,7 +68,10 @@ export function act(index, verb, text) {
     return desc;
   };
   const desc = check();
-  if (verb === 'click') el.click();
+  if (verb === 'click') {
+    if (this.background && (el.target && el.target !== '_self' || el.formTarget && el.formTarget !== '_self' || el.form?.target && el.form.target !== '_self' || document.querySelector('base[target]'))) throw Error();
+    el.click();
+  }
   else if (verb === 'type' && desc.writable) {
     el.focus({ preventScroll: true }); // focus handlers may detach or redirect
     check();

@@ -1,7 +1,7 @@
 import { isId, token, problem } from './ipc.mjs';
 import { snapshot, summary, act, scrollPage } from './page.mjs';
 
-const verbs = { status: 1, pause: 1, resume: 1, end: 1, pages: 1, read: 2, click: 3, type: 3, scroll: 3 };
+const verbs = { status: 1, pause: 1, resume: 1, end: 1, pages: 1, read: 2, 'read-background': 2, click: 3, type: 3, scroll: 3 };
 export function valid(args, text) {
   return Array.isArray(args) && Object.hasOwn(verbs,args[0]) && verbs[args[0]] === args.length &&
     (args[0] === 'scroll' ? isId(args[1]) && ['up','down'].includes(args[2]) : args.slice(1).every(isId)) && (args[0] === 'type' ? typeof text === 'string' && text.length > 0 && text.length <= 2000 && [...text].every(c => c >= ' ' || '\n\r\t'.includes(c)) : text === undefined);
@@ -56,7 +56,7 @@ export class Session {
         if (r.exceptionDetails) problem('Page changed, hidden or action unavailable; read again.');
         return r.result;
       };
-      if (verb === 'read') {
+      if (verb === 'read' || verb === 'read-background') {
         this.refs = undefined;
         if (this.sid) { const old = this.sid; this.sid = undefined; await call('Target.detachFromTarget', { sessionId: old }); }
         guard();
@@ -66,7 +66,7 @@ export class Session {
         const { frameTree } = await call('Page.getFrameTree', {}, this.sid);
         if (!frameTree.frame?.id || !origin(frameTree.frame.url)) problem('Page changed.');
         const { executionContextId } = await call('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'PopEdgeSession' }, this.sid);
-        const { objectId } = await invoke(snapshot, { executionContextId, arguments: [{ value: p.url }] });
+        const { objectId } = await invoke(snapshot, { executionContextId, arguments: [{ value: p.url }, { value: verb === 'read-background' }] });
         if (!objectId) problem('No snapshot available.');
         const { value } = await invoke(summary, { objectId, returnByValue: true });
         const refs = new Map();

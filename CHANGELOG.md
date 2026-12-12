@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Allow explicit background-tab snapshots and scoped actions without activating the tab.
 - Hide sidebar connection details behind an options menu and remember independent panel zoom.
 - Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
 

@@ -5,7 +5,7 @@ import { request } from './ipc.mjs';
 import { validCliError, privateRoot } from './platform.mjs';
 import { valid } from './session.mjs';
 
-const usage = 'edge.mjs start | status | pages | read PAGE | click PAGE REF | scroll PAGE up/down | type PAGE REF (UTF-8 stdin) | pause | resume | end';
+const usage = 'edge.mjs start | status | pages | read PAGE | read-background PAGE | click PAGE REF | scroll PAGE up/down | type PAGE REF (UTF-8 stdin) | pause | resume | end';
 async function start(root) {
   const discovery = join(dirname(root), 'Microsoft','Edge','User Data','DevToolsActivePort');
   const child = fork(fileURLToPath(new URL('./owner.mjs', import.meta.url)), [], {
