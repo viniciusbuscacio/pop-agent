@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.41 — 2026-12-12
 
 - Remove the tinted background behind assistant replies in Carvão & Índigo.
 
