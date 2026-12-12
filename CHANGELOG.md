@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
 
 - Add the selectable Carvão & Índigo theme with charcoal surfaces and indigo chat bubbles, in dark and light modes.
 
@@ -440,6 +441,7 @@ Unpublished Windows-first candidate; build and device acceptance are pending.
 - Provide a versioned local activation path and validate rollback clients; a failed preflight leaves the running service untouched.
 
 ## Unreleased
+- Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
 
 - Add an offline conversation-history merge helper with read-only preview,
   conflict refusal, transactional inserts and mandatory private pre-merge backup.
@@ -497,6 +499,7 @@ Unpublished Windows-first candidate; build and device acceptance are pending.
   nothing is automatically integrated, published or activated.
 
 ## Unreleased
+- Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
 
 - Fix false credential detections when saving skills that mention passwordPlease
   or describe password/token handling. Continue rejecting labeled credentials

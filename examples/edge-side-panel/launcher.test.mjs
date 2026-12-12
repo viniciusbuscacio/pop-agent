@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* global document, localStorage, Event */
+/* global document, localStorage, Event, MessageEvent, window, chrome */
 import manifest from './extension/manifest.json';
 import panelHtml from './extension/panel.html?raw';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -23,18 +23,20 @@ it('rejects unsafe schemes, credentials, query/fragment data and disguised or un
   }
 });
 
-it('declares a local side panel with no site access, content scripts, or extension fetch access', () => {
+it('has no required site access, tab/read-navigation permissions, static content scripts or panel fetch access', () => {
   expect(manifest.manifest_version).toBe(3);
-  expect(manifest.permissions).toEqual(['sidePanel']);
-  for (const field of ['host_permissions', 'optional_host_permissions', 'content_scripts', 'optional_permissions', 'externally_connectable', 'web_accessible_resources']) {
+  expect(manifest.permissions).toEqual(['sidePanel', 'scripting']);
+  expect(manifest.optional_host_permissions).toEqual(['https://*/*']);
+  for (const field of ['host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources']) {
     expect(manifest).not.toHaveProperty(field);
   }
   expect(manifest.side_panel.default_path).toBe('panel.html');
   expect(manifest.content_security_policy.extension_pages).toContain("connect-src 'none'");
-  expect(manifest.content_security_policy.extension_pages).toContain("frame-src https:");
 });
 
 const el = (id) => document.getElementById(id);
+const origin = new URL(chat).origin;
+const next = `${origin}/chat/chat-22222222222`;
 const boot = async () => {
   vi.resetModules();
   document.body.innerHTML = panelHtml.split('<body>')[1].split('</body>')[0];
@@ -44,45 +46,75 @@ const save = (value) => {
   el('address').value = value;
   el('setup').dispatchEvent(new Event('submit', { cancelable: true }));
 };
-
-beforeEach(() => localStorage.clear());
-
-it('saves only a valid destination, reopens, cancels edits, and forgets without navigating', async () => {
-  await boot();
-  expect(el('open').hasAttribute('href')).toBe(false);
-  save(chat);
-  expect(el('open').getAttribute('href')).toBe(chat);
-  expect(el('open').getAttribute('target')).toBe('_blank');
-  expect(el('open').getAttribute('rel')).toBe('noopener noreferrer');
-  expect(el('status').textContent).toMatch(/not checked/);
-  await boot();
-  expect(el('saved').hidden).toBe(false);
-  el('change').click();
-  save('https://pop.example/?token=secret');
-  expect(el('open').hasAttribute('href')).toBe(false);
-  expect(el('status').textContent).not.toMatch(/secret/);
-  expect(localStorage.length).toBe(1);
-  expect(localStorage.getItem('pop-destination')).toBe(chat);
-  el('cancel').click();
-  expect(el('open').getAttribute('href')).toBe(chat);
-  el('forget').click();
-  expect(localStorage.length).toBe(0);
-  expect(el('open').hasAttribute('href')).toBe(false);
-  expect(el('address').value).toBe('');
-  await boot();
-  expect(el('setup').hidden).toBe(false);
+const send = (data, source = el('view').contentWindow, from = origin) =>
+  window.dispatchEvent(new MessageEvent('message', { source, origin: from, data }));
+const candidate = () => localStorage.getItem('pop-destination');
+beforeEach(() => {
+  window.happyDOM.settings.navigation.disableChildFrameNavigation = true;
+  localStorage.clear();
+  vi.stubGlobal('chrome', {
+    permissions: { contains: vi.fn(async () => true), request: vi.fn(async () => true), remove: vi.fn(async () => true) },
+    scripting: { getRegisteredContentScripts: vi.fn(async () => []), registerContentScripts: vi.fn(async () => {}) },
+  });
 });
 
-it('does not use an invalid previously stored destination', async () => {
+it('saves on first setup, then goes straight to the Pop frame; edits can be cancelled and forgotten', async () => {
+  await boot();
+  expect(el('view').hasAttribute('src')).toBe(false);
+  save(chat);
+  await vi.waitFor(() => expect(el('conversation').hidden).toBe(false));
+  const onlyHost = ['https://pop.example/*'];
+  expect(chrome.permissions.request).toHaveBeenCalledWith({ origins: onlyHost });
+  expect(chrome.scripting.registerContentScripts.mock.calls[0][0][0].matches).toEqual(onlyHost);
+  expect(el('view').src).toBe(origin + '/');
+  expect(candidate()).toBe(chat);
+  expect(el('open').href).toBe(chat);
+  expect(el('open').getAttribute('rel')).toBe('noopener noreferrer');
+  await boot();
+  expect(document.querySelector('main').hidden).toBe(true);
+  expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+  el('change').click(); save('https://pop.example/?token=secret');
+  expect(candidate()).toBe(chat);
+  expect(el('status').textContent).not.toContain('secret');
+  el('cancel').click();
+  await vi.waitFor(() => expect(el('conversation').hidden).toBe(false));
+  el('change').click(); el('forget').click();
+  expect(chrome.permissions.remove).toHaveBeenCalledWith({ origins: onlyHost });
+  expect(candidate()).toBeNull(); expect(el('view').hasAttribute('src')).toBe(false);
+});
+
+it('migrates old addresses without a gesture: home immediately, optional inline enable, no launcher', async () => {
+  chrome.permissions.contains.mockResolvedValue(false);
+  localStorage.setItem('pop-destination', chat);
+  await boot();
+  expect(el('view').src).toBe(origin + '/'); expect(el('enable').hidden).toBe(false);
+  expect(candidate()).toBe(chat);
+  expect(chrome.permissions.request).not.toHaveBeenCalled();
+  expect(chrome.scripting.registerContentScripts).not.toHaveBeenCalled();
+  el('enable').click();
+  await vi.waitFor(() => expect(el('enable').hidden).toBe(true));
+  expect(candidate()).toBe(chat);
+});
+
+it('clears an invalid saved address without connecting or requesting permission', async () => {
   localStorage.setItem('pop-destination', 'https://pop.example/?token=secret');
   await boot();
-  expect(localStorage.length).toBe(0);
-  expect(el('open').hasAttribute('href')).toBe(false);
-  expect(el('address').value).toBe('');
+  expect(candidate()).toBeNull(); expect(el('view').hasAttribute('src')).toBe(false);
+  expect(chrome.permissions.contains).not.toHaveBeenCalled();
 });
 
-it('loads the configured chat only on request and removes it on back', async () => {
-  await boot(); save(chat); expect(el('view').hasAttribute('src')).toBe(false);
-  el('chat').click(); expect(el('view').getAttribute('src')).toBe(chat);
-  el('back').click(); expect(el('view').hasAttribute('src')).toBe(false);
+it('accepts only canonical routes from the configured origin (including port) AND current frame', async () => {
+  localStorage.setItem('pop-destination', chat);
+  await boot();
+  const message = { type: 'pop-sidebar:chat', path: new URL(next).pathname };
+  send(message, window);
+  send(message, el('view').contentWindow, 'https://pop.example');
+  send({ ...message, path: 'https://other.invalid' });
+  send({ ...message, path: message.path + '?secret' });
+  expect(candidate()).toBe(chat);
+  send(message); expect(candidate()).toBe(next);
+  send({ type: 'pop-sidebar:missing', path: new URL(chat).pathname });
+  expect(candidate()).toBe(next);
+  send({ type: 'pop-sidebar:missing', path: message.path });
+  expect(candidate()).toBe(origin + '/');
 });

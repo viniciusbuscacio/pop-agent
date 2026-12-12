@@ -20,6 +20,7 @@ The optional [private Edge sidebar launcher demo](../../examples/edge-side-panel
 opens the same PWA at an owner-entered HTTPS origin or chat. It can display the real PWA in a sandboxed frame on explicit request or open it as a top-level tab, without requesting site access. Sign-in, status and run control
 stay in the PWA; native sidebar site pinning, when available, belongs to Edge.
 The demo is not part of any client or server release.
+Returning users enter the PWA directly. The optional per-site resume grant restores an active chat; otherwise the panel shows Pop home. The Windows session helper never reconnects without an explicit start.
 
 The frontend owns:
 

@@ -3,34 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pop sidebar launcher</title>
+  <title>Pop sidebar</title>
   <link rel="stylesheet" href="panel.css">
   <script type="module" src="panel.mjs"></script>
 </head>
 <body>
-  <main>
-    <h1>Pop sidebar launcher</h1>
-    <p>Private demo. Sign in and chat only in the real Pop PWA.</p>
+  <main hidden>
+    <h1>Pop sidebar</h1>
     <form id="setup" autocomplete="off" novalidate>
       <label for="address">Your Pop address</label>
-      <p id="hint">Enter your own HTTPS origin or a chat URL. No passwords, query strings or fragments.</p>
-      <input id="address" type="text" inputmode="url" spellcheck="false" required aria-describedby="hint" placeholder="https://pop.example">
-      <p>Save keeps just this address in the extension on this device.</p>
+      <p>Enter your own HTTPS origin or chat URL. No passwords, query strings or fragments.</p>
+      <input id="address" type="text" inputmode="url" spellcheck="false" required placeholder="https://pop.example">
+      <p>Allow access to this host to remember the last chat opened in this panel. Without access the panel opens your Pop home.</p>
       <button type="submit">Save</button>
       <button id="cancel" type="button">Cancel</button>
+      <button id="forget" type="button" hidden>Forget address</button>
     </form>
-    <section id="saved" hidden aria-label="Saved destination">
-      <p id="destination"></p>
-      <button id="chat" type="button">Abrir conversa neste painel</button>
-      <a id="open" target="_blank" rel="noopener noreferrer">Open Pop in a new tab</a>
-      <p><button id="change" type="button">Change address</button> <button id="forget" type="button">Forget address</button></p>
-    </section>
     <p role="status" id="status"></p>
-    <h2>Chat beside a tab</h2>
-    <p>From the Pop tab, use Edge’s sidebar menu to add the current site if your version offers it. Otherwise keep using the tab. Use the separate tab for sign-in if Edge blocks embedded authentication.</p>
-    <h2>Native inspection</h2>
-    <p>Type <code>edge://inspect</code> in Edge’s address bar to view Edge’s own inspection tools. This panel does not inspect pages, attach a debugger, check connections or control runs. Check status or stop an active run in Pop.</p>
   </main>
-  <section id="conversation" hidden><header><button type="button" id="back">Voltar</button> <span id="origin"></span></header><iframe id="view" title="Pop chat" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin"></iframe></section>
+  <section id="conversation" hidden>
+    <header>
+      <span id="origin"></span>
+      <button type="button" id="change">Settings</button>
+      <a id="open" target="_blank" rel="noopener noreferrer">Open in tab</a>
+      <button type="button" id="enable" hidden>Enable chat resume</button>
+      <span id="notice" role="status"></span>
+    </header>
+    <iframe id="view" title="Pop chat" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+  </section>
 </body>
 </html>
