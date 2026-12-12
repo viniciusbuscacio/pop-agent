@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.39 — 2026-12-12
+
+- Restore the macOS Desktop installers for Apple Silicon and Intel. This complete release includes CLI and Desktop 0.2.111 and retains the editable device-local palettes from 0.4.38.
+
 ## 0.4.38 — 2026-12-12
 
 Windows-first release with CLI and Windows Desktop 0.2.110; no macOS Desktop installer in this release. When upgrading from the last published release, incoming A2A peers must be paired individually.
