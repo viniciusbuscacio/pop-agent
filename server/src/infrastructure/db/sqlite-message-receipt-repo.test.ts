@@ -132,7 +132,7 @@ describe('atomic message acceptance receipts', () => {
     new SqliteChatRepo(db).create(CHAT);
     db.prepare(`INSERT INTO messages (id, chat_id, role, content, thinking, tools_json, attachments_json, created_at)
       VALUES (?, ?, 'user', 'old', '', '[]', '[]', ?)`).run(USER.id, CHAT.id, AT);
-    expect(migrate(db)).toBe(1);
+    expect(migrate(db)).toBe(2);
     expect(migrate(db)).toBe(0);
     expect(new SqliteChatRepo(db).getMessages(CHAT.id, { limit: 10 })[0]).toMatchObject({ content: 'old' });
     expect(new SqliteChatRepo(db).getMessages(CHAT.id, { limit: 10 })[0]?.clientMessageId).toBeUndefined();
