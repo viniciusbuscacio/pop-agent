@@ -20,3 +20,5 @@ From the repository root, run `npx vitest run examples/edge-side-panel/launcher.
 On Edge, grant the host, sign in, visit two different chats in the panel, close it and click the pinned action again. Verify the second chat opens. Archive/delete it from another client while closed and verify the list opens instead. Try reopening offline or signed out, restore connectivity/sign in, then reopen; a temporary failure should not erase the chat. Also try denying/revoking the grant, changing hosts, forgetting the address, and opening another Pop tab while the panel is closed.
 
 Toolbar PNGs are rendered from `web/public/icon.svg`. For the optional Windows connection helper see [edge-session](edge-session/README.md). Opening the sidebar never starts debugging.
+
+Open **⋯** for destination/settings, chat resume and independent zoom (75–200%). Choose the percentage to reset. The panel does not store passwords.

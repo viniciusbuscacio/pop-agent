@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Hide sidebar connection details behind an options menu and remember independent panel zoom.
 - Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
 
 - Add the selectable Carvão & Índigo theme with charcoal surfaces and indigo chat bubbles, in dark and light modes.

@@ -22,13 +22,14 @@
     <p role="status" id="status"></p>
   </main>
   <section id="conversation" hidden>
-    <header>
+    <details id="options"><summary aria-label="Opções do painel" title="Opções do painel">⋯</summary><div class="options-body">
       <span id="origin"></span>
       <button type="button" id="change">Settings</button>
       <a id="open" target="_blank" rel="noopener noreferrer">Open in tab</a>
       <button type="button" id="enable" hidden>Enable chat resume</button>
       <span id="notice" role="status"></span>
-    </header>
+      <div><button id="smaller" type="button" aria-label="Diminuir zoom">−</button> <button id="actual" type="button" title="Restaurar zoom">100%</button> <button id="larger" type="button" aria-label="Aumentar zoom">+</button></div>
+    </div></details>
     <iframe id="view" title="Pop chat" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
   </section>
 </body>

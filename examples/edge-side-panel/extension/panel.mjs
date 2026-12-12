@@ -98,3 +98,20 @@ byId('forget').onclick = () => {
 
 try { destination = read(); } catch { /* Setup can report any subsequent save failure. */ }
 if (destination) await open(destination); else edit('Configure your Pop server to get started.');
+
+const levels = [75, 85, 100, 115, 125, 150, 175, 200];
+let zoom = 100;
+try { const saved = Number(localStorage.getItem('pop-panel-zoom')); if (levels.includes(saved)) zoom = saved; } catch { /* volatile preference */ }
+function applyZoom(value, save = true) {
+  zoom = value;
+  view.style.setProperty('--panel-scale', String(value / 100));
+  view.style.setProperty('--panel-extent', `${10000 / value}%`);
+  byId('actual').textContent = `${value}%`;
+  byId('smaller').disabled = value === levels[0];
+  byId('larger').disabled = value === levels.at(-1);
+  if (save) try { localStorage.setItem('pop-panel-zoom', String(value)); } catch { /* volatile preference */ }
+}
+applyZoom(zoom, false);
+byId('smaller').onclick = () => applyZoom(levels[Math.max(0, levels.indexOf(zoom) - 1)]);
+byId('larger').onclick = () => applyZoom(levels[Math.min(levels.length - 1, levels.indexOf(zoom) + 1)]);
+byId('actual').onclick = () => applyZoom(100);

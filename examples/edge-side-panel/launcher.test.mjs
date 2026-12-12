@@ -118,3 +118,10 @@ it('accepts only canonical routes from the configured origin (including port) AN
   send({ type: 'pop-sidebar:missing', path: message.path });
   expect(candidate()).toBe(origin + '/');
 });
+
+it('keeps the options closed and restores independent panel zoom', async () => {
+  await boot(); expect(el('options').hasAttribute('open')).toBe(false);
+  el('larger').click(); expect(el('actual').textContent).toBe('115%');
+  await boot(); expect(el('view').style.getPropertyValue('--panel-scale')).toBe('1.15');
+  el('actual').click(); expect(el('actual').textContent).toBe('100%');
+});
