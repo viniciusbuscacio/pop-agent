@@ -282,8 +282,8 @@ export class SqliteChatRepo implements ChatRepo {
     const insert = this.db.prepare(
       `INSERT INTO messages
          (id, chat_id, role, content, thinking, tools_json, attachments_json, created_at,
-          client, client_platform, client_ip, notice_json, client_message_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          client, client_platform, client_ip, notice_json, client_message_id, a2a_peer_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let current = message;
     for (let attempt = 0; ; attempt += 1) {
@@ -302,6 +302,7 @@ export class SqliteChatRepo implements ChatRepo {
           current.client?.ip ?? null,
           JSON.stringify(current.notice ?? {}),
           current.clientMessageId ?? null,
+          current.client?.a2aPeerName ?? null,
         );
         return current;
       } catch (error) {
@@ -379,6 +380,7 @@ interface MessageRow {
   attachments_json: string;
   created_at: string;
   client: string | null;
+  a2a_peer_name: string | null;
   client_platform: string | null;
   client_ip: string | null;
   notice_json: string;
@@ -420,6 +422,7 @@ function toMessage(row: MessageRow): Message {
       : {
           client: {
             kind: row.client,
+            ...(row.a2a_peer_name == null ? {} : { a2aPeerName: row.a2a_peer_name }),
             ...(row.client_platform === null || row.client_platform === undefined
               ? {}
               : { platform: row.client_platform }),

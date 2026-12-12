@@ -1,4 +1,4 @@
-import type { A2aModuleSettingsDTO } from '@pop-agent/shared';
+import type { A2aModuleSettingsDTO, A2aInboundPeersResponse, A2aCreatePeerResponse, A2aInboundKeyResponse } from '@pop-agent/shared';
 import { apiRequest } from './api';
 export const a2aModuleService = {
   settings: readSettings,
@@ -9,8 +9,11 @@ export const a2aModuleService = {
   },
   test: () => apiRequest<{ ok: boolean }>('/a2a/server/health'),
   card: () => apiRequest<Record<string, unknown>>('/a2a/server/card'),
-  accessKey: () => apiRequest<{ secret: string }>('/a2a/server/key'),
-  rotateAccessKey: () => apiRequest<{ secret: string }>('/a2a/server/key', { method: 'POST' }),
+  peers: () => apiRequest<A2aInboundPeersResponse>('/a2a/server/peers'),
+  createPeer: (name: string) => apiRequest<A2aCreatePeerResponse>('/a2a/server/peers', { method: 'POST', body: { name } }),
+  peerKey: (id: string) => apiRequest<A2aInboundKeyResponse>(`/a2a/server/peers/${encodeURIComponent(id)}/key`),
+  rotatePeer: (id: string) => apiRequest<A2aInboundKeyResponse>(`/a2a/server/peers/${encodeURIComponent(id)}/key`, { method: 'POST' }),
+  revokePeer: (id: string) => apiRequest<void>(`/a2a/server/peers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   allowedIps: () => apiRequest<{ entries: string[] }>('/a2a/server/allowed-ips'),
   setAllowedIps: (entries: string[]) => apiRequest<{ entries: string[] }>('/a2a/server/allowed-ips', { method: 'PUT', body: { entries } }),
   outboundIps: () => apiRequest<{ entries: string[] }>('/a2a/client/allowed-ips'),

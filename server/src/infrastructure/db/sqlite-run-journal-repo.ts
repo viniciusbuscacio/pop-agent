@@ -145,13 +145,14 @@ function insertMessage(db: Db, message: Message): void {
   db.prepare(
     `INSERT INTO messages
        (id, chat_id, role, content, thinking, tools_json, attachments_json, created_at,
-        client, client_platform, client_ip, notice_json, client_message_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        client, client_platform, client_ip, notice_json, client_message_id, a2a_peer_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     message.id, message.chatId, message.role, message.content, message.thinking,
     JSON.stringify(message.tools), JSON.stringify(message.attachments), message.createdAt,
     message.client?.kind ?? null, message.client?.platform ?? null, message.client?.ip ?? null,
     JSON.stringify(message.notice ?? {}), message.clientMessageId ?? null,
+    message.client?.a2aPeerName ?? null,
   );
 }
 

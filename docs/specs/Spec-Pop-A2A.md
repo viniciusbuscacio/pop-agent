@@ -15,16 +15,22 @@ preserved. Turning either module off preserves its configuration.
 The server publishes an authenticated A2A 1.0 Agent Card at
 `/.well-known/agent-card.json` and JSON-RPC at `/a2a/rpc`, sharing the
 application HTTPS listener. It uses the pinned official SDK for wire mechanics.
-One independent encrypted A2A bearer key is created when enabled or configured;
-rotation invalidates the old key immediately. REST keys and owner session tokens
-do not authorize the A2A protocol. Server access additionally requires an allowed
+The owner pairs each incoming peer by assigning a name and issuing it a separate
+bearer key. Pairing needs no outbound endpoint; an outbound configuration does
+not grant inbound access. Enabling the server does not create a key. Keys are
+stored encrypted. Rotating a peer's key preserves its task/context namespace
+and invalidates its old key immediately. Revoking removes that pairing;
+re-pairing even with the same name issues a new identity. REST keys and owner
+session tokens do not authorize the A2A protocol. Server access additionally requires an allowed
 source IP, defaulting to `127.0.0.1/32`, using the same trusted-proxy rules as REST.
 Responses and owner key endpoints use no-store.
 
 Incoming text tasks use the existing Pop chat/run engine. Their task and context
 mapping is durable and isolated from ordinary chats: a caller cannot supply an
-owner chat/run id to read or cancel unrelated work. Unique message IDs deduplicate
-retries; reusing an ID with changed content is rejected. Admission is persisted
+owner chat/run id to read or cancel unrelated work. Only the authenticated peer can
+get or cancel its tasks or continue its contexts. Unique message IDs within
+that peer's namespace deduplicate retries; reusing an ID with changed content
+is rejected. Admission is persisted
 before execution. Missing admission/completion after a crash is reported honestly
 as failed, never replayed automatically. Task storage is bounded at 1,000 records; terminal records older than 30 days
 are pruned on admission. Deduplication and context continuation are guaranteed
@@ -40,9 +46,17 @@ Only text is accepted; files, artifacts, streaming, push and task lists are not
 advertised. Protocol requests are bounded to 128 KiB, messages to 32,000 Unicode
 characters and results to 64,000 characters. A key admits at most 120 requests/minute.
 
-The server editor provides address, Start/Stop, key rotation/copy, Allowed IP
-addresses and copyable agent instructions containing the actual card/protocol URL
-and key. It does not copy REST UI-control or screenshot operations into A2A.
+An upgrade deletes the old shared key. Each caller must be paired again with a
+separate key. Historical tasks remain inaccessible to new peers; do not infer
+ownership from names, metadata, addresses or outbound agents.
+
+The server editor provides address, Start/Stop, Allowed IP addresses and named
+incoming pairings (create/list, reveal instructions, rotate or revoke).
+`/v1/a2a/server/peers` lists only IDs and names. Owner-only create and
+peer-specific key responses use no-store. The old `/v1/a2a/server/key` routes
+are removed.
+Copyable instructions contain the actual card/protocol URLs and selected key.
+REST UI-control and screenshot operations are not available through A2A.
 
 ## Configured agents and trust
 
@@ -239,8 +253,11 @@ separately. Tool schemas do not let the model impersonate the owner.
 Pop sends this informational origin in message metadata. Receiving peers may
 report owner/agent origin, but it is not an authenticated human identity and
 never grants extra authority. Incoming chats are titled A2A and their messages
-display Remote user → Pop, Remote agent → Pop or A2A peer → Pop; metadata is
-marked as reported by the authenticated peer. Unknown history stays unknown.
-The message DTO carries only this finite label, never bearer keys or source IPs.
+display `A2A peer (Legatus Admin) → Pop` for a pairing named Legatus Admin.
+The name is snapshotted from the owner-assigned name of the verified credential,
+never remote metadata. Reported owner/agent/unknown authorship is retained
+separately. Historical or legacy messages without a verified name keep their
+Remote user → Pop, Remote agent → Pop or A2A peer → Pop fallback. Neither
+message snapshots nor SSE projections expose credentials, peer IDs or IPs.
 
 Incoming A2A message bubbles use the theme notice surface, border and screen text colors, distinct from local-owner accent bubbles. Authorship labels remain visible so color is not the only indication of origin.

@@ -22,7 +22,7 @@ function ChatMessageView({
   settled = false,
   localResend = false,
 }: {
-  message: Pick<MessageDTO, 'role' | 'content' | 'thinking' | 'tools' | 'attachments' | 'notice' | 'a2aAuthor'>;
+  message: Pick<MessageDTO, 'role' | 'content' | 'thinking' | 'tools' | 'attachments' | 'notice' | 'a2aAuthor' | 'a2aPeerName'>;
   onResend?: () => void;
   resending?: boolean;
   onChangeModel?: () => void;
@@ -88,9 +88,12 @@ function ChatMessageView({
     // A voice note shows its recording; the words it became sit behind the arrow.
     const voiceNote = message.attachments.find((attachment) => attachment.voice === true);
     const attachments = message.attachments.filter((attachment) => attachment !== voiceNote);
+    const peerLabel = message.a2aPeerName ? `A2A peer (${message.a2aPeerName}) → Pop`
+      : message.a2aAuthor === 'owner' ? 'Remote user → Pop'
+      : message.a2aAuthor === 'agent' ? 'Remote agent → Pop' : 'A2A peer → Pop';
     return (
       <div className="flex min-w-0 flex-col items-end gap-2" data-testid="message-user">
-        {message.a2aAuthor ? <span className="text-xs text-[var(--muted)]" title="Origin reported by the authenticated A2A peer">{message.a2aAuthor === 'owner' ? 'Remote user → Pop' : message.a2aAuthor === 'agent' ? 'Remote agent → Pop' : 'A2A peer → Pop'}</span> : null}
+        {message.a2aAuthor ? <span className="text-xs text-[var(--muted)]" title={`Origin reported by the authenticated A2A peer: ${message.a2aAuthor}`}>{peerLabel}</span> : null}
         {voiceNote !== undefined ? (
           <VoiceNote src={voiceNote.dataUri} transcript={message.content} />
         ) : message.content.length > 0 ? (

@@ -1,0 +1,33 @@
+import { randomBytes } from 'node:crypto';
+import Database from 'better-sqlite3';
+import { expect, it } from 'vitest';
+import { migrate } from '../../infrastructure/db/migrate.js';
+import { SqliteSecretsRepo } from '../../infrastructure/db/sqlite-secrets-repo.js';
+import { SqliteSettingsRepo } from '../../infrastructure/db/sqlite-settings-repo.js';
+import { A2aSettingsService } from './a2a-settings.js';
+
+it('stores encrypted peer keys separately from public selectors and limits each authenticated peer independently', () => {
+  const db = new Database(':memory:');
+  migrate(db);
+  const encryptionKey = randomBytes(32);
+  const build = () => new A2aSettingsService(new SqliteSettingsRepo(db), new SqliteSecretsRepo(db, encryptionKey));
+  const service = build();
+  service.configure({ serverEnabled: true });
+  const one = service.createPeer('One');
+  const two = service.createPeer('Two');
+  const restored = build();
+  expect(restored.peers()).toEqual([one.peer, two.peer]);
+  expect(restored.peerKey(one.peer.id)).toBe(one.secret);
+  expect(db.serialize().includes(Buffer.from(one.secret))).toBe(false);
+  expect(db.serialize().includes(Buffer.from(two.secret))).toBe(false);
+  const ip = '127.0.0.1';
+  const wrongSecret = one.secret.replace(one.peer.id, two.peer.id);
+  expect(() => restored.authorize(wrongSecret, ip)).toThrow('invalid_a2a_key');
+  for (let i = 0; i < 120; ++i) restored.admit(one.secret, ip);
+  expect(() => restored.admit(one.secret, ip)).toThrow('rate_limited');
+  expect(restored.admit(two.secret, ip)).toEqual(two.peer);
+  restored.revokePeer(one.peer.id);
+  expect(restored.createPeer('One').peer.id).not.toBe(one.peer.id);
+  expect(() => build().authorize(one.secret, ip)).toThrow('invalid_a2a_key');
+  db.close();
+});

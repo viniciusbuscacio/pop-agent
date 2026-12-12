@@ -2,18 +2,21 @@ import { RestAllowedIps } from './rest-allowed-ips';
 import { useEffect, useState } from 'react';
 
 import { a2aModuleService as integrationsService } from '../services/a2a-module';
-import { Button, Card } from '../ui/controls';
+import type { A2aInboundPeerDTO } from '@pop-agent/shared';
+import { Button, Card, TextField } from '../ui/controls';
 export function A2aServerPanel({ enabled, changing = false, onToggle }: { enabled: boolean; changing?: boolean; onToggle: () => void }) {
 
-    const [secret, setSecret] = useState<string | null>(null);
-    const [loaded, setLoaded] = useState(false);
+    const [peers, setPeers] = useState<A2aInboundPeerDTO[]>();
+    const [name, setName] = useState<string>();
+    const [shown, setShown] = useState<{ peer: A2aInboundPeerDTO; secret: string }>();
+    const [confirm, setConfirm] = useState<{ peer: A2aInboundPeerDTO; operation: 'rotate' | 'revoke' }>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [status, setStatus] = useState('');
     const origin = window.location.origin;
     const instructions = [
       `Base URL: ${origin}`,
-      `Header:   Authorization: Bearer ${secret || '<GENERATE_ACCESS_KEY>'}`,
+      `Header:   Authorization: Bearer ${shown?.secret ?? ''}`,
       'Agent Card: ' + origin + '/.well-known/agent-card.json',
       'Protocol: A2A 1.0 (JSON-RPC)',
       'Endpoint: ' + origin + '/a2a/rpc',
@@ -23,22 +26,14 @@ export function A2aServerPanel({ enabled, changing = false, onToggle }: { enable
     ].join('\n');
     useEffect(() => {
       let active = true;
-      void integrationsService.accessKey().then(result => { if (active) { setSecret(result.secret); setLoaded(true); } }).catch(() => { if (active) setError('Could not load the access key. Reopen this screen to try again.'); });
+      void integrationsService.peers().then(result => { if (active) setPeers(result.peers); }).catch(() => { if (active) setError('Could not load paired peers. Reopen this screen to try again.'); });
       return () => { active = false; };
     }, []);
-    const rotate = async (): Promise<void> => {
-      setBusy(true); setError(''); setStatus('');
-      try {
-        const result = await integrationsService.rotateAccessKey();
-        setSecret(result.secret);
-        setStatus('Access key updated. Copy the new agent instructions to your integrations.');
-      } catch {
-        // A lost response can hide a successful rotation. Read once; never rotate again automatically.
-        setSecret(null);
-        try { setSecret((await integrationsService.accessKey()).secret); }
-        catch { setLoaded(false); }
-        setError('Could not confirm the key change. Check the current key before updating your integrations.');
-      } finally { setBusy(false); }
+    const change = async (action: () => Promise<void>): Promise<void> => {
+      setBusy(true); setError(''); setStatus(''); setShown(undefined); setConfirm(undefined);
+      try { await action(); }
+      catch { setError('Could not confirm the operation. Reopen this screen to check the current pairings and keys.'); }
+      finally { setBusy(false); }
     };
     const copy = async (text: string): Promise<void> => { try {
         await navigator.clipboard.writeText(text);
@@ -59,30 +54,49 @@ export function A2aServerPanel({ enabled, changing = false, onToggle }: { enable
           <div className="min-w-0"><h2 className="text-base font-semibold">Server address</h2><p className="break-all font-mono text-sm">{origin}</p></div>
           <div className="flex shrink-0 flex-wrap gap-2"><Button type="button" size="md" variant="ghost" onClick={() => void copy(origin)}>Copy URL</Button></div>
         </Card>
-        <Card><h2 className="text-base font-semibold">Access control</h2><p className="text-sm text-[var(--muted)]">This key lets another agent send requests to Pop and retrieve their results. Pop can use its available tools to carry out those requests. The key does not grant access to REST API or browser UI control. It remains valid until replaced; incoming requests must also pass Allowed IP addresses and your server network rules.</p></Card>
+        <Card><h2 className="text-base font-semibold">Access control</h2><p className="text-sm text-[var(--muted)]">A paired key lets another agent send requests to Pop and retrieve their results. Pop can use its available tools to carry out those requests. The key does not grant access to REST API or browser UI control. It remains valid until replaced; incoming requests must also pass Allowed IP addresses and your server network rules.</p></Card>
       </div>
       <Button type="button" variant="ghost" disabled={!enabled} onClick={() => { void integrationsService.test().then(value => { if (!value.ok) throw new Error(); setStatus('Server is enabled. Test the key and IP permissions from your remote agent.'); }).catch(() => setError('Connection test failed.')); }}>Test connection</Button>
       <RestAllowedIps service={integrationsService} protocol="A2A Server" />
-      <section className="space-y-3" aria-labelledby="a2a-agent-instructions">
-        <div className="flex items-center justify-between gap-3"><h2 id="a2a-agent-instructions" className="text-base font-semibold">Agent instructions</h2><Button type="button" variant="ghost" size="md" data-testid="a2a-copy-instructions" disabled={!secret || busy} onClick={() => void copy(instructions)}>Copy instructions</Button></div>
-        <Card><pre data-ui-private={secret ? true : undefined} data-testid="a2a-agent-instructions" className="overflow-x-auto text-xs leading-relaxed">{instructions}</pre></Card>
-        <p className="text-sm text-[var(--muted)]">The instructions include the current access key and are ready to paste into your agent.</p>
+      <section className="space-y-3" aria-labelledby="a2a-paired-peers">
+        <h2 id="a2a-paired-peers" className="text-base font-semibold">Paired peers</h2>
+        <p className="text-sm text-[var(--muted)]">Pair each incoming agent with a separate key. Its name appears on incoming messages. No outbound agent or URL is required.</p>
+        {name === undefined ? <Button disabled={!peers || busy} onClick={() => setName('')}>New peer</Button> : <form className="space-y-2" onSubmit={e => { e.preventDefault(); void change(async () => {
+          const result = await integrationsService.createPeer(name.trim());
+          setPeers(items => [...(items ?? []), result.peer]); setName(undefined); setShown(result);
+        }); }}>
+          <TextField id="a2a-peer-name" label="Peer name" maxLength={80} required value={name} onChange={e => setName(e.target.value)} />
+          <div className="flex gap-2"><Button type="submit" disabled={!peers || busy || !name.trim()}>Pair peer</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => setName(undefined)}>Cancel</Button></div>
+        </form>}
+        {peers?.map(peer => <Card key={peer.id} className="space-y-2">
+          <h3 className="font-medium">{peer.name}</h3>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} variant="ghost" onClick={() => void change(async () => setShown({ peer, ...await integrationsService.peerKey(peer.id) }))}>Show instructions</Button>
+            <Button disabled={busy} variant="ghost" onClick={() => setConfirm({ peer, operation: 'rotate' })}>Rotate key</Button>
+            <Button disabled={busy} variant="ghost" onClick={() => setConfirm({ peer, operation: 'revoke' })}>Revoke peer</Button>
+          </div>
+          {confirm?.peer.id === peer.id && <div className="space-y-2"><p>The current key will immediately stop working for every caller using it. {confirm.operation === 'revoke' ? 'This pairing cannot be recovered.' : 'Copy the new instructions to the peer.'}</p>
+            <Button onClick={() => void change(async () => {
+              if (confirm.operation === 'rotate') setShown({ peer, ...await integrationsService.rotatePeer(peer.id) });
+              else { await integrationsService.revokePeer(peer.id); setPeers(items => items?.filter(item => item.id !== peer.id)); }
+            })}>Confirm {confirm.operation}</Button>
+            <Button variant="ghost" onClick={() => setConfirm(undefined)}>Cancel</Button>
+          </div>}
+        </Card>)}
       </section>
+      {shown && <section className="space-y-3" aria-labelledby="a2a-agent-instructions">
+        <h2 id="a2a-agent-instructions" className="text-base font-semibold">Agent instructions: {shown.peer.name}</h2>
+        <Card><pre data-ui-private data-testid="a2a-agent-instructions" className="overflow-x-auto text-xs leading-relaxed">{instructions}</pre></Card>
+        <div className="flex gap-2"><Button variant="ghost" onClick={() => void copy(instructions)}>Copy instructions</Button>
+          <Button variant="ghost" onClick={() => void copy(shown.secret)}>Copy key</Button>
+          <Button variant="ghost" onClick={() => setShown(undefined)}>Hide</Button></div>
+      </section>}
       <Button type="button" variant="ghost" onClick={() => {
         void integrationsService.card().then(card => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' }));
           const link = document.createElement('a'); link.href = url; link.download = 'pop-agent-card.json'; link.click(); URL.revokeObjectURL(url);
         }).catch(() => setError('Could not download the Agent Card.'));
       }}>Download Agent Card</Button>
-      <Card className="space-y-3">
-        <h2 className="text-base font-semibold">Access key</h2>
-        <div className="flex flex-wrap items-center gap-3">
-          <code data-ui-private data-testid="a2a-access-key" className="min-w-0 break-all text-sm">{secret ? `${secret.slice(0, 9)}••••••••${secret.slice(-4)}` : loaded ? 'Key unavailable' : 'Loading…'}</code>
-          <Button type="button" size="md" variant="ghost" disabled={!secret || busy} onClick={() => secret && void copy(secret)}>Copy key</Button>
-          <Button type="button" size="md" variant="ghost" data-testid="a2a-rotate-key" disabled={!loaded || !secret || busy} onClick={() => void rotate()}>Generate new key</Button>
-        </div>
-        <p className="text-sm text-[var(--muted)]">A key is created automatically. Generating a new key replaces all previous A2A keys immediately. Update the instructions in every connected integration.</p>
-      </Card>
-
   </div>;
 }

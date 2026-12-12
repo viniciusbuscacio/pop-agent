@@ -1,3 +1,4 @@
+import { a2aMessageOrigin } from './a2a-message-origin.js';
 import { messageFingerprint, type MessageDeliveryService } from '../../application/chat/message-delivery-service.js';
 import type { MessageReceipt } from '../../application/ports/message-receipt-repo.js';
 import type { MessageReceiptResponse } from '@pop-agent/shared';
@@ -961,7 +962,7 @@ function toMessageDto(message: Message): MessageDTO {
     id: message.id,
     chatId: message.chatId,
     role: message.role,
-    ...(message.client?.kind.startsWith('a2a-') ? { a2aAuthor: message.client.kind === 'a2a-owner' ? 'owner' as const : message.client.kind === 'a2a-agent' ? 'agent' as const : 'unknown' as const } : {}),
+    ...a2aMessageOrigin(message.client),
     content: message.content,
     thinking: message.thinking,
     tools: message.tools.map((tool) => ({

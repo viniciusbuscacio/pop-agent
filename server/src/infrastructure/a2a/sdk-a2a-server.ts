@@ -3,6 +3,7 @@ import { JsonRpcTransportHandler, ServerCallContext, type A2ARequestHandler } fr
 import { RequestMalformedError, TaskNotFoundError, TaskNotCancelableError, UnsupportedOperationError } from '@a2a-js/sdk/errors';
 import type { A2aServerProtocol } from '../../application/ports/a2a-server.js';
 import { A2aInboundError, type A2aInboundService, type InboundTask } from '../../application/a2a/a2a-inbound-service.js';
+import type { A2aPeer } from '../../application/a2a/a2a-settings.js';
 
 export class SdkA2aServer implements A2aServerProtocol {
   constructor(private readonly service: A2aInboundService) {}
@@ -18,7 +19,7 @@ export class SdkA2aServer implements A2aServerProtocol {
     });
   }
   card(origin: string): Record<string, unknown> { return AgentCard.toJSON(this.agentCard(origin)) as Record<string, unknown>; }
-  async handle(body: Record<string, unknown>, origin: string, signal: AbortSignal, authorize: () => void): Promise<Record<string, unknown>> {
+  async handle(body: Record<string, unknown>, origin: string, signal: AbortSignal, authorize: () => A2aPeer): Promise<Record<string, unknown>> {
     const unsupported = async (): Promise<never> => { throw new UnsupportedOperationError('This A2A operation is not supported.'); };
     async function* unsupportedStream(): AsyncGenerator<StreamResponse> { yield* []; throw new UnsupportedOperationError('Streaming is not supported.'); }
     const invoke = async (operation: () => InboundTask | Promise<InboundTask>): Promise<Task> => {
@@ -43,21 +44,21 @@ export class SdkA2aServer implements A2aServerProtocol {
             (params.configuration?.acceptedOutputModes.length && !params.configuration.acceptedOutputModes.includes('text/plain')))
           throw new RequestMalformedError('Only user text messages and text/plain output are supported.');
         return invoke(async () => {
-          authorize();
-          const task = this.service.send({ messageId: message.messageId, contextId: message.contextId,
+          const peer = authorize();
+          const task = this.service.send(peer, { messageId: message.messageId, contextId: message.contextId,
             taskId: message.taskId, author: reportedAuthor(message.metadata), text: message.parts.map(part => part.content?.value as string).join('\n') });
-          return params.configuration?.returnImmediately ? task : this.service.wait(task.id, signal, authorize);
+          return params.configuration?.returnImmediately ? task : this.service.wait(peer.id, task.id, signal, authorize);
         });
       },
-      getTask: params => invoke(() => this.service.get(params.id)),
-      cancelTask: params => invoke(() => this.service.cancel(params.id)),
+      getTask: params => invoke(() => this.service.get(authorize().id, params.id)),
+      cancelTask: params => invoke(() => this.service.cancel(authorize().id, params.id)),
       listTasks: unsupported,
       sendMessageStream: unsupportedStream, resubscribe: unsupportedStream,
       createTaskPushNotificationConfig: unsupported, getTaskPushNotificationConfig: unsupported,
       listTaskPushNotificationConfigs: unsupported, deleteTaskPushNotificationConfig: unsupported,
     };
     const result = await new JsonRpcTransportHandler(handler).handle(body,
-      new ServerCallContext({ requestedVersion: '1.0', user: { isAuthenticated: true, userName: 'a2a-owner' } }));
+      new ServerCallContext({ requestedVersion: '1.0', user: { isAuthenticated: true, userName: authorize().id } }));
     if (Symbol.asyncIterator in result) throw new UnsupportedOperationError('Streaming is not supported.');
     return result as unknown as Record<string, unknown>;
   }

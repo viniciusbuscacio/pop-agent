@@ -66,6 +66,9 @@ export type SystemNoticeDTO =
 export interface MessageDTO {
   /** Present for an idempotently accepted owner message. */
   clientMessageId?: string;
+  /** Owner-assigned name of the verified inbound credential at admission. */
+  a2aPeerName?: string;
+  /** Informational, reported by the remote peer; not an authenticated human identity. */
   a2aAuthor?: 'owner' | 'agent' | 'unknown';
   id: string;
   chatId: string;

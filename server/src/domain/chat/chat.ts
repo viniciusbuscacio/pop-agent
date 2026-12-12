@@ -121,6 +121,8 @@ export interface ClientAppearance {
 
 /** Where a message came from. `ip` is for audit and never reaches the model. */
 export interface MessageClient {
+  /** Local pairing name at admission; never taken from request metadata. */
+  a2aPeerName?: string;
   /** Present for clients that have an appearance to report: the web app, the installed app, Desktop. */
   appearance?: ClientAppearance;
   /** Validated IANA zone supplied by the device; not its clock. */

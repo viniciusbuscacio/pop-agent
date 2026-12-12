@@ -478,7 +478,12 @@ it.each([
 ] as const)('labels incoming A2A %s messages without presenting them as local owner input', (author, label) => {
   render(<ChatMessage message={{ ...base, role: 'user', content: 'hello', a2aAuthor: author }} />);
   expect(screen.getByText(label)).toBeTruthy();
-  expect(screen.getByTitle('Origin reported by the authenticated A2A peer')).toBeTruthy();
+  expect(screen.getByTitle(`Origin reported by the authenticated A2A peer: ${author}`)).toBeTruthy();
+});
+
+it.each(['owner', 'agent', 'unknown'] as const)('labels a named pairing independently of reported author %s', author => {
+  render(<ChatMessage message={{ ...base, role: 'user', content: 'hello', a2aAuthor: author, a2aPeerName: 'Legatus Admin' }} />);
+  expect(screen.getByText('A2A peer (Legatus Admin) → Pop').title).toContain(author);
 });
 
 it('opens an attached image with bounded zoom controls and closes without navigation', async () => {

@@ -77,3 +77,9 @@ export interface A2aAgentResponse { agent: A2aAgentDTO; }
 export type A2aTestResponse = A2aAgentResponse;
 export interface A2aTasksResponse { tasks: A2aTaskDTO[]; }
 export interface A2aTaskResponse { task: A2aTaskDTO; }
+
+/** An inbound pairing needs no outbound endpoint. */
+export interface A2aInboundPeerDTO { id: string; name: string }
+export interface A2aInboundPeersResponse { peers: A2aInboundPeerDTO[] }
+export interface A2aInboundKeyResponse { secret: string }
+export interface A2aCreatePeerResponse extends A2aInboundKeyResponse { peer: A2aInboundPeerDTO }

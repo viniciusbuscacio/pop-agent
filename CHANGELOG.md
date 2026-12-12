@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pair incoming A2A agents with individual names and keys. Incoming chats show
+  the verified pairing name, and each key can access only that peer’s tasks and
+  contexts. The migration deletes the old shared key; each caller must be paired again.
+
 ## 0.4.36 — 2026-12-10
 
 Server and web; client components stay at 0.2.108. Prepared for local production installation, not GitHub publication.

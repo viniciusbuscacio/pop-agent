@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { SqliteA2aInboundRepo } from './sqlite-a2a-inbound-repo.js';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { migrate } from './migrate.js';
@@ -40,4 +42,26 @@ describe('A2A migration 045', () => {
       .toThrow(/CHECK constraint failed/);
     db.close();
   });
+});
+
+it('migrates existing inbound records into only the legacy namespace without changing results or deduplication', () => {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE a2a_tasks (id TEXT); CREATE TABLE messages (id TEXT);');
+  const sql = (file: string) => readFileSync(new URL(`../../../migrations/${file}`, import.meta.url), 'utf8');
+  db.exec(sql('049_a2a_message_authors.sql'));
+  db.prepare('INSERT INTO a2a_inbound_tasks VALUES (?,?,?,?,?,?,?,?,?,?)').run(
+    'task', 'message', 'context', 'chat', 'run', 'digest', 'T', 'completed', 'retained answer', 'T');
+  db.exec("CREATE TABLE secrets (key TEXT PRIMARY KEY); INSERT INTO secrets VALUES ('a2a.server-key'), ('other');");
+  db.exec(sql('052_a2a_peer_ownership.sql'));
+  const repo = new SqliteA2aInboundRepo(db);
+  expect(db.prepare('SELECT key FROM secrets').all()).toEqual([{ key: 'other' }]);
+  const saved = repo.get('legacy', 'task')!;
+  expect(saved).toMatchObject({ peerId: 'legacy', digest: 'digest', text: 'retained answer', state: 'completed' });
+  expect(repo.byMessage('legacy', 'message')).toEqual(saved);
+  expect(repo.byContext('new-peer', 'context')).toBeUndefined();
+  expect(repo.get('new-peer', 'task')).toBeUndefined();
+  repo.save({ ...saved, peerId: 'new-peer', id: 'other', contextId: 'other-context' });
+  expect(repo.byMessage('new-peer', 'message')?.id).toBe('other');
+  expect(repo.byMessage('legacy', 'message')).toEqual(saved);
+  db.close();
 });

@@ -8,8 +8,10 @@ vi.mock('./a2a-page', () => ({ A2aOverview: () => <div>Remote agents</div> }));
 vi.mock('../services/a2a-module', () => ({ a2aModuleService: {
   settings: vi.fn(async () => ({ serverEnabled: false, clientEnabled: false })),
   update: vi.fn(async patch => ({ serverEnabled: false, clientEnabled: false, ...patch })),
-  accessKey: vi.fn(async () => ({ secret: 'popa_first' })),
-  rotateAccessKey: vi.fn(async () => ({ secret: 'popa_second' })),
+  peers: vi.fn(async () => ({ peers: [] })),
+  createPeer: vi.fn(async (name: string) => ({ peer: { name, id: 'p1' }, secret: 'popa_first' })),
+  rotatePeer: vi.fn(async () => ({ secret: 'popa_second' })),
+  revokePeer: vi.fn(async () => undefined),
   allowedIps: vi.fn(async () => ({ entries: ['127.0.0.1/32'] })),
   setAllowedIps: vi.fn(async entries => ({ entries })),
   outboundIps: vi.fn(async () => ({ entries: [] })),
@@ -28,11 +30,22 @@ it('uses independent module switches and exposes no module delete action', async
 it('copies current A2A instructions and replaces only the A2A key', async () => {
   render(<MemoryRouter><A2aModulePage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Edit A2A server' }));
+  const newPeer = await screen.findByRole('button', { name: 'New peer' });
+  await waitFor(() => expect((newPeer as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(newPeer);
+  fireEvent.change(await screen.findByLabelText('Peer name'), { target: { value: 'Legatus Admin' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Pair peer' }));
   await waitFor(() => expect(screen.getByTestId('a2a-agent-instructions').textContent).toContain('Bearer popa_first'));
   expect(screen.getByTestId('a2a-agent-instructions').textContent).toContain('/a2a/rpc');
   expect(screen.getByTestId('a2a-agent-instructions').textContent).not.toContain('/integration/ui');
-  fireEvent.click(screen.getByRole('button', { name: 'Generate new key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm rotate' }));
   await waitFor(() => expect(screen.getByTestId('a2a-agent-instructions').textContent).toContain('Bearer popa_second'));
+  expect(a2aModuleService.rotatePeer).toHaveBeenCalledWith('p1');
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke peer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke' }));
+  await waitFor(() => expect(screen.queryByText('Legatus Admin')).toBeNull());
+  expect(a2aModuleService.revokePeer).toHaveBeenCalledWith('p1');
   expect(screen.getByText('127.0.0.1/32')).toBeTruthy();
 });
 it('cancels private-destination edits without writing and retains remote configuration', async () => {
