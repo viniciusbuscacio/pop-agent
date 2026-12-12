@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const trayVersion = "0.2.109"
+const trayVersion = "0.2.110"
 
 type childEvent struct {
 	Kind      string `json:"kind"`

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+
+## 0.4.38 — 2026-12-12
+
+Complete build with CLI and Desktop 0.2.110. Since the last published release, incoming A2A peers must be paired individually after upgrading.
+
 - Allow explicit background-tab snapshots and scoped actions without activating the tab.
 - Hide sidebar connection details behind an options menu and remember independent panel zoom.
 - Edge sidebar prototype: resume the last active chat, use the official balloon icon, and reuse an explicitly approved browser connection.
