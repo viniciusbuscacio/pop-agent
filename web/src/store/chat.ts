@@ -278,13 +278,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (generation !== session.generation() || signal?.aborted || chatReads.get(chatId) !== read || deletedChats.has(chatId)) return;
     if (received.overflow) throw new Error('Snapshot event buffer exceeded');
     const { live, queued, pending: snapshot } = result;
-    const messages = result.messages;
+    const messages = textOnly ? retainMessageBodies(result.messages, get().messages[chatId]) : result.messages;
+    const pending = snapshot ?? (queued === undefined ? [] : [queued]);
+    // A metadata read can confirm a local send before the receipt/SSE does.
+    // Don't publish it (which also removes the outbox preview) until we have
+    // authoritative bodies. The original upload may since have been edited in queue.
+    if (textOnly && outbox.snapshot().some(item => item.chatId === chatId && [...messages, ...pending].some(
+      row => row.clientMessageId === item.id && row.attachments.some(attachment => !attachment.dataUri),
+    ))) return get().openChat(chatId, background, signal, false);
     // Replay only the window that raced this HTTP read. Snapshot sequence
     // filtering drops older fragments; terminal events remain after their data.
     for (const event of received.events) {
       if (event.kind === 'done' || event.kind === 'error') finished.delete(event.runId);
     }
-    const pending = snapshot ?? (queued === undefined ? [] : [queued]);
     const legacy = background ? undefined : readQueuedMessage(chatId);
     // Another upgraded tab may already have uploaded this exact legacy row.
     // Delete only that duplicate. If the server slot contains different text,
@@ -945,6 +951,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 }));
+
+/** Metadata elides bodies, not attachments. Only settled message IDs are immutable. */
+function retainMessageBodies(fresh: MessageDTO[], current?: MessageDTO[]): MessageDTO[] {
+  if (!current?.length) return fresh;
+  const known = new Map(current.map(message => [message.id, message]));
+  return fresh.map(message => {
+    const previous = known.get(message.id);
+    if (!previous || !message.attachments.some(attachment => attachment.dataUri === '')) return message;
+    return { ...message, attachments: message.attachments.map((attachment, index) => {
+      const body = previous.attachments[index];
+      return attachment.dataUri === '' && body?.dataUri && body.name === attachment.name
+        && body.type === attachment.type && body.voice === attachment.voice
+        ? { ...attachment, dataUri: body.dataUri } : attachment;
+    }) };
+  });
+}
 
 function sameMessages(current: MessageDTO[] | undefined, fresh: MessageDTO[]): boolean {
   if (current === undefined || current.length !== fresh.length) return false;

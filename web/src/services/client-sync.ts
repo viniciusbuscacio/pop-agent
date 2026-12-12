@@ -36,6 +36,7 @@ function syncChat(id: string, foreground = false): Promise<void> {
     if (generation === started && !signal.aborted) {
       loadedChats.add(id);
       if (visible) fullChats.add(id);
+      else fullChats.delete(id);
     }
   }, foreground);
 }
@@ -64,8 +65,10 @@ export function ensureChat(id: string): () => void {
     const previous = navigationVersions.get(id);
     const known = (previous?.epoch === next.epoch && previous.revision === revision)
       || (manifest?.epoch === next.epoch && verified.get(`chat:${id}`) === revision);
-    const messages = useChatStore.getState().messages[id];
-    const missingAttachments = messages?.some(message => message.attachments?.some(attachment => !attachment.dataUri));
+    const state = useChatStore.getState();
+    const messages = state.messages[id];
+    const missingAttachments = [messages, state.pending[id]].some(rows =>
+      rows?.some(row => row.attachments?.some(attachment => !attachment.dataUri)));
     // Disk snapshots have no revision proof and may predate a failed write.
     // Paint them immediately, but verify a restored transcript with the server.
     if (!known || !wasResident || messages === undefined || missingAttachments) {

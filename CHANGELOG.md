@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep sent photos visible when the server confirms delivery and when chat
+  history refreshes in the background. Queued previews use the server's current
+  attachment, including edits made on another device.
+
 ## 0.4.39 — 2026-12-12
 
 - Restore the macOS Desktop installers for Apple Silicon and Intel. This complete release includes CLI and Desktop 0.2.111 and retains the editable device-local palettes from 0.4.38.

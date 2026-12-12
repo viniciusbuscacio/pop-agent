@@ -13,6 +13,7 @@ const test = vi.hoisted(() => ({
   events: undefined as ((event: StreamEvent) => void) | undefined,
   opened: undefined as (() => void) | undefined,
   messages: {} as Record<string, unknown[]>,
+  pending: {} as Record<string, unknown[]>,
   openChat: vi.fn(async (_id: string, _background?: boolean, _signal?: AbortSignal) => undefined),
   token: 'session' as string | undefined,
   filesFresh: false,
@@ -35,7 +36,7 @@ vi.mock('./settings-cache', () => ({ settingsCache: { read: vi.fn(async () => un
 vi.mock('./providers', () => ({ providersService: { subscriptionUsage: vi.fn() } }));
 vi.mock('../store/chat', () => ({ useChatStore: {
   getState: () => ({
-    chats: [{ id: 'a' }, { id: 'b' }], archived: [{ id: 'old' }], messages: test.messages, listsLoaded: true,
+    chats: [{ id: 'a' }, { id: 'b' }], archived: [{ id: 'old' }], messages: test.messages, pending: test.pending, listsLoaded: true,
     loadChats: async () => { test.calls.push('list'); },
     loadArchived: async () => { test.calls.push('archived'); },
     openChat: test.openChat,
@@ -55,7 +56,7 @@ let stop: (() => void) | undefined;
 beforeEach(() => {
   settingsResources.clear(); vi.mocked(apiRequest).mockReset().mockImplementation(async () => structuredClone(test.manifest));
   vi.mocked(chatCache.get).mockReset().mockResolvedValue(undefined);
-  test.calls.length = 0; test.manifest = { epoch: 'one', revisions: {} }; test.messages = {}; test.token = 'session';
+  test.calls.length = 0; test.manifest = { epoch: 'one', revisions: {} }; test.messages = {}; test.pending = {}; test.token = 'session';
   test.filesFresh = false;
   test.reloadFiles.mockReset().mockImplementation(async () => { test.filesFresh = true; });
   test.openChat.mockReset().mockImplementation(async id => { test.calls.push(`chat:${id}`); test.messages[id] = []; });
@@ -176,6 +177,13 @@ describe('authenticated client synchronization', () => {
     finish(structuredClone(test.manifest));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(test.calls).toEqual([]); expect(states).not.toContain(true); unsubscribe();
+  });
+  it('hydrates queued attachment metadata when an otherwise verified chat is opened', async () => {
+    stop = startClientSync(); await refreshClientData(); test.calls.length = 0;
+    test.pending.a = [{ attachments: [{ name: 'paste.png', type: 'image/png', dataUri: '' }] }];
+    ensureChat('a');
+    await vi.waitFor(() => expect(test.calls).toEqual(['chat:a']));
+    expect(test.openChat).toHaveBeenLastCalledWith('a', true, expect.any(AbortSignal), false);
   });
   it('spins only after navigation discovers a changed transcript', async () => {
     stop = startClientSync(); await refreshClientData(); test.calls.length = 0;

@@ -400,8 +400,11 @@ live, queue and routing remnant.
 - It stores the latest bounded transcript snapshot returned by the server.
 - Opening a chat starts cache and server reads together, paints cached content
   when available, then reconciles with the complete current server snapshot.
-- Background reads request attachment metadata rather than binary bodies.
-  The authenticated `/v1/sync` manifest detects missed resource changes.
+- Background reads request attachment metadata rather than binary bodies. A
+  metadata snapshot retains already loaded bodies for matching attachments of
+  the same immutable message, not for editable queued rows. Opening the chat
+  hydrates missing bodies in both history and queue. The authenticated
+  `/v1/sync` manifest detects missed resource changes.
 - Each record stores encoded byte size and last-access time.
 - Browser quota bounds total storage; warmup never evicts other chats.
   A single snapshot above 50 MiB retains the previous valid entry and reports
@@ -1262,6 +1265,10 @@ to the front or the server turning healthy retries at once, ignoring the pause. 
 input must not wait on a network-held lock. Web Locks coordinate processing
 where available; the server receipt remains the duplicate-admission boundary.
 SSE/snapshot identity reconciles local bubbles without creating artificial runs.
+When a confirmed row replaces a local upload, keep the preview available at
+handoff. If metadata alone cannot do that, delivery reconciliation reads the
+server bodies before replacing the local row; queued uploads may have changed
+on another device even if their names and types are identical.
 
 The outbox belongs to the owner of the installation, not to one login: the
 product has a single owner and IndexedDB is per origin. An expired session

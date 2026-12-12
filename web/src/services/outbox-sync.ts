@@ -19,7 +19,15 @@ export function startOutbox(): () => void {
   const stopAdopting = healthMonitor.subscribe(adopt);
   adopt();
   const stop = outbox.start(namespace, item => {
-    void useChatStore.getState().openChat(item.chatId, true).catch(() => undefined);
+    // The confirmed row replaces the local preview. Queued uploads can be
+    // edited on another client, so only a full server read can supply them.
+    const state = useChatStore.getState();
+    const hasUploads = Boolean(item.payload.attachments?.length || item.payload.filePaths?.length);
+    const settledWithBodies = state.messages[item.chatId]?.some(row => row.clientMessageId === item.id
+      && row.attachments.every(attachment => attachment.dataUri));
+    const needsBodies = (hasUploads && !settledWithBodies)
+      || state.pending[item.chatId]?.some(row => row.attachments.some(attachment => attachment.dataUri));
+    void state.openChat(item.chatId, true, undefined, !needsBodies).catch(() => undefined);
   });
   const reconcile = () => {
     const state = useChatStore.getState();
