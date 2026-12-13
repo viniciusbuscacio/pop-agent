@@ -813,7 +813,7 @@ export function Composer({
       data-testid="composer"
       aria-busy={locked}
       inert={locked}
-      className={`min-w-0 overflow-x-clip border-t border-[var(--border)] bg-[var(--bg)] pl-[env(safe-area-inset-left)] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${locked ? 'pointer-events-none opacity-60' : ''}`}
+      className={`min-w-0 overflow-x-clip border-t border-transparent bg-[var(--bg)] pl-[env(safe-area-inset-left)] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${locked ? 'pointer-events-none opacity-60' : ''}`}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
