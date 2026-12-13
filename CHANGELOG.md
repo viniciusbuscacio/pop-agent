@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.44 — 2026-12-13
 
 - Compact the chat status strip to 16px at default text size.
 
