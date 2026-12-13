@@ -74,6 +74,10 @@ type WebViewOptions struct {
 	// browser instance.
 	DataPath string
 
+	// Optional native page zoom persistence. No page script or binding is used.
+	InitialZoomFactor float64
+	ZoomFactorChanged func(float64)
+
 	// AutoFocus will try to keep the WebView2 widget focused when the window
 	// is focused.
 	AutoFocus bool
@@ -140,6 +144,11 @@ func NewWithOptions(options WebViewOptions) WebView {
 		log.Fatal(err)
 	}
 
+	if options.ZoomFactorChanged != nil {
+		if err := chromium.EnablePersistentZoom(options.InitialZoomFactor, options.ZoomFactorChanged); err != nil {
+			log.Printf("Could not initialize Desktop zoom: %v", err)
+		}
+	}
 	return w
 }
 

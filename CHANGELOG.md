@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Windows Desktop remembers whole-page zoom across relaunches and updates. Use
+  Ctrl+plus/minus or Ctrl+wheel to zoom, and Ctrl+0 to return to 100%, without
+  changing the Appearance font setting.
+
 - Web and installed-app messages can tell Pop which browser family sent them,
   including Microsoft Edge, without sharing the browser version or active tab.
 

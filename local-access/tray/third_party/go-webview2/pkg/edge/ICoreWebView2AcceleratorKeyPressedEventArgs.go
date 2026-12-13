@@ -26,27 +26,25 @@ func (i *ICoreWebView2AcceleratorKeyPressedEventArgs) AddRef() uintptr {
 }
 
 func (i *ICoreWebView2AcceleratorKeyPressedEventArgs) GetKeyEventKind() (COREWEBVIEW2_KEY_EVENT_KIND, error) {
-	var err error
 	var keyEventKind COREWEBVIEW2_KEY_EVENT_KIND
-	_, _, err = i.vtbl.GetKeyEventKind.Call(
+	hr, _, _ := i.vtbl.GetKeyEventKind.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&keyEventKind)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return 0, err
+	if int32(hr) < 0 {
+		return 0, windows.Errno(hr)
 	}
 	return keyEventKind, nil
 }
 
 func (i *ICoreWebView2AcceleratorKeyPressedEventArgs) GetVirtualKey() (uint, error) {
-	var err error
 	var virtualKey uint
-	_, _, err = i.vtbl.GetVirtualKey.Call(
+	hr, _, _ := i.vtbl.GetVirtualKey.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&virtualKey)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return 0, err
+	if int32(hr) < 0 {
+		return 0, windows.Errno(hr)
 	}
 	return virtualKey, nil
 }
@@ -65,14 +63,12 @@ func (i *ICoreWebView2AcceleratorKeyPressedEventArgs) GetPhysicalKeyStatus() (CO
 }
 
 func (i *ICoreWebView2AcceleratorKeyPressedEventArgs) PutHandled(handled bool) error {
-	var err error
-
-	_, _, err = i.vtbl.PutHandled.Call(
+	hr, _, _ := i.vtbl.PutHandled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(handled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if int32(hr) < 0 {
+		return windows.Errno(hr)
 	}
 	return nil
 }

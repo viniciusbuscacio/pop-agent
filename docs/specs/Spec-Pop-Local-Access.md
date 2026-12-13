@@ -28,6 +28,12 @@ changes between light, dark and system preferences. It stays dark until the page
 reports its theme. A one-way message accepts only the two theme values and grants
 no filesystem, command, credential or generic native binding access.
 
+In Windows Desktop, Ctrl+plus (or Ctrl+equal), Ctrl+minus and Ctrl+mouse wheel
+adjust the same native WebView2 whole-page zoom. Ctrl+0 restores 100%. Zoom is
+a per-user preference on this device that survives relaunch and Desktop updates;
+it neither changes the web Appearance font setting nor applies to browsers or
+the installed PWA. Missing or damaged Desktop zoom preferences default to 100%.
+
 Desktop is a view-only process: it loads the confirmed HTTPS origin (loopback
 HTTP for development), keeps its WebView storage separate from browsers and
 uses the ordinary web sign-in. Setup sign-in configures the local runtime/CLI;

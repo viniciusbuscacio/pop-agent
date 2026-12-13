@@ -30,6 +30,7 @@ type Chromium struct {
 	newWindowRequested    *ICoreWebView2NewWindowRequestedEventHandler
 	navigationCompleted   *ICoreWebView2NavigationCompletedEventHandler
 
+	zoomHandler *zoomFactorChangedHandler
 	environment *ICoreWebView2Environment
 
 	// Settings
@@ -227,7 +228,9 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 		uintptr(unsafe.Pointer(&token)),
 	)
 
-	_ = e.controller.AddAcceleratorKeyPressed(e.acceleratorKeyPressed, &token)
+	if err := e.controller.AddAcceleratorKeyPressed(e.acceleratorKeyPressed, &token); err != nil {
+		log.Printf("Could not register WebView accelerator handler: %v", err)
+	}
 
 	atomic.StoreUintptr(&e.inited, 1)
 
@@ -312,6 +315,9 @@ func (e *Chromium) Environment() *ICoreWebView2Environment {
 // If the AcceleratorKeyCallback method has been set, it will defer handling of the keypress
 // to the callback. That callback returns a bool indicating if the event was handled.
 func (e *Chromium) AcceleratorKeyPressed(sender *ICoreWebView2Controller, args *ICoreWebView2AcceleratorKeyPressedEventArgs) uintptr {
+	if e.zoomHandler != nil && e.zoomHandler.handleReset(sender, args, keyDown) {
+		return 0
+	}
 	if e.AcceleratorKeyCallback == nil {
 		return 0
 	}

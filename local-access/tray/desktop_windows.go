@@ -5,6 +5,7 @@ package main
 import (
 	_ "embed"
 	"encoding/binary"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,9 +110,16 @@ func runDesktopIfRequested() bool {
 	if err != nil {
 		return true
 	}
+	zoom := desktopZoomFile(filepath.Join(dataRoot, "PopAgent", "desktop-zoom"))
 	var view webview.WebView
 	view = webview.NewWithOptions(webview.WebViewOptions{
 		DataPath: filepath.Join(dataRoot, "PopAgent", "DesktopWebView"), AutoFocus: true,
+		InitialZoomFactor: zoom.load(),
+		ZoomFactorChanged: func(factor float64) {
+			if err := zoom.save(factor); err != nil {
+				log.Printf("Could not save Desktop zoom: %v", err)
+			}
+		},
 		Message: func(message string) {
 			if view == nil {
 				return
