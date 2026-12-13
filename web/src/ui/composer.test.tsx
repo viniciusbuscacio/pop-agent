@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { QueuedMessageDTO } from '@pop-agent/shared';
@@ -76,6 +76,26 @@ afterEach(() => {
 });
 
 describe('composer action placement', () => {
+  it('reduces bottom padding for a shrunken visual viewport and restores it on keyboard dismissal', () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    try {
+      renderComposer();
+      const composer = screen.getByTestId('composer');
+      const resize = () => act(() => { viewport.dispatchEvent(new Event('resize')); });
+      viewport.height -= 300;
+      viewport.scale = 2;
+      resize();
+      expect(composer.classList.contains('pb-1')).toBe(false);
+      viewport.scale = 1;
+      resize();
+      expect(composer.classList.contains('pb-1')).toBe(true);
+      viewport.height = window.innerHeight;
+      resize();
+      expect(composer.classList.contains('pb-[max(0.5rem,env(safe-area-inset-bottom))]')).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('compacts the Add gutter while retaining the original right margin, one-line height and touch target', () => {
     renderComposer();
     const composer = screen.getByTestId('composer');

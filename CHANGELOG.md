@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.43 — 2026-12-12
+
+- Reduce the space below the message box while the on-screen keyboard is open.
+
 ## 0.4.42 — 2026-12-12
 
 - Remove the visible divider above the chat composer without changing its spacing.

@@ -151,6 +151,17 @@ export function Composer({
   const reloadFiles = useFilesStore((state) => state.reload);
   const mentionCaret = useRef(0);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    // A focused field alone also matches a hardware keyboard. Ignore pinch zoom
+    // and small viewport changes (browser chrome) when detecting a soft keyboard.
+    const update = () => setKeyboardOpen(viewport.scale === 1 && window.innerHeight - viewport.height > 120);
+    update();
+    viewport.addEventListener('resize', update);
+    return () => viewport.removeEventListener('resize', update);
+  }, []);
   const picker = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const voiceJob = useRef(false);
@@ -813,7 +824,7 @@ export function Composer({
       data-testid="composer"
       aria-busy={locked}
       inert={locked}
-      className={`min-w-0 overflow-x-clip border-t border-transparent bg-[var(--bg)] pl-[env(safe-area-inset-left)] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${locked ? 'pointer-events-none opacity-60' : ''}`}
+      className={`min-w-0 overflow-x-clip border-t border-transparent bg-[var(--bg)] pl-[env(safe-area-inset-left)] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 ${keyboardOpen ? 'pb-1' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'} ${locked ? 'pointer-events-none opacity-60' : ''}`}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();

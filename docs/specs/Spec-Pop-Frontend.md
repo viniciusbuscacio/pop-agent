@@ -1123,6 +1123,8 @@ and no flex gap between Add and the message box. Add retains its full 32px touch
 target without overlapping the input. The right inset remains 0.75rem (or the
 device safe-area inset, whichever is larger), so the box gains width to the left
 rather than moving its right edge. Its height and button sizes stay unchanged.
+With the software keyboard open, the composer uses a small bottom gap instead of
+reserving the home-indicator inset. The run-status slot above it is unchanged.
 Show Thinking and Plan mode are switches inside Add; no persistent mode labels
 occupy the message box. Plan mode retains its distinct input placeholder. Model opens an in-place page with Back, reusing the shared grouped
 model picker. Attach files and voice recording are direct actions, and so is
