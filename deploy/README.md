@@ -48,13 +48,13 @@ Caddy is already operator-managed.
 
 ## Install a specific version
 
-After v0.4.41 is published (this source candidate is not yet published),
+After v0.4.42 is published (this source candidate is not yet published),
 retrieve its immutable installer over HTTPS into an owner-only temporary file. The download must complete successfully before the file is
 executed, the installer and acquired source use the same release ref, and the
 subshell always removes the temporary file:
 
 ```sh
-(umask 077; file=$(mktemp "${TMPDIR:-/tmp}/pop-server-install.XXXXXX") || exit; trap 'status=$?; rm -f "$file"; exit "$status"' 0; trap 'exit 1' 1 2 3 15; curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$file" https://raw.githubusercontent.com/viniciusbuscacio/pop-agent/v0.4.41/server-install.sh && sh "$file" --ref v0.4.41)
+(umask 077; file=$(mktemp "${TMPDIR:-/tmp}/pop-server-install.XXXXXX") || exit; trap 'status=$?; rm -f "$file"; exit "$status"' 0; trap 'exit 1' 1 2 3 15; curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$file" https://raw.githubusercontent.com/viniciusbuscacio/pop-agent/v0.4.42/server-install.sh && sh "$file" --ref v0.4.42)
 ```
 
 Options belong after the temporary filename. For example, add `--prepare-only`
