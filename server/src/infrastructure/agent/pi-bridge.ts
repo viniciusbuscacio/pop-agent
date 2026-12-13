@@ -1,7 +1,7 @@
 import { announcedSkills, skillAnnouncement, skillRevision } from '../../domain/skills/skill-envelope.js';
 import type { Skill } from '../../domain/skills/skill.js';
 import { agentAttachments } from '../../domain/chat/chat.js';
-import { withoutChannelNote } from '../../application/chat/channel-note.js';
+import { promptSidebarRisk, withoutChannelNote } from '../../application/chat/channel-note.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -237,6 +237,20 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
       translator.handle(event);
     });
 
+    // Side-panel titles are external input just like tool output. Seed the guard
+    // before the model (or any steering input) can act on a suspicious title.
+    const guard = new TaintGuard({
+      ...(request.confirm === undefined ? {} : { confirm: request.confirm }),
+      onTaint: (info) =>
+        this.deps.onFailure?.({
+          chatId,
+          code: 'turn_tainted',
+          message: `risk=${info.risk} ${info.warnings.join(',')}`,
+        }),
+    });
+    guard.observeRisk(promptSidebarRisk(request.prompt), ['side-panel tab titles']);
+    entry.session.setGuard(guard);
+
     request.onControlReady?.({
       steer: (input) => {
         if (!controlActive || signal.aborted) return Promise.resolve(false);
@@ -281,6 +295,7 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
             ...(images === undefined ? {} : { images }),
           });
           try {
+            guard.observeRisk(promptSidebarRisk(input.prompt), ['side-panel tab titles']);
             await entry.session.steer(steeringPrompt, images);
             return true;
           } catch {
@@ -325,22 +340,6 @@ export class PiAgentBridge implements AgentBridge, ProviderAuthBridge, SessionCo
         });
       },
     });
-
-    // The safety guard for this run: it feeds on tool output and, in a turn
-    // that read something suspicious, refuses on its own the commands that
-    // would exfiltrate, read a secret, or destroy irreversibly -- no dialog,
-    // the model just gets told no (docs/specs/Spec-Pop-General.md §10). A clean turn runs freely.
-    entry.session.setGuard(
-      new TaintGuard({
-        ...(request.confirm === undefined ? {} : { confirm: request.confirm }),
-        onTaint: (info) =>
-          this.deps.onFailure?.({
-            chatId,
-            code: 'turn_tainted',
-            message: `risk=${info.risk} ${info.warnings.join(',')}`,
-          }),
-      }),
-    );
 
     // pi kills the process group of a running bash child on abort (it spawns
     // detached and SIGKILLs -pid), so stopping a run really does stop the work,

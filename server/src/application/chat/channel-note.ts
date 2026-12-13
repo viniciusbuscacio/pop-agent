@@ -1,4 +1,5 @@
 import type { MessageClient } from '../../domain/chat/chat.js';
+import { sidebarNote, sidebarRisk, withoutSidebarNote } from './sidebar-note.js';
 import { withoutLoopCommandNote } from './loop-command.js';
 
 /** Per-message client-reported origin; never infer it from earlier turns. */
@@ -16,11 +17,14 @@ const BROWSER_NAMES = {
   edge: 'Microsoft Edge', firefox: 'Firefox', chromium: 'a Chromium-family browser', safari: 'Safari',
 } satisfies Record<NonNullable<MessageClient['browserFamily']>, string>;
 
-type ChannelOrigin = Pick<MessageClient, 'kind' | 'platform' | 'browserFamily' | 'appearance'>;
+type ChannelOrigin = Pick<MessageClient, 'kind' | 'platform' | 'browserFamily' | 'appearance' | 'sidebarContext'>;
 
-function describe({ kind, platform, browserFamily }: ChannelOrigin): string {
+function describe({ kind, platform, browserFamily, sidebarContext }: ChannelOrigin): string {
   let name = NAMES[kind] ?? kind;
-  if ((kind === 'web' || kind === 'pwa') && browserFamily && Object.hasOwn(BROWSER_NAMES, browserFamily)) {
+  if (sidebarContext) {
+    const names = { edge: 'Microsoft Edge', chrome: 'Google Chrome', chromium: 'a Chromium-family browser', unknown: 'an unidentified browser' };
+    name = `the Pop side panel in ${names[sidebarContext.browser]}`;
+  } else if ((kind === 'web' || kind === 'pwa') && browserFamily && Object.hasOwn(BROWSER_NAMES, browserFamily)) {
     name = `${kind === 'web' ? 'the web app' : 'the installed app'} in ${BROWSER_NAMES[browserFamily]}`;
   }
   return platform === undefined || platform.length === 0 ? name : `${name} on ${platform}`;
@@ -38,14 +42,19 @@ export function channelNote(
   const look = current.appearance === undefined
     ? ''
     : ` That device shows the "${current.appearance.theme}" theme in ${current.appearance.mode} mode${current.appearance.choice === 'system' ? ' (following the system setting)' : ''}; set_appearance reads or changes it there.`;
-  return `[Pop Agent: this message arrived through ${describe(current)}.${look} Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]`;
+  return `[Pop Agent: this message arrived through ${describe(current)}.${look} Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]` + sidebarNote(current.sidebarContext?.tabs);
 }
+
+function afterChannel(prompt: string): string {
+  return withoutMessageTime(prompt).replace(/^\[Pop Agent: this message arrived through [^\r\n]*\.\]\r?\n\r?\n/u, '');
+}
+
+export function promptSidebarRisk(prompt: string) { return sidebarRisk(afterChannel(prompt)); }
 
 /** Exclude Pop's transport metadata from per-message skill relevance. */
 export function withoutChannelNote(prompt: string): string {
-  return withoutLoopCommandNote(withoutMessageTime(prompt).replace(/^\[Pop Agent: this message arrived through [^\r\n]*\.\]\r?\n\r?\n/u, '').replace(/^\[Pop attachment archive: [^\r\n]*\]\n\n/u, ''));
+  return withoutLoopCommandNote(withoutSidebarNote(afterChannel(prompt)).replace(/^\[Pop attachment archive: [^\r\n]*\]\n\n/u, ''));
 }
-
 
 /** Validate device-supplied formatting metadata before it reaches a prompt. */
 export function validTimeZone(value: string | undefined): string | undefined {

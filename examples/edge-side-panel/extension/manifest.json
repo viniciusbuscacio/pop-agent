@@ -2,11 +2,13 @@
   "manifest_version": 3,
   "name": "Pop sidebar (private demo)",
   "description": "Reopen your conversation in your own Pop PWA.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "permissions": [
     "sidePanel",
     "scripting"
   ],
+  "incognito": "not_allowed",
+  "optional_permissions": ["tabs"],
   "optional_host_permissions": [
     "https://*/*"
   ],

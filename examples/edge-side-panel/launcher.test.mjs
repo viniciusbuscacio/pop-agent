@@ -26,6 +26,8 @@ it('rejects unsafe schemes, credentials, query/fragment data and disguised or un
 it('has no required site access, tab/read-navigation permissions, static content scripts or panel fetch access', () => {
   expect(manifest.manifest_version).toBe(3);
   expect(manifest.permissions).toEqual(['sidePanel', 'scripting']);
+  expect(manifest.optional_permissions).toEqual(['tabs']);
+  expect(manifest.incognito).toBe('not_allowed');
   expect(manifest.optional_host_permissions).toEqual(['https://*/*']);
   for (const field of ['host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources']) {
     expect(manifest).not.toHaveProperty(field);
@@ -124,4 +126,37 @@ it('keeps the options closed and restores independent panel zoom', async () => {
   el('larger').click(); expect(el('actual').textContent).toBe('115%');
   await boot(); expect(el('view').style.getPropertyValue('--panel-scale')).toBe('1.15');
   el('actual').click(); expect(el('actual').textContent).toBe('100%');
+});
+
+it('sends titles only to its saved Pop origin and frame after opt-in, and stops on disable', async () => {
+  localStorage.setItem('pop-destination', chat);
+  chrome.extension = { inIncognitoContext: false };
+  chrome.windows = { getCurrent: vi.fn(async () => ({ id: 8, type: 'normal', incognito: false })) };
+  chrome.tabs = { getCurrent: vi.fn(async () => undefined), query: vi.fn(async () => [
+    { windowId: 8, index: 1, active: true, title: 'Two', url: 'secret-url' },
+    { windowId: 8, index: 0, active: false, title: 'One' },
+  ]) };
+  await boot();
+  const request = async (from = origin, source = el('view').contentWindow) => {
+    const port = { postMessage: vi.fn(), close: vi.fn() };
+    const event = new MessageEvent('message', { source, origin: from, data: { type: 'pop-sidebar:snapshot' } });
+    Object.defineProperty(event, 'ports', { value: [port] });
+    window.dispatchEvent(event);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return port.postMessage.mock.calls[0]?.[0];
+  };
+  expect(await request()).toEqual({ browser: 'unknown' });
+  expect(chrome.tabs.query).not.toHaveBeenCalled();
+  el('tabs').click();
+  await vi.waitFor(() => expect(el('tabs').getAttribute('aria-pressed')).toBe('true'));
+  expect(chrome.permissions.request).toHaveBeenCalledWith({ permissions: ['tabs'] });
+  expect(await request('https://pop.example')).toBeUndefined();
+  expect(await request(origin, window)).toBeUndefined();
+  expect(chrome.tabs.query).not.toHaveBeenCalled();
+  expect(await request()).toEqual({ browser: 'unknown', tabs: { titles: ['One', 'Two'], activeIndex: 1, omitted: 0 } });
+  expect(chrome.tabs.query).toHaveBeenCalledWith({ windowId: 8, windowType: 'normal' });
+  el('tabs').click();
+  await vi.waitFor(() => expect(el('tabs').getAttribute('aria-pressed')).toBe('false'));
+  expect(chrome.permissions.remove).toHaveBeenCalledWith({ permissions: ['tabs'] });
+  expect(await request()).toEqual({ browser: 'unknown' });
 });

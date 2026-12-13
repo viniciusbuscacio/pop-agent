@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   AttachmentDTO,
+  SidebarContextDTO,
   ChatDTO,
   ExecutionMode,
   MessageDelivery,
@@ -10,6 +11,7 @@ import type {
   ToolCallDTO,
 } from '@pop-agent/shared';
 import { ApiError } from '../services/api';
+import { captureSidebarContext } from '../services/sidebar-context';
 import { chatCache } from '../services/chat-cache';
 import { chatsService } from '../services/chats';
 import { session } from '../services/session';
@@ -71,6 +73,7 @@ interface ChatState {
     delivery?: MessageDelivery,
     executionMode?: ExecutionMode,
     frozenTarget?: string | null,
+    frozenSidebar?: SidebarContextDTO | null,
   ) => Promise<void>;
   deliver: (chatId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[], delivery?: MessageDelivery, executionMode?: ExecutionMode, voice?: AttachmentDTO) => Promise<void>;
   updateQueued: (chatId: string, messageId: string, text: string, attachments?: AttachmentDTO[], filePaths?: string[]) => Promise<void>;
@@ -354,13 +357,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return older.length;
   },
 
-  async send(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal', frozenTarget) {
+  async send(chatId, text, attachments = [], filePaths = [], delivery = 'steer', executionMode = 'normal', frozenTarget, frozenSidebar) {
     const target = frozenTarget === undefined ? selectedLocalConnection() ?? null : frozenTarget;
+    const sidebar = frozenSidebar === undefined ? await captureSidebarContext() : frozenSidebar;
     await localChats.ensure(chatId);
     // The server owns the race: this tab may believe the chat is idle while a
     // phone has just started a run. POST either starts now or appends to the
     // durable FIFO, never returning a transient run_in_progress to the client.
-    const response = await chatsService.send(chatId, text, attachments, filePaths, delivery, executionMode, target);
+    const response = await chatsService.send(chatId, text, attachments, filePaths, delivery, executionMode, target, sidebar ?? undefined);
     if (response.queued === true) {
       deleteQueuedMessage(chatId);
       set((current) => ({
@@ -413,9 +417,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const id = crypto.randomUUID();
     const client = clientEnvironment();
     const target = selectedLocalConnection() ?? null;
+    const sidebar = await captureSidebarContext();
     try { await outbox.enqueue({
       id, namespace, chatId, createdAt: now, windowStartedAt: now, deadline: now + DELIVERY_WINDOW_MS,
-      payload: { clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
+      payload: { ...(sidebar && { sidebarContext: sidebar }), clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
       localConnection: target,
       client: {
         kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -427,7 +432,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // as before the outbox existed. A recording goes back to the composer,
       // which owns transcription on that path.
       if (!(error instanceof OutboxUnavailable) || voice !== undefined) throw error;
-      await get().send(chatId, text, attachments, filePaths, delivery, executionMode, target);
+      await get().send(chatId, text, attachments, filePaths, delivery, executionMode, target, sidebar ?? null);
     }
   },
 

@@ -11,6 +11,8 @@ import {
   CLIENT_HEADER,
   CLIENT_BROWSER_HEADER,
   isBrowserFamily,
+  isSidebarContext,
+  type SidebarContextDTO,
   APPEARANCE_EVENT_VERSION,
   APPEARANCE_HEADER,
   CLIENT_PLATFORM_HEADER,
@@ -92,6 +94,7 @@ const createChatSchema = z.object({ id: z.string().regex(/^chat-[A-Za-z0-9]{11}$
 const sendSchema = z
   .object({
     text: z.string().max(MAX_MESSAGE_LENGTH),
+    sidebarContext: z.custom<SidebarContextDTO>(isSidebarContext).optional(),
     clientMessageId: z.string().uuid().optional(),
     expectedChat: z.object({ provider: z.string().max(200), model: z.string().max(200) }).strict().optional(),
     deliveryDeadline: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
@@ -556,6 +559,12 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
 
     const chatId = c.req.param('id');
     const client = readClient(c);
+    if (parsed.data.sidebarContext !== undefined) {
+      if (client?.kind !== 'web' && client?.kind !== 'pwa') {
+        return apiError(c, 400, 'invalid_field', 'Side-panel context requires a web client.');
+      }
+      client.sidebarContext = parsed.data.sidebarContext;
+    }
     // The device this conversation is now being written from, for set_appearance.
     deps.appearance?.note(chatId, client?.appearance);
     const key = parsed.data.clientMessageId === undefined ? undefined : {
@@ -570,6 +579,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
         localConnectionId: c.req.header(LOCAL_CONNECTION_HEADER) ?? '',
         client: client === undefined ? null : {
           kind: client.kind, platform: client.platform, timeZone: client.timeZone, browserFamily: client.browserFamily,
+          sidebarContext: client.sidebarContext,
         },
       }),
     };
@@ -691,6 +701,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
     if (body === undefined) return badBody(c);
     const parsed = sendSchema.safeParse(body);
     if (!parsed.success) return schemaError(c, parsed.error);
+    if (parsed.data.sidebarContext !== undefined) return apiError(c, 400, 'invalid_field', 'Queue edits retain the original side-panel context.');
     if (parsed.data.clientMessageId !== undefined || parsed.data.deliveryDeadline !== undefined || parsed.data.expectedChat !== undefined) {
       return apiError(c, 400, 'invalid_field', 'Delivery identity is only supported for message admission.');
     }

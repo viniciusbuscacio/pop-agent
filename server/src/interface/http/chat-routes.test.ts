@@ -520,6 +520,37 @@ describe('sending a message', () => {
     } finally { release(); run.mockRestore(); }
   });
 
+  it('keeps separate title snapshots for initial, live steering and durable follow-up sends', async () => {
+    const chat = await newChat();
+    const send = (title: string, delivery = 'steer') => api(`/v1/chats/${chat.id}/messages`, {
+      method: 'POST', headers: { [CLIENT_HEADER]: 'web' }, body: { text: 'owner text', delivery,
+        sidebarContext: { browser: 'chrome', tabs: { titles: ['First', title], activeIndex: 1, omitted: 0 } } },
+    });
+    let resolve!: () => void;
+    const promise = new Promise<void>(done => { resolve = done; });
+    let steering = '';
+    const run = vi.spyOn(FakeAgentBridge.prototype, 'run').mockResolvedValue({}).mockImplementationOnce(async request => {
+      request.onControlReady?.({ steer: async input => {
+        steering = input.prompt;
+        request.onEvent({ kind: 'steering-delivered', steeringId: input.id }); return true;
+      }, cancelSteering: () => true, clearSteering: () => {} });
+      await promise; return {};
+    });
+    try {
+      expect((await send('Initial')).status).toBe(202);
+      expect((await send('Steering')).status).toBe(202);
+      expect((await send('Follow-up', 'follow_up')).status).toBe(202);
+      resolve(); await fixture.runs.whenIdle();
+      for (const [prompt, title] of [[run.mock.calls[0]?.[0].prompt, 'Initial'], [steering, 'Steering'],
+        [run.mock.calls[1]?.[0].prompt, 'Follow-up']]) {
+        expect(prompt).toContain('Pop side panel in Google Chrome');
+        expect(prompt).toContain(`"title":"${title}","active":true`);
+      }
+      const history = await (await api(`/v1/chats/${chat.id}/messages`)).text();
+      expect(history).not.toMatch(/Initial|Steering|Follow-up|sidebarContext/);
+    } finally { resolve(); run.mockRestore(); }
+  });
+
   it('ignores browser hints from other clients and arbitrary header values', async () => {
     const chat = await newChat();
     const run = vi.spyOn(FakeAgentBridge.prototype, 'run').mockResolvedValue({});

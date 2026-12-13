@@ -13,6 +13,7 @@ import type {
   PatchChatRequest,
   QueuedMessageDTO,
   SendMessageResponse,
+  SidebarContextDTO,
   SessionCommandName,
   SessionCommandResponse,
   SessionForkPointDTO,
@@ -72,11 +73,13 @@ export const chatsService = {
     delivery: MessageDelivery = 'steer',
     executionMode: ExecutionMode = 'normal',
     localConnection: string | null,
+    sidebarContext?: SidebarContextDTO,
   ): Promise<SendMessageResponse> {
     return apiRequest<SendMessageResponse>(`/chats/${id}/messages`, {
       method: 'POST', localConnection,
       body: {
         text,
+        ...(sidebarContext && { sidebarContext }),
         ...(delivery === 'steer' ? {} : { delivery }),
         ...(executionMode === 'normal' ? {} : { executionMode }),
         ...(attachments.length > 0 ? { attachments } : {}),

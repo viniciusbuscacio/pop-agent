@@ -4,6 +4,7 @@
  */
 
 export * from './protocol.js';
+export * from './sidebar-context.js';
 export * from './account-contracts.js';
 export * from './chat-contracts.js';
 export * from './automation-provider-contracts.js';

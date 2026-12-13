@@ -118,6 +118,23 @@ describe('opt-in durable message admission', () => {
     expect(await changed.json()).toMatchObject({ error: { code: 'message_id_conflict' } });
   });
 
+  it('binds the exact title snapshot to retry identity and refuses malformed or non-web input', async () => {
+    const id = await chat();
+    const tabs = { titles: ['One', 'Two'], activeIndex: 1, omitted: 0 };
+    const body = { text: 'slow: original', clientMessageId: randomUUID(), sidebarContext: { browser: 'edge', tabs } };
+    const web = { [CLIENT_HEADER]: 'web' };
+    expect((await send(id, body, { [CLIENT_HEADER]: 'desktop' })).status).toBe(400);
+    for (const invalid of [{ ...tabs, activeIndex: 2 }, { ...tabs, url: 'https://private.invalid' },
+      { ...tabs, titles: ['x'.repeat(161)] }, { ...tabs, titles: Array(513).fill('tab') }]) {
+      expect((await send(id, { ...body, sidebarContext: { browser: 'edge', tabs: invalid } }, web)).status).toBe(400);
+    }
+    const first = await send(id, body, web);
+    expect(first.status).toBe(202);
+    expect(await (await send(id, body, web)).json()).toEqual(await first.json());
+    body.sidebarContext.tabs.activeIndex = 0;
+    expect((await send(id, body, web)).status).toBe(409);
+  });
+
   it('persists one queue admission even after edit, cancellation and replay', async () => {
     const id = await chat();
     await send(id, { text: 'slow: running' });

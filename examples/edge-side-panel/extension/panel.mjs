@@ -1,10 +1,12 @@
-/* global document, localStorage, window */
+/* global document, localStorage, window, chrome */
+import { snapshot, tabsPermission } from './tab-context.mjs';
 import { popTarget } from './target.mjs';
 import { enableFrame, revokeFrame, hostPattern } from './access.mjs';
 
 const byId = (id) => document.getElementById(id);
 const main = document.querySelector('main');
 const view = byId('view');
+const consentKey = 'pop-tab-titles-origin';
 const key = 'pop-destination'; // Upgrade in place from the launcher; validate before use.
 let destination = null;
 let observing = false;
@@ -45,12 +47,53 @@ async function open(destinationUrl, ask = false) {
   // Start at the real home, never at an unchecked/dead chat route. Pop handles
   // auth, offline and framing errors; missing permission is not missing data.
   view.src = origin + '/';
+  void refreshTabs();
 }
 
 view.addEventListener('load', () => {
   if (!destination || !observing) return;
   const url = new URL(destination);
   view.contentWindow.postMessage({ type: 'pop-sidebar:start', path: url.pathname }, url.origin);
+});
+
+// A grant is extension-wide, but consent belongs to the exact Pop destination.
+function authorized(origin) {
+  const saved = read();
+  return !!saved && new URL(saved).origin === origin && destination && new URL(destination).origin === origin;
+}
+async function refreshTabs() {
+  let on = false;
+  try { on = destination && localStorage.getItem(consentKey) === new URL(destination).origin && await chrome.permissions.contains(tabsPermission); }
+  catch { /* Permission/storage unavailable. */ }
+  byId('tabs').textContent = on ? 'Stop sharing tab titles' : 'Share tab titles with Pop';
+  byId('tabs').setAttribute('aria-pressed', String(!!on));
+}
+byId('options').addEventListener('toggle', refreshTabs);
+byId('tabs').onclick = async () => {
+  if (!destination) return;
+  const origin = new URL(destination).origin;
+  try {
+    if (byId('tabs').getAttribute('aria-pressed') === 'true') {
+      localStorage.removeItem(consentKey);
+      await chrome.permissions.remove(tabsPermission);
+    } else if (await chrome.permissions.request(tabsPermission) && authorized(origin)) {
+      localStorage.setItem(consentKey, origin);
+    }
+  } catch { byId('notice').textContent = 'Tab titles are unavailable. Review extension permissions.'; }
+  await refreshTabs();
+};
+window.addEventListener('message', async ({ source, origin, data, ports }) => {
+  if (data?.type !== 'pop-sidebar:snapshot' || source !== view.contentWindow || !ports[0]) return;
+  const version = generation;
+  const port = ports[0];
+  try {
+    if (!authorized(origin) || main.hidden === false) return;
+    const consented = () => authorized(origin) && localStorage.getItem(consentKey) === origin;
+    const context = await snapshot(consented);
+    if (version === generation && authorized(origin)) {
+      port.postMessage(context?.tabs && !consented() ? { browser: context.browser } : context);
+    }
+  } catch { port.postMessage(null); } finally { port.close(); }
 });
 
 window.addEventListener('message', ({ source, origin, data }) => {
@@ -76,11 +119,18 @@ byId('setup').addEventListener('submit', (event) => {
   const previous = destination;
   try { localStorage.setItem(key, next); }
   catch { byId('status').textContent = 'Could not save this address on this device.'; return; }
+  if (previous && new URL(previous).origin !== new URL(next).origin) revokeTitles();
   destination = next;
   void open(next, true);
   if (previous && hostPattern(previous) !== hostPattern(next)) void release(previous);
 });
 
+function revokeTitles() {
+  if (localStorage.getItem(consentKey) !== null) {
+    localStorage.removeItem(consentKey);
+    void chrome.permissions.remove(tabsPermission).catch(() => {});
+  }
+}
 async function release(previous) {
   try { await revokeFrame(previous); }
   catch { byId('status').textContent = byId('notice').textContent = 'Could not remove old site access. Review it in Edge extension settings.'; }
@@ -91,6 +141,7 @@ byId('cancel').onclick = () => destination ? void open(destination) : edit('Setu
 byId('forget').onclick = () => {
   const previous = destination;
   try { localStorage.removeItem(key); } catch { byId('status').textContent = 'Could not forget this address.'; return; }
+  revokeTitles();
   destination = null;
   edit('Address removed. This does not sign you out of Pop.');
   if (previous) void release(previous);

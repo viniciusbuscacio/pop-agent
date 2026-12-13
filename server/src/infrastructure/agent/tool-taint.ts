@@ -152,10 +152,13 @@ export class TaintGuard implements ToolGuard {
   onToolResult(text: string): void {
     if (this.tainted || text.length === 0) return;
     const verdict = sanitize(text);
-    if (verdict.riskLevel !== 'low') {
-      this.tainted = true;
-      this.deps.onTaint?.({ risk: verdict.riskLevel, warnings: verdict.warnings });
-    }
+    this.observeRisk(verdict.riskLevel, verdict.warnings);
+  }
+
+  observeRisk(risk: RiskLevel, warnings: string[]): void {
+    if (risk === 'low' || this.tainted) return;
+    this.tainted = true;
+    this.deps.onTaint?.({ risk, warnings });
   }
 
   /**

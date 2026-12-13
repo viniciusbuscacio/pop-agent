@@ -1,3 +1,4 @@
+import type { SidebarContextDTO } from './sidebar-context.js';
 /** A conversation, as the sidebar and the chat header see it. */
 export interface ChatDTO {
   id: string;
@@ -178,6 +179,7 @@ export interface AttachmentDTO {
 
 /** Body of `POST /v1/chats/:id/messages` (docs/agent-flow.md). */
 export interface SendMessageRequest {
+  sidebarContext?: SidebarContextDTO;
   text: string;
   /** Omitted/default steers; /queue sends follow_up. */
   delivery?: MessageDelivery;

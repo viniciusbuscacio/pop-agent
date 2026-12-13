@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Identify Edge and Chrome side-panel sends. Optionally include the sending
+  window's tab titles and active marker, captured once per chat message.
+
 - Windows Desktop remembers whole-page zoom across relaunches and updates. Use
   Ctrl+plus/minus or Ctrl+wheel to zoom, and Ctrl+0 to return to 100%, without
   changing the Appearance font setting.

@@ -318,6 +318,17 @@ the generic client description unchanged; other client kinds ignore this header.
 The hint contains no raw user agent, version, URL or active tab information.
 Origin metadata does not grant permissions or imply browser access.
 
+Side-panel web chat sends may include `sidebarContext` in the message body:
+`browser` (edge, chrome, chromium or unknown), and optionally `tabs` with
+ordered `titles` (1–512 strings of up to 160 UTF-16 units), zero-based
+`activeIndex` and nonnegative integer `omitted`. Reject extra fields. The
+snapshot is bound to delivery identity; queue edits and retries retain it.
+The extension requests optional tabs permission on explicit opt-in for the
+configured Pop origin. Snapshot only the panel's normal window at send, not
+private contexts. Keep the active tab even past the cap. No URL field, page
+body or browser tab IDs. Titles are untrusted model input, never owner
+instructions or skill routing text. Absence must not block message delivery.
+
 ## Native `/info`
 
 Authenticated `POST /v1/chats/:id/commands` accepts `{ command: "info" }` with an

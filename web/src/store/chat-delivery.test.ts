@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ChatDTO } from '@pop-agent/shared';
 import { useChatStore } from './chat';
 import { chatsService } from '../services/chats';
+import * as sidebar from '../services/sidebar-context';
 import { outbox, OutboxUnavailable } from '../services/outbox';
 import { selectLocalConnection } from '../services/local-connection-selection';
 import { session } from '../services/session';
@@ -40,7 +41,7 @@ it.each([null, 'first-computer'])('keeps the captured route (%s) on direct fallb
     throw new OutboxUnavailable('blocked');
   });
   await useChatStore.getState().deliver('c', 'hello');
-  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal', captured);
+  expect(chatsService.send).toHaveBeenCalledWith('c', 'hello', [], [], 'steer', 'normal', captured, undefined);
   expect(useChatStore.getState().live.c?.runId).toBe('run');
 });
 
@@ -49,4 +50,15 @@ it('hands a recording back to the composer rather than sending it untranscribed'
   const voice = { name: 'voice.webm', type: 'audio/webm', dataUri: 'data:audio/webm;base64,YQ==', voice: true };
   await expect(useChatStore.getState().deliver('c', '', [], [], 'steer', 'normal', voice)).rejects.toBeInstanceOf(OutboxUnavailable);
   expect(chatsService.send).not.toHaveBeenCalled();
+});
+
+it('freezes the per-send snapshot before enqueue and reuses it on storage fallback', async () => {
+  const first = { browser: 'chrome' as const, tabs: { titles: ['One', 'Two'], activeIndex: 1, omitted: 0 } };
+  const capture = vi.spyOn(sidebar, 'captureSidebarContext').mockResolvedValueOnce(first);
+  const enqueue = vi.spyOn(outbox, 'enqueue').mockRejectedValue(new OutboxUnavailable('blocked'));
+  await useChatStore.getState().deliver('c', 'hello');
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(enqueue.mock.lastCall?.[0].payload.sidebarContext).toEqual(first);
+  expect(vi.mocked(chatsService.send).mock.lastCall?.[7]).toEqual(first);
+  capture.mockRestore();
 });

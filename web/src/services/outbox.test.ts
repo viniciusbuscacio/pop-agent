@@ -104,7 +104,9 @@ describe('durable foreground chat delivery', () => {
     expect(network.transcribe).toHaveBeenCalledTimes(1); expect(network.send).toHaveBeenCalledTimes(1);
   });
   it('survives reload without resetting the deadline; expired FIFO head blocks later sends', async () => {
-    const first = item(); rows.set(first.id, first);
+    const first = item();
+    first.payload.sidebarContext = { browser: 'edge', tabs: { titles: ['Original'], activeIndex: 0, omitted: 0 } };
+    rows.set(first.id, first);
     const second = item('two'); second.createdAt++; second.deadline += DELIVERY_WINDOW_MS; rows.set(second.id, second);
     vi.setSystemTime(first.deadline + 1); start(); await flush();
     expect(network.send).not.toHaveBeenCalled();
