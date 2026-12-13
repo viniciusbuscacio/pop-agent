@@ -1,6 +1,7 @@
 import {
   APPEARANCE_EVENT_VERSION,
   APPEARANCE_HEADER,
+  CLIENT_BROWSER_HEADER,
   CLIENT_HEADER,
   CLIENT_PLATFORM_HEADER,
   EVENT_STREAM_VERSION,
@@ -9,6 +10,8 @@ import {
   ONBOARDING_TOKEN_HEADER,
   SESSION_TOKEN_HEADER,
   formatAppearance,
+  isBrowserFamily,
+  type BrowserFamily,
 } from '@pop-agent/shared';
 import { currentAppearance } from './appearance';
 import { healthMonitor } from './health';
@@ -82,8 +85,19 @@ async function probed(request: () => Promise<Response>): Promise<Response> {
 export interface ClientEnvironment {
   kind: 'web' | 'pwa' | 'desktop';
   platform: string;
+  browserFamily?: BrowserFamily;
   deviceLabel: string;
   appLabel: string;
+}
+
+/** Keep only a coarse family. Edge also advertises Chrome or Safari. */
+function browserFamily(agent: string): BrowserFamily | undefined {
+  if (/\bEdg(?:A|iOS)?\/\d/i.test(agent)) return 'edge';
+  if (/\b(?:Firefox|FxiOS)\/\d/i.test(agent)) return 'firefox';
+  if (/\b(?:Chrome|Chromium)\/\d/i.test(agent)) return 'chromium';
+  if (/iPhone|iPad|iPod|Macintosh/i.test(agent) && !/\bCriOS\//i.test(agent)
+    && /\bVersion\/\d[^ ]* (?:Mobile\/[^ ]+ )?Safari\/\d[\d.]*$/i.test(agent)) return 'safari';
+  return undefined;
 }
 
 /** Shared by request headers and Settings so both describe this client identically. */
@@ -95,12 +109,14 @@ export function clientEnvironment(): ClientEnvironment {
       (navigator as { standalone?: boolean }).standalone === true);
   const desktop = typeof window !== 'undefined' && (window as Window & { __popDesktop?: boolean }).__popDesktop === true;
   const kind = desktop ? 'desktop' : standalone ? 'pwa' : 'web';
+  const family = desktop ? undefined : browserFamily(agent);
   const platform = platformName();
   const applePhone = /iPhone|iPod/i.test(agent);
   const appleTablet = /iPad/i.test(agent);
   return {
     kind,
     platform,
+    ...(family === undefined ? {} : { browserFamily: family }),
     deviceLabel: applePhone
       ? 'This iPhone'
       : appleTablet
@@ -141,11 +157,18 @@ function platformName(): string {
 // that observed recovery window without retrying forever.
 const LOCAL_RECONNECT_DELAYS_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000, 5_000, 5_000] as const;
 
+export interface FrozenClientOrigin {
+  kind: string;
+  platform: string;
+  timeZone: string;
+  browserFamily?: BrowserFamily;
+}
+
 interface ApiRequestOptions<T> {
   method?: string; body?: unknown; onboardingToken?: string; uiKey?: string; signal?: AbortSignal;
   /** Outbox freezes routing and client context; null explicitly means server-only. */
   localConnection?: string | null;
-  frozenClient?: { kind: string; platform: string; timeZone: string };
+  frozenClient?: FrozenClientOrigin;
   conditional?: { etag: string; value: T };
   onEtag?: (etag: string | null) => void;
 }
@@ -200,6 +223,11 @@ async function performApiRequest<T>(
   }
   if (init.uiKey !== undefined) headers['X-Pop-UI-Key'] = init.uiKey;
   const method = init.method ?? 'GET';
+  const origin = init.frozenClient ?? client;
+  if (method === 'POST' && (/^\/chats\/[^/]+\/messages$/.test(path) || path === '/voice/calls')
+    && (origin.kind === 'web' || origin.kind === 'pwa') && isBrowserFamily(origin.browserFamily)) {
+    headers[CLIENT_BROWSER_HEADER] = origin.browserFamily;
+  }
   if (init.conditional && method === 'GET') headers['if-none-match'] = init.conditional.etag;
   if (init.body !== undefined) headers['content-type'] = 'application/json';
   if (token !== undefined) headers['authorization'] = `Bearer ${token}`;

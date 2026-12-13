@@ -9,6 +9,8 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   CLIENT_HEADER,
+  CLIENT_BROWSER_HEADER,
+  isBrowserFamily,
   APPEARANCE_EVENT_VERSION,
   APPEARANCE_HEADER,
   CLIENT_PLATFORM_HEADER,
@@ -254,6 +256,7 @@ export function readClient(c: Context): MessageClient | undefined {
   const kind = c.req.header(CLIENT_HEADER);
   if (kind === undefined || !isClientKind(kind)) return undefined;
 
+  const browser = c.req.header(CLIENT_BROWSER_HEADER);
   const platform = c.req.header(CLIENT_PLATFORM_HEADER);
   const timeZone = validTimeZone(c.req.header('x-pop-time-zone'));
   // Two sources, in that order. Behind a reverse proxy the socket is the
@@ -268,6 +271,7 @@ export function readClient(c: Context): MessageClient | undefined {
 
   return {
     kind,
+    ...((kind === 'web' || kind === 'pwa') && isBrowserFamily(browser) ? { browserFamily: browser } : {}),
     ...(timeZone === undefined ? {} : { timeZone }),
     ...(platform === undefined || platform.length === 0 ? {} : { platform: platform.slice(0, 40) }),
     ...(ip === undefined ? {} : { ip }),
@@ -565,7 +569,7 @@ export function createChatRoutes(deps: ChatRoutesDeps): Hono {
         executionMode: parsed.data.executionMode ?? 'normal',
         localConnectionId: c.req.header(LOCAL_CONNECTION_HEADER) ?? '',
         client: client === undefined ? null : {
-          kind: client.kind, platform: client.platform, timeZone: client.timeZone,
+          kind: client.kind, platform: client.platform, timeZone: client.timeZone, browserFamily: client.browserFamily,
         },
       }),
     };

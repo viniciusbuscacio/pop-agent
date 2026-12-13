@@ -1,4 +1,5 @@
 import type { AttachmentDTO, IdempotentSendMessageRequest, MessageReceiptResponse } from '@pop-agent/shared';
+import type { FrozenClientOrigin } from './api';
 
 export interface OutboxItem {
   id: string;
@@ -10,7 +11,7 @@ export interface OutboxItem {
   payload: IdempotentSendMessageRequest;
   /** Frozen routing selector, including explicitly server-only. */
   localConnection: string | null;
-  client: { kind: string; platform: string; timeZone: string };
+  client: FrozenClientOrigin;
   voice?: AttachmentDTO;
   transcript?: string;
   attempts: number;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { CLIENT_HEADER, LOCAL_CONNECTION_HEADER, type MessageDTO, type MessageReceiptResponse } from '@pop-agent/shared';
+import { CLIENT_BROWSER_HEADER, CLIENT_HEADER, LOCAL_CONNECTION_HEADER, type MessageDTO, type MessageReceiptResponse } from '@pop-agent/shared';
 import { createTestApp, setupTestSession, type TestApp } from '../../testing/app-fixture.js';
 
 let fixture: TestApp;
@@ -112,6 +112,8 @@ describe('opt-in durable message admission', () => {
     const body = { text: 'slow: original', clientMessageId: randomUUID() };
     const first = await (await send(id, body, { [CLIENT_HEADER]: 'pwa', 'x-forwarded-for': '127.0.0.1' })).json();
     expect(await (await send(id, body, { [CLIENT_HEADER]: 'pwa', 'x-forwarded-for': '10.0.0.2' })).json()).toEqual(first);
+    expect((await send(id, body, { [CLIENT_HEADER]: 'pwa', [CLIENT_BROWSER_HEADER]: 'unknown' })).status).toBe(202);
+    expect((await send(id, body, { [CLIENT_HEADER]: 'pwa', [CLIENT_BROWSER_HEADER]: 'edge' })).status).toBe(409);
     const changed = await send(id, body, { [CLIENT_HEADER]: 'pwa', [LOCAL_CONNECTION_HEADER]: 'different-machine' });
     expect(await changed.json()).toMatchObject({ error: { code: 'message_id_conflict' } });
   });

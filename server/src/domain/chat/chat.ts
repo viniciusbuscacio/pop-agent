@@ -128,6 +128,7 @@ export interface MessageClient {
   /** Validated IANA zone supplied by the device; not its clock. */
   timeZone?: string;
   kind: string;
+  browserFamily?: 'edge' | 'firefox' | 'chromium' | 'safari';
   platform?: string;
   ip?: string;
 }

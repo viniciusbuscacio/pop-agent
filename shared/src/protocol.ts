@@ -33,6 +33,12 @@ export const SESSION_TOKEN_HEADER = 'x-pop-agent-token';
  */
 export const CLIENT_HEADER = 'x-pop-agent-client';
 export const CLIENT_PLATFORM_HEADER = 'x-pop-agent-client-platform';
+export const CLIENT_BROWSER_HEADER = 'x-pop-agent-client-browser';
+const BROWSER_FAMILIES = ['edge', 'firefox', 'chromium', 'safari'] as const;
+export type BrowserFamily = (typeof BROWSER_FAMILIES)[number];
+export function isBrowserFamily(value: unknown): value is BrowserFamily {
+  return BROWSER_FAMILIES.some(family => family === value);
+}
 /** Additive SSE schema understood by this client; absent means legacy v1. */
 export const EVENT_STREAM_VERSION_HEADER = 'x-pop-agent-event-version';
 export const EVENT_STREAM_VERSION = 3;

@@ -417,7 +417,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       id, namespace, chatId, createdAt: now, windowStartedAt: now, deadline: now + DELIVERY_WINDOW_MS,
       payload: { clientMessageId: id, expectedChat: { provider: chat.provider, model: chat.model }, text, attachments: voice ? [...attachments, voice] : attachments, filePaths, delivery, executionMode },
       localConnection: target,
-      client: { kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      client: {
+        kind: client.kind, platform: client.platform, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(client.browserFamily === undefined ? {} : { browserFamily: client.browserFamily }),
+      },
       ...(voice ? { voice } : {}), attempts: 0, nextAttemptAt: now,
     }); } catch (error) {
       // A device that cannot store the message still sends it the direct way,

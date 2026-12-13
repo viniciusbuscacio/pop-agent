@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Web and installed-app messages can tell Pop which browser family sent them,
+  including Microsoft Edge, without sharing the browser version or active tab.
+
 ## 0.4.44 — 2026-12-13
 
 - Compact the chat status strip to 16px at default text size.

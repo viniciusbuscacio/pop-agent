@@ -27,6 +27,27 @@ describe('clientEnvironment', () => {
     expect(clientEnvironment().appLabel).toBe('Pop Agent Desktop');
   });
 
+  it.each([
+    ['Chrome/130.0 Safari/537.36 Edg/130.0', 'edge'],
+    ['Android Chrome/130.0 EdgA/130.0 Mobile Safari/537.36', 'edge'],
+    ['iPhone EdgiOS/130.0 Version/18.0 Mobile/15E148 Safari/605.1', 'edge'],
+    ['Chrome/130.0 Safari/537.36', 'chromium'],
+    ['Firefox/131.0', 'firefox'],
+    ['iPhone Version/18.0 Mobile/15E148 Safari/605.1', 'safari'],
+    ['Android Version/4.0 Mobile/15E148 Safari/537.36', undefined],
+    ['Macintosh CriOS/130.0 Version/18.0 Safari/605.1', undefined],
+    ['AppleWebKit/605.1 Mobile/15E148', undefined],
+  ])('recognizes a coarse family from %s', (userAgent, expected) => {
+    vi.stubGlobal('navigator', { userAgent });
+    expect(clientEnvironment().browserFamily).toBe(expected);
+  });
+
+  it('omits the browser family in the native Desktop webview', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows Chrome/130.0 Safari/537.36 Edg/130.0' });
+    vi.stubGlobal('__popDesktop', true);
+    expect(clientEnvironment().browserFamily).toBeUndefined();
+  });
+
   it('describes an installed iPhone PWA as this device, not as the server', () => {
     vi.stubGlobal('navigator', {
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
@@ -43,6 +64,21 @@ describe('clientEnvironment', () => {
 });
 
 describe('apiRequest', () => {
+  it('sends only the captured family for a turn, never filling in legacy outbox rows', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Chrome/130.0 Safari/537.36 Edg/130.0' });
+    const fetch = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(new Response('{}')));
+    vi.stubGlobal('fetch', fetch);
+    const path = '/chats/chat-1/messages';
+    const legacy = { kind: 'pwa', platform: 'ios', timeZone: 'UTC' };
+    await apiRequest(path, { method: 'POST' });
+    await apiRequest(path, { method: 'POST', frozenClient: { ...legacy, browserFamily: 'safari' } });
+    await apiRequest(path, { method: 'POST', frozenClient: legacy });
+    await apiRequest('/voice/calls', { method: 'POST' });
+    await apiRequest('/settings');
+    expect(fetch.mock.calls.map(([, options]) => new Headers(options?.headers).get('x-pop-agent-client-browser')))
+      .toEqual(['edge', 'safari', null, 'edge', null]);
+  });
+
   it('sends the browser pairing credential under the server onboarding header', async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
     vi.stubGlobal('fetch', fetch);

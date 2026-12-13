@@ -1,3 +1,4 @@
+import type { MessageClient } from '../../domain/chat/chat.js';
 import { withoutLoopCommandNote } from './loop-command.js';
 
 /** Per-message client-reported origin; never infer it from earlier turns. */
@@ -11,14 +12,23 @@ const NAMES: Record<string, string> = {
   task: 'a scheduled task, with nobody watching',
 };
 
-function describe(kind: string, platform: string | undefined): string {
-  const name = NAMES[kind] ?? kind;
+const BROWSER_NAMES = {
+  edge: 'Microsoft Edge', firefox: 'Firefox', chromium: 'a Chromium-family browser', safari: 'Safari',
+} satisfies Record<NonNullable<MessageClient['browserFamily']>, string>;
+
+type ChannelOrigin = Pick<MessageClient, 'kind' | 'platform' | 'browserFamily' | 'appearance'>;
+
+function describe({ kind, platform, browserFamily }: ChannelOrigin): string {
+  let name = NAMES[kind] ?? kind;
+  if ((kind === 'web' || kind === 'pwa') && browserFamily && Object.hasOwn(BROWSER_NAMES, browserFamily)) {
+    name = `${kind === 'web' ? 'the web app' : 'the installed app'} in ${BROWSER_NAMES[browserFamily]}`;
+  }
   return platform === undefined || platform.length === 0 ? name : `${name} on ${platform}`;
 }
 
 /** Keep each turn self-contained, including missing metadata. Never include IPs. */
 export function channelNote(
-  current: { kind: string; platform?: string; appearance?: { theme: string; mode: string; choice: string } } | undefined,
+  current: ChannelOrigin | undefined,
   _previousKind?: string,
 ): string {
   if (current === undefined) {
@@ -28,7 +38,7 @@ export function channelNote(
   const look = current.appearance === undefined
     ? ''
     : ` That device shows the "${current.appearance.theme}" theme in ${current.appearance.mode} mode${current.appearance.choice === 'system' ? ' (following the system setting)' : ''}; set_appearance reads or changes it there.`;
-  return `[Pop Agent: this message arrived through ${describe(current.kind, current.platform)}.${look} Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]`;
+  return `[Pop Agent: this message arrived through ${describe(current)}.${look} Client-reported origin for this message only; do not infer other messages or the local-tool destination from it.]`;
 }
 
 /** Exclude Pop's transport metadata from per-message skill relevance. */

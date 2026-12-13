@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CLIENT_HEADER,
+  CLIENT_BROWSER_HEADER,
   CLIENT_PLATFORM_HEADER,
   LOCAL_CONNECTION_HEADER,
   type ChatDTO,
@@ -486,6 +487,54 @@ describe('chat collection', () => {
 });
 
 describe('sending a message', () => {
+  it('frames each initial, steering and queued prompt with its own reported browser', async () => {
+    const chat = await newChat();
+    const path = `/v1/chats/${chat.id}/messages`;
+    const send = (text: string, kind: string, family: string, delivery = 'steer') => api(path, {
+      method: 'POST', body: { text, delivery }, headers: { [CLIENT_HEADER]: kind, [CLIENT_BROWSER_HEADER]: family },
+    });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let steering = '';
+    const run = vi.spyOn(FakeAgentBridge.prototype, 'run').mockResolvedValue({}).mockImplementationOnce(async request => {
+      request.onControlReady?.({
+        steer: async input => {
+          steering = input.prompt;
+          request.onEvent({ kind: 'steering-delivered', steeringId: input.id });
+          return true;
+        },
+        cancelSteering: () => true, clearSteering: () => undefined,
+      });
+      await held;
+      return {};
+    });
+    try {
+      expect((await send('first', 'web', 'firefox')).status).toBe(202);
+      expect((await send('interject', 'pwa', 'edge')).status).toBe(202);
+      expect((await send('later', 'web', 'safari', 'follow_up')).status).toBe(202);
+      release();
+      await fixture.runs.whenIdle();
+      expect(run.mock.calls[0]?.[0].prompt).toContain('web app in Firefox');
+      expect(steering).toContain('installed app in Microsoft Edge');
+      expect(run.mock.calls[1]?.[0].prompt).toContain('web app in Safari');
+    } finally { release(); run.mockRestore(); }
+  });
+
+  it('ignores browser hints from other clients and arbitrary header values', async () => {
+    const chat = await newChat();
+    const run = vi.spyOn(FakeAgentBridge.prototype, 'run').mockResolvedValue({});
+    try {
+      for (const [kind, value] of [['web', 'Edg/130.0 https://example.test'], ['pwa', 'unknown'],
+        ['desktop', 'edge'], ['cli', 'edge'], ['api', 'edge']] as const) {
+        expect((await api(`/v1/chats/${chat.id}/messages`, {
+          method: 'POST', body: { text: 'hello' }, headers: { [CLIENT_HEADER]: kind, [CLIENT_BROWSER_HEADER]: value },
+        })).status).toBe(202);
+        await fixture.runs.whenIdle();
+        expect(run.mock.lastCall?.[0].prompt).not.toMatch(/Microsoft Edge|Edg\/|https:\/\/example|in unknown/);
+      }
+    } finally { run.mockRestore(); }
+  });
+
   it('refuses archived chats without persisting or queueing the input', async () => {
     const chat = await newChat();
     expect((await api(`/v1/chats/${chat.id}`, {

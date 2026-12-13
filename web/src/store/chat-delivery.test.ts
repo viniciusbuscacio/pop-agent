@@ -21,10 +21,15 @@ beforeEach(() => {
 });
 
 it('saves a message on the device instead of calling the server directly', async () => {
+  const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows Chrome/125 Safari/537.36 Edg/125');
   selectLocalConnection('work-computer');
   const enqueue = vi.spyOn(outbox, 'enqueue').mockResolvedValue();
   await useChatStore.getState().deliver('c', 'hello');
-  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c', namespace: 'owner', localConnection: 'work-computer', payload: expect.objectContaining({ text: 'hello' }) }));
+  agent.mockRestore();
+  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({
+    chatId: 'c', namespace: 'owner', localConnection: 'work-computer',
+    client: expect.objectContaining({ browserFamily: 'edge' }), payload: expect.objectContaining({ text: 'hello' }),
+  }));
   expect(chatsService.send).not.toHaveBeenCalled();
 });
 

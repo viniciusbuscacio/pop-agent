@@ -184,8 +184,9 @@ and subsequent sends to that missing chat cannot recreate it.
 
 A server-computed SHA-256 fingerprint binds text, ordered attachment data and
 metadata, ordered Files paths, delivery mode, execution mode, requested stable
-machine selector, and normalized client kind/platform/time zone. Object key
-ordering and explicit default modes do not change the fingerprint. IP address,
+machine selector, and normalized client context (kind, platform, time zone and
+optional browser family). Object key ordering and explicit default modes do
+not change the fingerprint. IP address,
 token renewal and delivery deadline do not participate. Changing bound input for
 an accepted ID returns 409 `message_id_conflict` without mutation. File paths
 bind the reference, not a client-side content snapshot. Chat model/provider and
@@ -309,7 +310,13 @@ client-reported origin in model context. Supported kinds include web, PWA,
 Desktop, CLI, API and scheduled tasks. Platform is independent of client kind.
 Missing origin is explicitly unknown; previous turns and the selected local-tool
 computer must not be used to invent it. Native Desktop identifies its host before
-the frontend starts. Origin metadata does not grant permissions.
+the frontend starts. Web and PWA turns may report the browser family in
+`x-pop-agent-client-browser`: `edge` (Microsoft Edge), `firefox`, `chromium`
+(a family, not necessarily Chrome), or `safari`. The outbox replays the family
+captured at send time, including its absence. Unknown or missing values leave
+the generic client description unchanged; other client kinds ignore this header.
+The hint contains no raw user agent, version, URL or active tab information.
+Origin metadata does not grant permissions or imply browser access.
 
 ## Native `/info`
 
