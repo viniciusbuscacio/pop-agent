@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.45 — 2026-12-13
 
 - Identify Edge and Chrome side-panel sends. Optionally include the sending
   window's tab titles and active marker, captured once per chat message.
