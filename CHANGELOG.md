@@ -2,6 +2,8 @@
 
 ## 0.4.45 — 2026-12-13
 
+- This release includes Windows Desktop only. macOS Desktop installers and update discovery are unavailable for this version.
+
 - Identify Edge and Chrome side-panel sends. Optionally include the sending
   window's tab titles and active marker, captured once per chat message.
 
