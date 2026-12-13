@@ -17,7 +17,7 @@ export function RunStatusLine({ status, label }: { status: 'queued' | 'running' 
     <div
       data-testid="run-status-line"
       role="status"
-      className="mx-auto flex w-full shrink-0 items-center gap-2 px-4 py-1 text-sm text-[var(--muted)] md:w-[95%]"
+      className="mx-auto flex w-full shrink-0 items-center gap-2 px-4 py-px text-sm leading-none text-[var(--muted)] md:w-[95%]"
     >
       {status === 'running' ? (
         <>

@@ -517,7 +517,7 @@ describe('chat transcript', () => {
 
     const slot = screen.getByTestId('run-status-slot');
     const composer = screen.getByTestId('composer');
-    expect(slot.className).toContain('h-7');
+    expect(slot.className).toContain('h-[calc(0.875rem+2px)]');
     expect(screen.queryByTestId('run-status-line')).toBeNull();
     expect(slot.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 
@@ -542,7 +542,7 @@ describe('chat transcript', () => {
     useChatStore.setState({ live: {} });
     await waitFor(() => expect(screen.queryByTestId('run-status-line')).toBeNull());
     expect(screen.getByTestId('run-status-slot')).toBe(slot);
-    expect(slot.className).toContain('h-7');
+    expect(slot.className).toContain('h-[calc(0.875rem+2px)]');
   });
 
   it('loads model catalogues only for configured providers', async () => {

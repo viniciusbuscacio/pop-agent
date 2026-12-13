@@ -435,7 +435,8 @@ frontend must not assume or simulate one.
   obsolete code/language or a resumed stream must never replace current source;
   plain/unsupported languages and highlighting failures remain readable.
 - Live text/thinking/tool updates render no more than once per animation frame.
-- Run status occupies a permanently reserved line above the composer. Queued,
+- Run status occupies a permanently reserved line above the composer: 0.875rem of text height
+  with one pixel above and below (16px total at default sizing). Queued,
   working and approval status animate locally; SSE does not carry animation
   frames.
 - Thinking is visible by default and the device preference redraws live and

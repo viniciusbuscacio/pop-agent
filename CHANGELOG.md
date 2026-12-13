@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Compact the chat status strip to 16px at default text size.
+
 ## 0.4.43 — 2026-12-12
 
 - Reduce the space below the message box while the on-screen keyboard is open.

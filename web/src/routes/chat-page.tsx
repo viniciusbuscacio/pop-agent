@@ -551,7 +551,7 @@ export function ChatPage() {
       ) : null}
 
       <VoiceCallBar chatId={chatId} />
-      <div data-testid="run-status-slot" className="h-7 shrink-0">
+      <div data-testid="run-status-slot" className="h-[calc(0.875rem+2px)] shrink-0">
         {live !== undefined ? (
           <RunStatusLine status={confirm === undefined ? live.status : 'approval'} />
         ) : deliveryLabel !== undefined ? (
@@ -660,13 +660,13 @@ function CompactProgress() {
       data-testid="compact-progress"
       role="status"
       aria-live="polite"
-      className="mx-auto w-full px-4 py-0.5 md:w-[95%]"
+      className="mx-auto flex h-full w-full items-center gap-2 px-4 py-px md:w-[95%]"
     >
-      <p className="mb-1 text-xs text-[var(--muted)]">{message}</p>
+      <p className="text-xs leading-none text-[var(--muted)]">{message}</p>
       <div
         role="progressbar"
         aria-label={message}
-        className="h-1 overflow-hidden rounded-full bg-[var(--input-bg)]"
+        className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--input-bg)]"
       >
         <span className="block h-full w-1/3 rounded-full bg-[var(--accent)] motion-safe:animate-[updatebar_1s_ease-in-out_infinite]" />
       </div>
