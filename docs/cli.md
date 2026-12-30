@@ -29,8 +29,10 @@ you only want to save the session. Remote origins require HTTPS; loopback HTTP
 is allowed for development.
 
 Profiles store the server origin and session token, never provider keys. Use
-`pop servers` to list saved profiles and `pop logout` to remove the selected
-token. An expired or revoked session requires another login.
+`pop servers` to list saved profiles and `pop logout` to remove the default
+profile and its token from this computer. Use `pop logout --server <profile>`
+for a named profile. Logout works offline and does not sign out other devices.
+An expired or revoked session requires another login.
 
 ## Commands
 

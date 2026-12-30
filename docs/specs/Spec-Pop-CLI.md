@@ -82,8 +82,11 @@ Windows invokes npm's JavaScript entry through the selected `node.exe`.
 A named profile stores normalized server origin and bearer session token in an
 owner-only file. `pop login <url>` reads the password interactively without
 argv/environment/history exposure. Any refreshed `x-pop-agent-token` is written
-back atomically. Logout removes the selected token; `servers` lists profiles
-without secrets.
+back atomically. The launcher handles `pop logout [--server <profile>]` locally:
+it removes only the selected profile and its token without contacting the server
+or requiring Node or the installed TypeScript CLI. A missing profile is a
+successful no-op; storage errors must not be reported as success. Logout does
+not revoke a server-side session. `servers` lists profiles without secrets.
 
 Authentication failure stops blind reconnect and gives an actionable login
 message. Profiles never contain provider credentials. Remote plain HTTP is
@@ -263,6 +266,7 @@ fact; historical proposal text must not imply an IP allowlist exists.
 - `version` and the compatibility version flags perform no
   network/profile/local-access side effect;
 - login hides passwords and persists renewal atomically;
+- logout works without network, Node or an installed CLI and preserves other profiles;
 - one-shot/interactive/continuation and terminal shutdown are tested;
 - SSE reconnect converges to server transcript/queue;
 - PLA transport/policy behavior shares server contract tests;

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Make `pop logout` remove the selected local login even when the server is
+  unreachable or the TypeScript CLI and Node.js are not installed.
+
 ## 0.4.45 — 2026-12-13
 
 - This release includes Windows Desktop only. macOS Desktop installers and update discovery are unavailable for this version.

@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "1.1.5"
+const launcherVersion = "1.1.6"
 const requestTimeout = 3 * time.Second
 const npmRegistry = "https://packagefeedproxy.microsoft.io/npm/"
 
@@ -99,6 +99,13 @@ func (l *launcher) run(args []string) int {
 	}
 	if len(args) > 0 && args[0] == "runtime" {
 		return l.runtimeCommand(args)
+	}
+
+	if len(args) > 0 && args[0] == "logout" {
+		return l.logout(args[1:])
+	}
+	if len(args) == 3 && args[0] == "--server" && args[2] == "logout" {
+		return l.logout(args[:2])
 	}
 
 	st, _ := l.readState()
